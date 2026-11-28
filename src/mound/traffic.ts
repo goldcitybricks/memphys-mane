@@ -1,0 +1,148 @@
+// Neighborhood traffic and people on the sidewalks. Cars drive the right-hand lane and turn at corners; people
+// stroll and hop out of the way (nobody gets hurt in this town).
+import * as THREE from 'three';
+import { ROADS, SIDEWALK, crossings, type Road } from './layout';
+import { animateWalk, makeCar, makePerson, type CarModel, type CarStyle, type Rig } from './models';
+import { rng } from './textures';
+
+export interface Car {
+  model: CarModel;
+  road: Road; dir: 1 | -1; t: number; lane: number;
+  speed: number; max: number;
+  x: number; z: number; yaw: number; // shown position (smoothed)
+  bump: number; // seconds left of a bump wobble
+  honkAt: number;
+  aether: boolean;
+}
+
+export interface Ped { rig: Rig; road: Road; side: 1 | -1; t: number; dir: 1 | -1; speed: number; x: number; z: number; yaw: number; hop: number; hopX: number; hopZ: number; phase: number; say: number }
+
+const R = rng(240);
+const STYLES: CarStyle[] = [
+  { body: '#6a6a72', kind: 'sedan' }, { body: '#1a1a22', kind: 'sedan' }, { body: '#b8b8c0', kind: 'sedan' },
+  { body: '#8e2430', kind: 'coupe' }, { body: '#e8e8ee', kind: 'aether' }, { body: '#3e5b3a', kind: 'boxy' },
+  { body: '#e8e8ee', kind: 'van' }, { body: '#c8901e', kind: 'coupe' }, { body: '#22365c', kind: 'sedan' }, { body: '#e8e8ee', kind: 'aether' },
+];
+
+export function laneOffset(r: Road) { return r.lanes === 4 ? r.w / 4 + 0.3 : r.w / 4; }
+
+// a point in a lane: right-hand traffic, so the lane is on the right of the travel direction
+export function lanePos(r: Road, t: number, dir: 1 | -1, lane: number) {
+  // forward = +axis * dir; right = (-fz, fx)
+  if (r.axis === 'x') return { x: t, z: r.c + dir * lane, yaw: dir > 0 ? Math.PI / 2 : -Math.PI / 2 };
+  return { x: r.c - dir * lane, z: t, yaw: dir > 0 ? 0 : Math.PI };
+}
+
+export class Traffic {
+  cars: Car[] = [];
+  peds: Ped[] = [];
+  constructor(scene: THREE.Scene, nCars: number, nPeds: number) {
+    for (let i = 0; i < nCars; i++) {
+      const road = ROADS[Math.floor(R() * ROADS.length)];
+      const style = STYLES[i % STYLES.length];
+      const model = makeCar(style);
+      scene.add(model.root);
+      const dir = R() < 0.5 ? 1 : -1;
+      const t = road.a + 20 + R() * (road.b - road.a - 40);
+      const p = lanePos(road, t, dir, laneOffset(road));
+      this.cars.push({ model, road, dir, t, lane: laneOffset(road), speed: 8, max: 9 + R() * 5, x: p.x, z: p.z, yaw: p.yaw, bump: 0, honkAt: 0, aether: style.kind === 'aether' });
+    }
+    for (let i = 0; i < nPeds; i++) {
+      const road = ROADS[Math.floor(R() * ROADS.length)];
+      const rig = makePerson(i * 37 + 11);
+      scene.add(rig.root);
+      const side = R() < 0.5 ? 1 : -1;
+      this.peds.push({ rig, road, side, t: road.a + 10 + R() * (road.b - road.a - 20), dir: R() < 0.5 ? 1 : -1, speed: 1.1 + R() * 0.6, x: 0, z: 0, yaw: 0, hop: 0, hopX: 0, hopZ: 0, phase: R() * 6, say: 0 });
+    }
+  }
+
+  // others: things cars should stop for (the player, Big Blue)
+  update(dt: number, others: { x: number; z: number; r: number }[], onHonk: (c: Car) => void, onDodge: (p: Ped) => void, threat: { x: number; z: number; vx: number; vz: number } | null) {
+    const now = performance.now();
+    for (const c of this.cars) {
+      // look ahead for anything in our way
+      const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+      let blocked = false;
+      const check = (x: number, z: number, r: number) => {
+        const dx = x - c.x, dz = z - c.z;
+        const ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx);
+        if (ahead > 0 && ahead < 10 && side < 1.6 + r) blocked = true;
+      };
+      for (const o of others) check(o.x, o.z, o.r);
+      for (const o of this.cars) if (o !== c) check(o.x, o.z, 0.6);
+      const target = blocked ? 0 : c.max;
+      c.speed += Math.sign(target - c.speed) * Math.min(Math.abs(target - c.speed), (blocked ? 22 : 5) * dt);
+      if (blocked && c.speed < 0.5 && now > c.honkAt) { c.honkAt = now + 4000 + Math.random() * 4000; onHonk(c); }
+
+      const prevT = c.t;
+      c.t += c.dir * c.speed * dt;
+      // corners: maybe turn onto the cross street
+      for (const xc of crossings(c.road)) {
+        if ((prevT - xc) * (c.t - xc) > 0 && prevT !== xc) continue;
+        const cross = ROADS.find((o) => o.axis !== c.road.axis && o.c === xc && c.road.c >= o.a - 1 && c.road.c <= o.b + 1)!;
+        const atEnd = c.t <= c.road.a + 6 || c.t >= c.road.b - 6;
+        if (R() < 0.4 || atEnd) {
+          const options: (1 | -1)[] = [];
+          if (c.road.c < cross.b - 20) options.push(1);
+          if (c.road.c > cross.a + 20) options.push(-1);
+          if (options.length) {
+            const old = c.road;
+            c.dir = options[Math.floor(R() * options.length)];
+            c.road = cross; c.t = old.c; c.lane = laneOffset(cross);
+            c.speed *= 0.6;
+          }
+        }
+        break;
+      }
+      // end of the street with no turn taken: U-turn
+      if (c.t < c.road.a + 3 || c.t > c.road.b - 3) { c.dir = (c.dir * -1) as 1 | -1; c.t = Math.max(c.road.a + 3.5, Math.min(c.road.b - 3.5, c.t)); }
+      const p = lanePos(c.road, c.t, c.dir, c.lane);
+      // smooth toward the lane spot so corner turns look like turns
+      const k = 1 - Math.exp(-dt * 5);
+      c.x += (p.x - c.x) * k; c.z += (p.z - c.z) * k;
+      let dy = p.yaw - c.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+      c.yaw += dy * (1 - Math.exp(-dt * 6));
+      c.bump = Math.max(0, c.bump - dt);
+      c.model.root.position.set(c.x, 0, c.z);
+      c.model.root.rotation.set(0, c.yaw, c.bump > 0 ? Math.sin(c.bump * 40) * 0.05 : 0);
+      for (const w of c.model.wheels) w.rotation.x += c.speed * dt / 0.38;
+      c.model.brake.color.set(blocked ? '#ff2020' : '#8a1010');
+    }
+
+    for (const p of this.peds) {
+      if (p.hop > 0) {
+        // jumping out of the road
+        p.hop = Math.max(0, p.hop - dt);
+        const u = 1 - p.hop / 0.6;
+        p.x += p.hopX * dt; p.z += p.hopZ * dt;
+        p.rig.root.position.set(p.x, Math.sin(u * Math.PI) * 1.0, p.z);
+        p.rig.armL.rotation.x = p.rig.armR.rotation.x = -2.6;
+        if (p.hop === 0) { p.t = p.road.axis === 'x' ? p.x : p.z; }
+        continue;
+      }
+      p.t += p.dir * p.speed * dt;
+      if (p.t < p.road.a + 4 || p.t > p.road.b - 4) p.dir = (p.dir * -1) as 1 | -1;
+      const off = p.road.w / 2 + SIDEWALK / 2;
+      const tx = p.road.axis === 'x' ? p.t : p.road.c + p.side * off;
+      const tz = p.road.axis === 'x' ? p.road.c + p.side * off : p.t;
+      p.x += (tx - p.x) * Math.min(1, dt * 3); p.z += (tz - p.z) * Math.min(1, dt * 3);
+      p.yaw = p.road.axis === 'x' ? (p.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : p.dir > 0 ? 0 : Math.PI;
+      p.phase += dt * p.speed * 5;
+      animateWalk(p.rig, p.phase, 1, 0.04);
+      p.rig.root.position.set(p.x, 0, p.z);
+      p.rig.root.rotation.y = p.yaw;
+      // something fast coming at me? hop aside
+      if (threat) {
+        const dx = p.x - threat.x, dz = p.z - threat.z;
+        const v = Math.hypot(threat.vx, threat.vz);
+        if (v > 4 && dx * dx + dz * dz < 36 && dx * threat.vx + dz * threat.vz > 0) {
+          // jump sideways, away from the car's path
+          const nx = -threat.vz / v, nz = threat.vx / v;
+          const s = dx * nx + dz * nz >= 0 ? 1 : -1;
+          p.hop = 0.6; p.hopX = nx * s * 7; p.hopZ = nz * s * 7;
+          onDodge(p);
+        }
+      }
+    }
+  }
+}

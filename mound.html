@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#070a1c" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icon-180.png" />
+  <title>MEMPHYS Mane: Free Roam</title>
+  <style>
+    :root { --gold: #f5c542; --goldHi: #fff1a8; --ink: #070a1c; --cream: #f2e6b8; --font: 800 14px/1.25 ui-monospace, Menlo, Consolas, monospace; }
+    html, body { margin: 0; padding: 0; height: 100%; background: var(--ink); overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+    #view { position: fixed; inset: 0; }
+    #view canvas { display: block; width: 100%; height: 100%; }
+    #hud { position: fixed; inset: 0; pointer-events: none; color: #fff; font: var(--font); text-transform: uppercase; letter-spacing: 0.5px; }
+    #hud .shadow, #hud { text-shadow: 2px 2px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000; }
+    #tl { position: absolute; left: max(12px, env(safe-area-inset-left)); top: 10px; display: flex; flex-direction: column; gap: 4px; max-width: 46vw; }
+    #zone { font-size: 22px; color: var(--goldHi); opacity: 0; transition: opacity 0.6s; font-style: italic; }
+    #obj { color: var(--cream); font-size: 13px; }
+    #stats { color: var(--gold); font-size: 13px; }
+    #mapwrap { position: absolute; right: max(12px, env(safe-area-inset-right)); top: 10px; width: 132px; height: 132px; border: 3px solid var(--gold); border-radius: 50%; overflow: hidden; background: #1a2614; box-shadow: 0 0 0 2px #000; }
+    #mapwrap canvas { width: 100%; height: 100%; }
+    #timer { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); font-size: 28px; color: var(--goldHi); display: none; text-align: center; }
+    #timer small { display: block; font-size: 12px; color: var(--cream); }
+    #fresh { width: 120px; height: 8px; border: 2px solid #000; background: #333; margin: 4px auto 0; }
+    #fresh i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #d43a3a, #f5c542); }
+    #prompt { position: absolute; left: 50%; bottom: 26%; transform: translateX(-50%); background: rgba(7,10,28,0.8); border: 2px solid var(--gold); padding: 6px 12px; display: none; white-space: nowrap; color: var(--goldHi); }
+    #toast { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); font-size: 26px; color: var(--goldHi); text-align: center; opacity: 0; transition: opacity 0.4s; width: 90vw; }
+    #toast small { display: block; font-size: 14px; color: #fff; margin-top: 6px; }
+    #speedo { position: absolute; left: max(14px, env(safe-area-inset-left)); bottom: 12px; font-size: 30px; color: var(--goldHi); display: none; }
+    #speedo small { font-size: 12px; color: var(--cream); }
+    #radio { position: absolute; left: 50%; top: 16%; transform: translateX(-50%); color: #5ce1ff; font-size: 16px; opacity: 0; transition: opacity 0.5s; }
+    .bubble { position: absolute; transform: translate(-50%, -100%); background: #fff; color: #1a1020; text-shadow: none; padding: 5px 8px; border: 2px solid #1a1020; border-radius: 6px; font-size: 12px; max-width: 220px; text-align: center; white-space: normal; }
+    .bubble b { color: #a8701a; display: block; font-size: 11px; }
+    #controls { position: fixed; inset: 0; pointer-events: none; display: none; }
+    body.touch #controls { display: block; }
+    .btn { position: absolute; pointer-events: auto; width: 68px; height: 68px; border-radius: 50%; border: 3px solid var(--gold); background: rgba(7,10,28,0.55); color: var(--goldHi); font: 800 12px ui-monospace, Menlo, monospace; display: flex; align-items: center; justify-content: center; text-align: center; text-shadow: 1px 1px 0 #000; }
+    .btn.down { background: rgba(245,197,66,0.45); }
+    #bAction { right: max(24px, env(safe-area-inset-right)); bottom: 96px; }
+    #bJump { right: calc(max(24px, env(safe-area-inset-right)) + 80px); bottom: 26px; }
+    #bSprint { right: max(24px, env(safe-area-inset-right)); bottom: 18px; width: 58px; height: 58px; }
+    #bRadio { right: calc(max(24px, env(safe-area-inset-right)) + 88px); bottom: 110px; width: 52px; height: 52px; font-size: 10px; display: none; }
+    #bMenu { left: 50%; transform: translateX(-50%); top: 6px; width: 64px; height: 30px; border-radius: 8px; font-size: 11px; bottom: auto; }
+    #stick { position: absolute; width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%; border: 3px solid rgba(245,197,66,0.6); background: rgba(7,10,28,0.3); display: none; }
+    #stick i { position: absolute; left: 30px; top: 30px; width: 44px; height: 44px; border-radius: 50%; background: rgba(245,197,66,0.7); }
+    .overlay { position: fixed; inset: 0; background: rgba(7,10,28,0.92); color: #fff; font: var(--font); display: none; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 20px; text-transform: uppercase; z-index: 20; }
+    .overlay h1 { color: var(--goldHi); font-size: 28px; margin: 0; font-style: italic; }
+    .overlay p { color: var(--cream); max-width: 560px; margin: 0; font-size: 12px; line-height: 1.6; }
+    .overlay button, .overlay a.button { pointer-events: auto; font: 800 15px ui-monospace, Menlo, monospace; color: var(--goldHi); background: transparent; border: 3px solid var(--gold); padding: 10px 20px; min-width: 240px; cursor: pointer; text-decoration: none; text-transform: uppercase; }
+    .overlay button:hover, .overlay a.button:hover { background: rgba(245,197,66,0.2); }
+    #loading { display: flex; }
+    #rotate { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: var(--ink); color: var(--gold); font: 700 18px/1.4 ui-monospace, Menlo, monospace; text-align: center; padding: 24px; z-index: 30; }
+    #rotate .phone { width: 44px; height: 76px; border: 4px solid var(--gold); border-radius: 8px; animation: tilt 1.6s ease-in-out infinite; }
+    @keyframes tilt { 0%, 30% { transform: rotate(0deg); } 60%, 100% { transform: rotate(-90deg); } }
+    @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
+    @media (max-height: 420px) { #zone { font-size: 17px; } #mapwrap { width: 104px; height: 104px; } #timer { font-size: 22px; } #toast { font-size: 20px; } }
+  </style>
+</head>
+<body>
+  <div id="view"></div>
+  <div id="hud">
+    <div id="tl"><div id="zone"></div><div id="obj"></div><div id="stats"></div></div>
+    <div id="mapwrap"><canvas id="map" width="132" height="132"></canvas></div>
+    <div id="timer"><span id="timerT">0:00</span><small id="timerS"></small><div id="fresh"><i></i></div></div>
+    <div id="prompt"></div>
+    <div id="toast"></div>
+    <div id="radio"></div>
+    <div id="speedo"><span id="mph">0</span> <small>MPH</small></div>
+    <div id="bubbles"></div>
+  </div>
+  <div id="controls">
+    <div id="stick"><i></i></div>
+    <div class="btn" id="bAction">TALK</div>
+    <div class="btn" id="bJump">JUMP</div>
+    <div class="btn" id="bSprint">RUN</div>
+    <div class="btn" id="bRadio">RADIO</div>
+    <div class="btn" id="bMenu">MENU</div>
+  </div>
+  <div class="overlay" id="loading"><h1>ORANGE MOUND</h1><p>LOADING THE NEIGHBORHOOD...</p></div>
+  <div class="overlay" id="locked">
+    <h1>FREE ROAM IS LOCKED</h1>
+    <p>BEAT MISSION 10, THE SOURCE, TO OPEN UP ORANGE MOUND AND MIDTOWN.</p>
+    <a class="button" href="./">BACK TO THE GAME</a>
+  </div>
+  <div class="overlay" id="start">
+    <h1>BONUS: FREE ROAM</h1>
+    <p>ORANGE MOUND · THE FAIRGROUNDS · COOPER-YOUNG · OVERTON SQUARE</p>
+    <p id="startHelp"></p>
+    <button id="go">PLAY</button>
+  </div>
+  <div class="overlay" id="menu">
+    <h1>PAUSED</h1>
+    <button id="mResume">RESUME</button>
+    <button id="mSound">SOUND ON</button>
+    <a class="button" href="./">BACK TO THE GAME</a>
+    <p id="menuHelp"></p>
+  </div>
+  <div id="rotate"><div class="phone"></div><div>TURN YOUR PHONE SIDEWAYS<br />YOU THIRSTY MANE?</div></div>
+  <script type="module" src="/src/mound/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,85 @@
+// Flat collision on the ground plane: buildings are boxes, trees and poles are circles. A grid keeps lookups cheap.
+import type { Rect } from './layout';
+
+export interface Box extends Rect { h: number }
+export interface Circle { x: number; z: number; r: number }
+
+const CELL = 16;
+
+export class Colliders {
+  boxes: Box[] = [];
+  circles: Circle[] = [];
+  private grid = new Map<string, { b: Box[]; c: Circle[] }>();
+
+  private cells(x0: number, z0: number, x1: number, z1: number, fn: (k: string) => void) {
+    for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) fn(i + ',' + j);
+  }
+  private cell(k: string) { let c = this.grid.get(k); if (!c) { c = { b: [], c: [] }; this.grid.set(k, c); } return c; }
+
+  addBox(x0: number, z0: number, x1: number, z1: number, h = 10) {
+    const b: Box = { x0: Math.min(x0, x1), z0: Math.min(z0, z1), x1: Math.max(x0, x1), z1: Math.max(z0, z1), h };
+    this.boxes.push(b);
+    this.cells(b.x0, b.z0, b.x1, b.z1, (k) => this.cell(k).b.push(b));
+    return b;
+  }
+  addCircle(x: number, z: number, r: number) {
+    const c = { x, z, r };
+    this.circles.push(c);
+    this.cells(x - r, z - r, x + r, z + r, (k) => this.cell(k).c.push(c));
+    return c;
+  }
+
+  // is this footprint free (for placing things at build time)
+  free(x0: number, z0: number, x1: number, z1: number) {
+    let ok = true;
+    this.cells(x0, z0, x1, z1, (k) => {
+      const c = this.grid.get(k); if (!c || !ok) return;
+      for (const b of c.b) if (x0 < b.x1 && x1 > b.x0 && z0 < b.z1 && z1 > b.z0) { ok = false; return; }
+      for (const s of c.c) if (s.x + s.r > x0 && s.x - s.r < x1 && s.z + s.r > z0 && s.z - s.r < z1) { ok = false; return; }
+    });
+    return ok;
+  }
+
+  // push a circle out of everything it overlaps. `y` lets a jump clear low things.
+  // returns the push (0,0 if nothing was hit)
+  resolve(p: { x: number; z: number }, r: number, y = 0): { hit: boolean; nx: number; nz: number } {
+    let hit = false, nx = 0, nz = 0;
+    for (let pass = 0; pass < 2; pass++) {
+      const k = Math.floor(p.x / CELL) + ',' + Math.floor(p.z / CELL);
+      // look at the 3x3 neighborhood
+      const ci = Math.floor(p.x / CELL), cj = Math.floor(p.z / CELL);
+      void k;
+      const seenB = new Set<Box>(), seenC = new Set<Circle>();
+      for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
+        const c = this.grid.get(i + ',' + j); if (!c) continue;
+        for (const b of c.b) {
+          if (seenB.has(b) || y > b.h) continue; seenB.add(b);
+          const qx = Math.max(b.x0, Math.min(p.x, b.x1)), qz = Math.max(b.z0, Math.min(p.z, b.z1));
+          let dx = p.x - qx, dz = p.z - qz;
+          const d2 = dx * dx + dz * dz;
+          if (d2 >= r * r) continue;
+          let d = Math.sqrt(d2);
+          if (d < 1e-4) {
+            // center is inside the box: push out the nearest side
+            const opts = [[p.x - b.x0, -1, 0], [b.x1 - p.x, 1, 0], [p.z - b.z0, 0, -1], [b.z1 - p.z, 0, 1]];
+            opts.sort((a, b2) => a[0] - b2[0]);
+            dx = opts[0][1]; dz = opts[0][2]; d = 0;
+            p.x += dx * (opts[0][0] + r); p.z += dz * (opts[0][0] + r);
+          } else { dx /= d; dz /= d; p.x += dx * (r - d); p.z += dz * (r - d); }
+          hit = true; nx += dx; nz += dz;
+        }
+        for (const s of c.c) {
+          if (seenC.has(s)) continue; seenC.add(s);
+          let dx = p.x - s.x, dz = p.z - s.z;
+          const rr = r + s.r, d2 = dx * dx + dz * dz;
+          if (d2 >= rr * rr) continue;
+          const d = Math.sqrt(d2) || 1e-4; dx /= d; dz /= d;
+          p.x += dx * (rr - d); p.z += dz * (rr - d);
+          hit = true; nx += dx; nz += dz;
+        }
+      }
+    }
+    const l = Math.hypot(nx, nz) || 1;
+    return { hit, nx: nx / l, nz: nz / l };
+  }
+}
