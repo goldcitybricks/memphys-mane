@@ -43,6 +43,18 @@ What's in Mission 10, the finale: Mane drops down through Memphis, past the city
 
 The shooter's wall textures now face the right way: signs read left to right on every wall (they were mirrored before, in Mission 5 too).
 
+## Bonus: Free Roam (Orange Mound)
+
+Beat Mission 10 and a **BONUS: FREE ROAM ORANGE MOUND** button shows up on the title screen (or press B). It opens `mound.html`, a 3D open-world level built with Three.js on its own page, so the main game doesn't load it.
+
+- A squeezed-down Orange Mound and Midtown at golden hour: Park Ave, Southern, Central, Carnes, Young and Madison running east-west; Cooper, East Parkway, Hollywood, Pendleton and Airways running north-south; the railroad along the Mound's north edge.
+- Places: Uncle T's Pit at Park & Airways, New Hope Church, Mound High's field, the Orange Mound community center with its 1890 mural and a basketball court, the old feed mill, the Bowl and the Coliseum at the Fairgrounds, a MEMPHYS water tower, the Cooper-Young trestle, Overton Square's clock tower and 901 wall, the band shell in Overton Park, and the soldier statue at East Parkway & Central. Rows of shotgun houses, bungalows and corner shops fill the streets.
+- Walk around as Mane or drive Big Blue (with a radio). Traffic, including AetherCars, drives the lanes and turns at corners. People walk the sidewalks and hop out of the way, so nobody gets hurt. Pothole follows you around the Pit.
+- **Rib Run:** step into the red ring at the Pit and deliver 5 plates for Uncle T against the clock. Crashing costs freshness, which costs tips. Your best run is saved.
+- **Gold cans:** 12 are hidden around town (Malik at the court drops hints). Each one gives 10 seconds of Mane Mode.
+- Controls: WASD/arrows move and drive, E gets in and out and talks, Space jumps or handbrakes, Shift runs, R changes the radio, H honks, drag the mouse (or J/L) to look. On a phone, the left thumb is the stick, drag the right side to look, and the buttons sit on the right.
+- `mound.html?unlock` opens it without a save (for testing).
+
 ## Develop
 
 ```bash

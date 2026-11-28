@@ -30,6 +30,8 @@ export class Results extends Phaser.Scene {
     this.add.rectangle(0, 0, W, 216, 0x070a1c, 0.55).setOrigin(0);
     px(this, W / 2, 12, `MISSION ${m.number} COMPLETE`, COLORS.goldHi, 2).setOrigin(0.5, 0);
     px(this, W / 2, 34, !next && m.number === 10 ? 'THE END. THANKS FOR PLAYING!' : m.number === 3 ? MANE.victory : 'ROYAL BY NATURE.', COLORS.cream).setOrigin(0.5, 0);
+    // beating the game opens the free-roam bonus level (a 3D Orange Mound, on its own page)
+    if (m.number === 10) px(this, W / 2, 44, 'BONUS UNLOCKED: FREE ROAM, ON THE TITLE SCREEN', COLORS.gold).setOrigin(0.5, 0);
 
     const mane = this.add.sprite(70, 150, m.mode === 'fight' ? 'maneBox' : 'mane').setScale(2).setOrigin(0.5, 61 / 64);
     mane.play(`${mane.texture.key}:victory`);

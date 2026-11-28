@@ -53,6 +53,15 @@ export class Title extends Phaser.Scene {
       card(open[open.length - 1], W / 2 + 92, 146, 120, 34, true);
     }
 
+    // beat the game and the free-roam bonus opens: a 3D Orange Mound and Midtown on its own page (mound.html)
+    if (Save.get('m10-the-source')) {
+      const bonus = px(this, W / 2, 99, '> BONUS: FREE ROAM ORANGE MOUND <', COLORS.goldHi).setOrigin(0.5).setInteractive({ useHandCursor: true });
+      this.tweens.add({ targets: bonus, alpha: 0.4, duration: 700, yoyo: true, repeat: -1 });
+      const goBonus = () => { if (this.started) return; this.started = true; Audio.sfx(this, 'select', { volume: 0.7 }); this.cameras.main.fadeOut(300, 0, 0, 0); this.time.delayedCall(320, () => { window.location.href = 'mound.html'; }); };
+      bonus.on('pointerdown', (_p: unknown, _x: unknown, _y: unknown, e: Phaser.Types.Input.EventData) => { e.stopPropagation(); goBonus(); });
+      this.input.keyboard?.on('keydown-B', goBonus);
+    }
+
     const best = Save.get('m1-the-sip');
     if (best) px(this, 6, 4, `BEST ${String(best.bestScore).padStart(6, '0')}`, 0x9aa0c0);
 
