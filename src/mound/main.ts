@@ -17,6 +17,7 @@ import { animateWalk, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, make
 import { loadAssets, SUN_DIR } from './assets';
 import { attachHand, loadPeople, setPose, updatePeople } from './people';
 import { makeClassic, ARCHES } from './classic';
+import { useClassicPeople } from './models';
 import { setupGraphics } from './graphics';
 import { AMMO, BLASTERS, CARRY, Water, blasterIcons, makeAmmoCan, makeBlaster, makePack, type AmmoType, type WetHit } from './blasters';
 import { JAM_SPOT, Skater, heightAt, makeBoard } from './skate';
@@ -88,6 +89,7 @@ async function boot() {
 
   let A: Awaited<ReturnType<typeof loadAssets>>;
   // the rigged people load alongside; if they can't, the simple ones fill in
+  useClassicPeople(new URLSearchParams(location.search).has('classic'));
   const peopleP = new URLSearchParams(location.search).has('simple') ? Promise.resolve() : loadPeople(lowSpec).catch((e) => console.warn('people', e));
   try { A = await loadAssets(renderer, (f) => { $('loadP').textContent = `LOADING THE NEIGHBORHOOD... ${Math.round(f * 100)}%`; }); await peopleP; }
   catch { $('loadP').textContent = "COULDN'T LOAD THE NEIGHBORHOOD. CHECK YOUR CONNECTION AND RELOAD."; return; }
