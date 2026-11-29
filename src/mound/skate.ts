@@ -142,7 +142,7 @@ export class Skater {
       const g = this.grind;
       g.time += dt;
       g.t += g.dir * Math.max(3, Math.abs(this.v)) * dt;
-      g.drift += (Math.random() - 0.5) * dt * 2.5 + Math.sign(g.bal || 0.01) * dt * (0.5 + g.time * 0.25);
+      g.drift += (Math.random() - 0.5) * dt * 2.5 + Math.sign(g.bal || 0.01) * dt * (0.35 + g.time * 0.18);
       g.bal += (g.drift - inp.x * 2.4) * dt;
       g.drift *= Math.exp(-dt * 0.5);
       this.combo.pts += (120 + (g.r.kind === 'rail' ? 40 : 0)) * dt;

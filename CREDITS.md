@@ -11,7 +11,9 @@
 | Engine | [Phaser 3](https://phaser.io), MIT License |
 | Build tools | Vite (MIT), TypeScript (Apache 2.0), pngjs (MIT) |
 
-All audio and art here is original to the project, so there are no CC0 or third-party license terms to carry. When Memphis artists' tracks replace the placeholder music, each gets written permission and a credit line here and in the in-game credits (`src/scenes/credits.ts`).
+All audio and art here is original to the project, except the Open World's photo textures and sky, listed below.
+
+Open World photo textures and sky (all CC0, from [Poly Haven](https://polyhaven.com), no attribution required, credited anyway): asphalt_02, concrete_pavement, leafy_grass, brick_wall_02, white_planks_clean, grey_roof_01, beige_wall_001, and the kloofendal_48d_partly_cloudy_puresky HDRI. They live in `public/assets/mound/` and `tools/mound/assets.py` rebuilds them from the downloads. The MEMPHYS can label and billboard (`memphys_label.jpg`, `memphys_board.jpg`) are MEMPHYS Water's own brand art. When Memphis artists' tracks replace the placeholder music, each gets written permission and a credit line here and in the in-game credits (`src/scenes/credits.ts`).
 
 ## Places and names
 

@@ -12,7 +12,7 @@ export type Surface = 'asphalt' | 'sidewalk' | 'grass' | 'brick' | 'siding' | 'r
 export const SURFACES: Surface[] = ['asphalt', 'sidewalk', 'grass', 'brick', 'siding', 'roof', 'stucco'];
 
 export interface PBRSet { color: HTMLImageElement; normal: THREE.Texture; rough: THREE.Texture }
-export interface Assets { surf: Record<Surface, PBRSet>; env: THREE.Texture; sky: THREE.Texture }
+export interface Assets { surf: Record<Surface, PBRSet>; env: THREE.Texture; sky: THREE.Texture; label: THREE.Texture; board: THREE.Texture }
 
 function img(url: string) {
   return new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
@@ -20,7 +20,7 @@ function img(url: string) {
 
 export async function loadAssets(renderer: THREE.WebGLRenderer, onProgress: (f: number) => void): Promise<Assets> {
   const tl = new THREE.TextureLoader();
-  let done = 0; const total = SURFACES.length * 3 + 2;
+  let done = 0; const total = SURFACES.length * 3 + 4;
   const tick = <T>(p: Promise<T>) => p.then((x) => { onProgress(++done / total); return x; });
   const tex = (url: string, srgb = false) => tick(tl.loadAsync(url).then((t) => {
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
@@ -31,16 +31,20 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, onProgress: (f: 
     const [color, normal, rough] = await Promise.all([tick(img(`${BASE}${s}_diff.jpg${v()}`)), tex(`${BASE}${s}_nor.jpg${v()}`), tex(`${BASE}${s}_arm.jpg${v()}`)]);
     return [s, { color, normal, rough }] as const;
   }));
-  const [hdr, sky] = await Promise.all([
+  // the MEMPHYS can label and billboard art (from Jack's brand images)
+  const [hdr, sky, label, board] = await Promise.all([
     tick(new HDRLoader().loadAsync(`${BASE}sky_1k.hdr${v()}`)),
     tick(tl.loadAsync(`${BASE}sky.jpg${v()}`)),
+    tex(`${BASE}memphys_label.jpg${v()}`, true),
+    tex(`${BASE}memphys_board.jpg${v()}`, true),
   ]);
+  board.wrapS = board.wrapT = THREE.ClampToEdgeWrapping;
   hdr.mapping = THREE.EquirectangularReflectionMapping;
   const pm = new THREE.PMREMGenerator(renderer);
   const env = pm.fromEquirectangular(hdr).texture;
   hdr.dispose(); pm.dispose();
   sky.mapping = THREE.EquirectangularReflectionMapping; sky.colorSpace = THREE.SRGBColorSpace;
-  return { surf: Object.fromEntries(entries) as Record<Surface, PBRSet>, env, sky };
+  return { surf: Object.fromEntries(entries) as Record<Surface, PBRSet>, env, sky, label, board };
 }
 
 // the sun in that sky photo: 48 degrees up, toward +x/+z in three's equirect layout (measured from the HDR)

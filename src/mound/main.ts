@@ -14,14 +14,14 @@ import { Sound } from './sound';
 import { STYLES, Traffic, type Car, type Ped } from './traffic';
 import { animateWalk, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, makeMane, makePerson, makeTag, optimizeCar, setCarQuality, type CarModel, type Rig } from './models';
 import { loadAssets, SUN_DIR } from './assets';
-import { BLASTERS, Water, makeBlaster, makePack, type WetHit } from './blasters';
+import { AMMO, BLASTERS, CARRY, Water, blasterIcons, makeAmmoCan, makeBlaster, makePack, type AmmoType, type WetHit } from './blasters';
 import { JAM_SPOT, Skater, heightAt, makeBoard } from './skate';
 
 const $ = (id: string) => document.getElementById(id)!;
 const MOUND_SAVE = 'memphys-mane:v1:mound';
 
-interface MoundSave { cans: number[]; bestRun: number; runs: number; bestJam: number; bestCombo: number; soaked: number }
-const EMPTY: MoundSave = { cans: [], bestRun: 0, runs: 0, bestJam: 0, bestCombo: 0, soaked: 0 };
+interface MoundSave { cans: number[]; bestRun: number; runs: number; bestJam: number; bestCombo: number; soaked: number; cash: number; carried: number[] }
+const EMPTY: MoundSave = { cans: [], bestRun: 0, runs: 0, bestJam: 0, bestCombo: 0, soaked: 0, cash: 0, carried: [0] };
 function readSave(): MoundSave { try { return { ...EMPTY, ...JSON.parse(localStorage.getItem(MOUND_SAVE) || '{}') }; } catch { return { ...EMPTY }; } }
 function writeSave(s: MoundSave) { try { localStorage.setItem(MOUND_SAVE, JSON.stringify(s)); } catch { /* private mode */ } }
 // Open World is picked from the title screen and always open (it used to unlock after Mission 10)
@@ -132,7 +132,11 @@ async function boot() {
   // blasters and the board
   const guns = BLASTERS.map((b) => { const g = makeBlaster(b.kind); g.rotation.x = Math.PI / 2; g.position.y = -0.42; g.visible = false; mane.armR.add(g); return g; });
   const pack = makePack(); pack.visible = false; mane.body.add(pack);
-  let wpn = 0;
+  const icons = blasterIcons(A.env);
+  // you carry up to three blasters (plus your hands); the rest are out in the city to find
+  let carried = save.carried.filter((i, k, a) => i >= 0 && i < BLASTERS.length && a.indexOf(i) === k).slice(0, CARRY);
+  if (!carried.length) carried = [0];
+  let wpn = carried[0]; // -1 = hands
   const ammo = BLASTERS.map((b) => b.max);
   let fireT = 0, charge = 0, aimT = 0, jet = 0;
   const board = makeBoard(); board.root.visible = false; scene.add(board.root);
@@ -198,12 +202,18 @@ async function boot() {
   }
   stats();
   function showWeapon() {
-    const b = BLASTERS[wpn];
-    $('wpnN').textContent = b.name;
-    ($('ammo').firstElementChild as HTMLElement).style.width = (ammo[wpn] / b.max) * 100 + '%';
+    const has = wpn >= 0;
+    const img = $('wImg') as HTMLImageElement;
+    if (has && icons[wpn]) { img.src = icons[wpn]; img.style.display = 'block'; } else img.style.display = 'none';
+    $('wHands').style.display = has ? 'none' : 'block';
+    $('wHands').textContent = has ? BLASTERS[wpn].name : 'HANDS';
+    if (has && !icons[wpn]) $('wHands').style.display = 'block';
+    $('wAmmo').textContent = has ? `${ammo[wpn]} / ${BLASTERS[wpn].max}` : '';
+    $('wAmmo').style.color = has ? AMMO[BLASTERS[wpn].ammo].color === '#2a8ad4' ? '#8fd8ff' : AMMO[BLASTERS[wpn].ammo].color : '';
     guns.forEach((g, i) => (g.visible = i === wpn && mode === 'foot'));
-    pack.visible = b.kind === 'pack' && mode === 'foot';
+    pack.visible = has && BLASTERS[wpn].kind === 'pack' && mode === 'foot';
   }
+
 
   // ---------- Rib Run: five hot plates, the clock, and how clean you drive
   const run = { on: false, stops: [] as typeof world.deliveries, i: 0, time: 0, fresh: 100, cash: 0, customer: null as Rig | null };
@@ -224,7 +234,7 @@ async function boot() {
     dropBeam.position.set(s.x, 0, s.z); dropBeam.visible = true;
     $('obj').textContent = `RIB RUN ${run.i + 1}/5: ${s.name}`;
   }
-  const IDLE_OBJ = 'RIB RUN: SEE UNCLE T AT THE PIT (PARK & AIRWAYS) · SKATE JAM AT THE FAIRGROUNDS';
+  const IDLE_OBJ = 'RIB RUN AT UNCLE T\'S PIT · SKATE JAM AT THE FAIRGROUNDS';
   function endRun(done: boolean) {
     run.on = false; dropBeam.visible = false; $('timer').style.display = 'none';
     runMarker.visible = true; runTag.visible = true;
@@ -240,7 +250,7 @@ async function boot() {
   function deliver() {
     const s = run.stops[run.i];
     const tip = Math.round(run.fresh / 10 + run.time / 2);
-    run.cash += 20 + tip;
+    run.cash += 20 + tip; save.cash += 20 + tip; writeSave(save);
     if (run.customer) scene.remove(run.customer.root);
     const c = makePerson(run.i * 13 + s.name.length);
     c.root.position.set(s.x, 0, s.z); scene.add(c.root); run.customer = c;
@@ -266,9 +276,10 @@ async function boot() {
   }
   function endJam() {
     jam.on = false; $('timer').style.display = 'none'; jamMarker.visible = true; jamTag.visible = true;
+    const pay = Math.floor(jam.score / 50); save.cash += pay;
     const best = jam.score > save.bestJam; if (best) save.bestJam = jam.score; writeSave(save); stats();
     const tier = jam.score >= 30000 ? 'LEGEND OF THE BLUFF' : jam.score >= 15000 ? 'BLUFF CITY PRO' : jam.score >= 5000 ? 'LOCAL HERO' : 'KEEP PUSHING';
-    toast(`JAM OVER: ${jam.score.toLocaleString()}`, `${tier}${best ? ' · NEW BEST!' : ''}`, 4500);
+    toast(`JAM OVER: ${jam.score.toLocaleString()}`, `${tier} · +$${pay}${best ? ' · NEW BEST!' : ''}`, 4500);
     Sound.sfx(jam.score >= 5000 ? 'ding' : 'whiff', 0.7);
     $('obj').textContent = IDLE_OBJ;
   }
@@ -329,14 +340,15 @@ async function boot() {
 
   // ---------- the loop
   let last = performance.now();
-  let fps = 60, quality = 1;
+  let fps = 60, quality = 1, timeScale = 1;
   function frame(now: number) {
     requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     fps = fps * 0.95 + (1 / Math.max(dt, 0.001)) * 0.05;
     Input.poll();
     if (Input.consume('menu')) { if (paused && $('menu').style.display === 'flex') { paused = false; $('menu').style.display = 'none'; } else if (!paused) openMenu(); }
-    if (!paused) step(dt, now);
+    timeScale = wheelOpen ? 0.2 : 1;
+    if (!paused) step(dt * timeScale, now);
     render(now);
     // on a struggling phone, drop the resolution a notch once
     if (quality === 1 && now > 8000 && fps < 28 && !paused) { quality = 0; renderer.setPixelRatio(Math.min(window.devicePixelRatio, lowSpec ? 1 : 1.1)); resize(); }
@@ -354,11 +366,23 @@ async function boot() {
     let prompt = '';
 
     if (Input.consume('board')) { if (mode === 'foot') boardOn(); else if (mode === 'board') boardOff(); }
+    if (mode !== 'foot' && wheelOpen) closeWheel(false);
+    if (mode === 'board') hyd -= dt * 0.12 * (maneMode > 0 ? 0 : 1);
+    gameMin = (gameMin + dt) % 1440;
+    updatePicks(dt, now);
+    if (hyd <= 0) thirsty();
+    hud();
 
     if (mode === 'foot') {
+      // SWAP: a tap cycles what you carry, holding it opens the wheel (on a phone, a tap opens the wheel)
+      if (Input.touch) { if (Input.consume('swap')) { if (wheelOpen) closeWheel(false); else openWheel(); } }
+      else if (Input.isDown('swap')) { swapHeld += dt / timeScale; if (swapHeld > 0.22 && !wheelOpen) openWheel(); }
+      else if (swapHeld > 0) { if (wheelOpen) closeWheel(true); else cycleWeapon(); swapHeld = 0; }
+      if (wheelOpen && !Input.touch && Math.hypot(Input.x, Input.y) > 0.5) wheelPick(Input.x, -Input.y);
+      const ix = wheelOpen ? 0 : Input.x, iy = wheelOpen ? 0 : Input.y;
       const { fx, fz } = camForward();
       const rx = -fz, rz = fx;
-      let mx = fx * Input.y + rx * Input.x, mz = fz * Input.y + rz * Input.x;
+      let mx = fx * iy + rx * ix, mz = fz * iy + rz * ix;
       const mag = Math.min(1, Math.hypot(mx, mz));
       if (mag > 0.01) { const l = Math.hypot(mx, mz); mx /= l; mz /= l; }
       const run_ = Input.isDown('sprint') || (isTouch && mag > 0.95);
@@ -373,7 +397,8 @@ async function boot() {
         P.yaw += d * Math.min(1, dt * 12);
       }
       if (mag > 0.05) P.phase += dt * speed * 1.9;
-      if (Input.consume('jump') && P.grounded) { P.vy = 6.5; P.grounded = false; Sound.sfx('jump', 0.4); }
+      if (Input.consume('jump') && P.grounded && !wheelOpen) { P.vy = 6.5; P.grounded = false; Sound.sfx('jump', 0.4); }
+      hyd -= dt * (run_ && mag > 0.1 ? 0.3 : 0.1) * (maneMode > 0 ? 0 : 1);
       P.vy -= 20 * dt; P.y += P.vy * dt;
       // the skate plaza's ledges and ramps are ground you can stand on
       let h = heightAt(P.x, P.z);
@@ -395,11 +420,14 @@ async function boot() {
       const car = nearestCar();
       if (car && 'home' in car.c) prompt = car.c.home ? 'GET IN BIG BLUE' : 'GET IN';
       else if (car) prompt = (car.c as Car).aether ? 'HAIL THE AETHERCAR' : 'ASK FOR A RIDE';
+      const stand = picks.find((k) => k.kind === 'stand' && near(k.x, k.z, 2.4));
+      if (stand) prompt = `BUY MEMPHYS WATER $${STAND_COST}`;
       if (near(uncleT.root.position.x, uncleT.root.position.z, 3.2)) prompt = 'TALK TO UNCLE T';
       else if (near(malik.root.position.x, malik.root.position.z, 3.2)) prompt = 'TALK TO MALIK';
       if (Input.consume('action')) {
         if (prompt === 'TALK TO UNCLE T') say('UNCLE T', UNCLE_T[tIdx++ % UNCLE_T.length], () => headPos(uncleT.root, 2.4));
         else if (prompt === 'TALK TO MALIK') say('MALIK', MALIK[mIdx++ % MALIK.length], () => headPos(malik.root, 2.1));
+        else if (stand) buyWater();
         else if (car && 'home' in car.c) enterCar(car.c as Veh);
         else if (car) takeRide(car.c as Car);
       }
@@ -408,9 +436,11 @@ async function boot() {
         if (Math.hypot(P.x - h2.x, P.z - h2.z) < 1.8) {
           if (hydrantLatch !== i) {
             hydrantLatch = i;
-            if (ammo.some((a, k) => a < BLASTERS[k].max)) {
-              BLASTERS.forEach((b, k) => (ammo[k] = b.max)); showWeapon();
-              toast('TANKS FULL', 'HYDRANT WATER, FRESH FROM THE AQUIFER', 1600); Sound.sfx('pour', 0.6);
+            const low = carried.filter((k) => BLASTERS[k].ammo === 'still' && ammo[k] < BLASTERS[k].max / 2);
+            if (low.length) {
+              for (const k of low) ammo[k] = Math.ceil(BLASTERS[k].max / 2);
+              showWeapon();
+              toast('TAP WATER: HALF A TANK', 'STILL BLASTERS ONLY. MEMPHYS WATER FILLS IT ALL THE WAY.', 1800); Sound.sfx('pour', 0.6);
               for (let k = 0; k < 40; k++) water.shoot(h2.x, 0.8, h2.z, (Math.random() - 0.5) * 0.3, 1, (Math.random() - 0.5) * 0.3, 7 + Math.random() * 3, { spread: 0.25, size: 0.06 });
             }
           }
@@ -476,7 +506,7 @@ async function boot() {
       c.g.rotation.y += dt * 2.4; c.g.position.y = Math.sin(now / 300 + c.i) * 0.15;
       if (Math.hypot(c.x - actor.x, c.z - actor.z) < (mode === 'car' ? 3 : 1.4)) {
         c.g.visible = false; save.cans.push(c.i); writeSave(save); stats();
-        maneMode = 10; Sound.sfx('sip', 0.7); Sound.sfx('maneMode', 0.4);
+        maneMode = 10; hyd = 100; Sound.sfx('sip', 0.7); Sound.sfx('maneMode', 0.4);
         const n = save.cans.length;
         toast(n === cans.length ? 'ALL 12 GOLD CANS!' : `GOLD CAN ${n}/${cans.length}`, n === cans.length ? 'THE WATER REMEMBERS. ROYAL BY NATURE.' : 'MANE MODE: 10 SECONDS OF EXTRA SPEED');
       }
@@ -536,7 +566,7 @@ async function boot() {
     $('bFire').textContent = mode === 'board' ? 'FLIP' : 'FIRE';
     $('bBoard').style.display = mode === 'car' ? 'none' : 'flex';
     $('bBoard').textContent = mode === 'board' ? 'WALK' : 'BOARD';
-    $('wpn').style.display = mode === 'foot' ? 'block' : 'none';
+    $('wIcon').style.opacity = mode === 'foot' ? '1' : '0.5';
     if (mode === 'car' && Input.isDown('sprint')) { Input.release('sprint'); Input.press('horn'); }
     runMarker.rotation.y += dt; dropBeam.rotation.y -= dt; jamMarker.rotation.y += dt;
 
@@ -546,9 +576,159 @@ async function boot() {
 
   const clock = (t: number) => `${Math.floor(Math.max(0, t) / 60)}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`;
 
+
+  // ---------- hydration (health), ice (armor), cash, the clock
+  let hyd = 100, ice = 0, gameMin = 10 * 60, lowWarned = false;
+  function hurt(n: number) { const a = Math.min(ice, n); ice -= a; hyd = Math.max(0, hyd - (n - a)); }
+  function thirsty() {
+    const lost = Math.min(save.cash, 20); save.cash -= lost; writeSave(save);
+    if (mode === 'car') exitCar(); if (mode === 'board') boardOff();
+    if (run.on) endRun(false); if (jam.on) endJam();
+    P.x = world.playerSpawn.x; P.z = world.playerSpawn.z; P.yaw = world.playerSpawn.yaw; P.y = 0;
+    hyd = 100; ice = 0; lowWarned = false;
+    toast('MANE GOT THIRSTY', `UNCLE T SAT YOU DOWN WITH A COLD ONE${lost ? ` · -$${lost}` : ''}`, 3500);
+    say('UNCLE T', 'Drink some water, nephew! It\'s hot out there.', () => headPos(uncleT.root, 2.4), 3500);
+  }
+  let hudKey = '';
+  function hud() {
+    if (hyd < 25 && !lowWarned) { lowWarned = true; toast('THIRSTY!', 'GRAB A MEMPHYS CAN, A GOLD CAN, OR HIT A MEMPHYS MACHINE', 2200); }
+    if (hyd > 40) lowWarned = false;
+    const hh = Math.floor(gameMin / 60), mm = Math.floor(gameMin % 60);
+    const key = `${hh}:${mm}|${Math.ceil(hyd)}|${Math.ceil(ice)}|${save.cash}|${wpn >= 0 ? ammo[wpn] : -1}`;
+    if (key === hudKey) return; hudKey = key;
+    $('clock').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    ($('hyd').firstElementChild as HTMLElement).style.width = hyd + '%';
+    $('hyd').style.opacity = hyd < 25 && Math.floor(performance.now() / 300) % 2 ? '0.4' : '1';
+    ($('ice').firstElementChild as HTMLElement).style.width = ice + '%';
+    $('ice').style.visibility = ice > 0 ? 'visible' : 'hidden';
+    $('cash').innerHTML = `<small>$</small>${String(save.cash).padStart(6, '0')}`;
+    $('wAmmo').textContent = wpn >= 0 ? `${ammo[wpn]} / ${BLASTERS[wpn].max}` : '';
+  }
+
+  // ---------- pickups: MEMPHYS Water cans (ammo), blasters out in the city, sno-balls (ice), MEMPHYS machines (buy)
+  type Pick = { kind: 'ammo' | 'blaster' | 'ice' | 'stand'; t?: AmmoType; b?: number; x: number; z: number; obj: THREE.Object3D; back: number };
+  const picks: Pick[] = [];
+  const STAND_COST = 25;
+  const addPick = (k: Omit<Pick, 'obj' | 'back'>, obj: THREE.Object3D, nudge = true) => {
+    const p = { x: k.x, z: k.z }; if (nudge) C.resolve(p, 0.7);
+    obj.position.set(p.x, heightAt(p.x, p.z), p.z); scene.add(obj);
+    picks.push({ ...k, x: p.x, z: p.z, obj, back: 0 });
+  };
+  const TYPES: AmmoType[] = ['still', 'sparkling', 'iced'];
+  world.hydrants.forEach((h, i) => { if (i % 2 === 0) { const t = TYPES[(i / 2) % 3]; addPick({ kind: 'ammo', t, x: h.x, z: h.z + 1.7 }, makeAmmoCan(t, A.label)); } });
+  addPick({ kind: 'ammo', t: 'still', x: 362, z: 151 }, makeAmmoCan('still', A.label));
+  addPick({ kind: 'ammo', t: 'sparkling', x: 341, z: 151 }, makeAmmoCan('sparkling', A.label));
+  // the blasters you don't start with wait at landmarks
+  const BLASTER_SPOTS: [number, number, number][] = [[1, 281, 44], [2, -397, 44], [3, -322, -250], [4, -20, 140], [5, -300, -306], [0, 346, 151]];
+  for (const [b, x, z] of BLASTER_SPOTS) {
+    const g = new THREE.Group();
+    const m = makeBlaster(BLASTERS[b].kind); m.scale.setScalar(2.4); m.position.y = 1.2; g.add(m);
+    const beam = makeBeam('#5ce1ff'); beam.scale.set(0.35, 0.12, 0.35); g.add(beam);
+    addPick({ kind: 'blaster', b, x, z }, g);
+  }
+  for (const [x, z] of [[372, 151], [-318, -246], [-392.5, 20], [0, 140], [60, 8]] as const) {
+    const g = new THREE.Group();
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.15, 0.36, 14), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6 })); cup.position.y = 0.95; g.add(cup);
+    const top = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), new THREE.MeshStandardMaterial({ color: '#dff4ff', emissive: '#9fe0ff', emissiveIntensity: 0.4, roughness: 0.3 })); top.position.y = 1.18; g.add(top);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.035, 4, 20), new THREE.MeshBasicMaterial({ color: '#dff4ff' })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.12; g.add(ring);
+    addPick({ kind: 'ice', x, z }, g);
+  }
+  // MEMPHYS machines: pay to fill every tank and top off your hydration
+  for (const [x, z, yaw] of [[352, 150.2, Math.PI], [-344, -268.5, Math.PI], [41.5, 52, -Math.PI / 2], [-391.6, 70, Math.PI / 2]] as const) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.1, 0.9), [new THREE.MeshStandardMaterial({ color: '#1c3f84', roughness: 0.4 }), new THREE.MeshStandardMaterial({ color: '#1c3f84', roughness: 0.4 }), new THREE.MeshStandardMaterial({ color: '#f5c542' }), new THREE.MeshStandardMaterial({ color: '#1c3f84' }), new THREE.MeshStandardMaterial({ map: A.label, emissive: '#ffffff', emissiveMap: A.label, emissiveIntensity: 0.25, roughness: 0.3 }), new THREE.MeshStandardMaterial({ color: '#1c3f84' })]);
+    body.position.y = 1.05; body.castShadow = true; g.add(body); g.rotation.y = yaw;
+    C.addBox(x - 0.7, z - 0.7, x + 0.7, z + 0.7, 2.1);
+    addPick({ kind: 'stand', x, z }, g, false);
+  }
+  function updatePicks(dt: number, now: number) {
+    const a = actorPos();
+    for (const k of picks) {
+      const vis = k.back <= now; k.obj.visible = vis;
+      if (!vis || k.kind === 'stand') continue;
+      k.obj.rotation.y += dt * 1.8;
+      const d = Math.hypot(a.x - k.x, a.z - k.z);
+      if (d > (mode === 'car' ? 2.8 : 1.5) || (k.kind === 'blaster' && mode === 'car')) continue;
+      if (k.kind === 'ammo') {
+        const t = k.t!;
+        const fed = carried.filter((i) => BLASTERS[i].ammo === t);
+        for (const i of fed) ammo[i] = Math.min(BLASTERS[i].max, ammo[i] + Math.ceil(BLASTERS[i].max * 0.5));
+        hyd = Math.min(100, hyd + 10);
+        toast(AMMO[t].name, fed.length ? `+WATER FOR ${fed.map((i) => BLASTERS[i].name).join(', ')}` : `NOTHING YOU CARRY TAKES ${AMMO[t].label}. +10 HYDRATION`, 1600);
+        Sound.sfx('sip', 0.5); k.back = now + 45000; showWeapon();
+      } else if (k.kind === 'ice') {
+        ice = 100; toast('SNO-BALL!', 'ICE SHIELD: CRASHES AND BAILS COST LESS', 1600); Sound.sfx('hydrate', 0.5); k.back = now + 60000;
+      } else if (k.kind === 'blaster') {
+        const b = k.b!;
+        if (carried.includes(b)) { ammo[b] = BLASTERS[b].max; toast(BLASTERS[b].name, 'TANK TOPPED OFF', 1200); }
+        else if (carried.length < CARRY) { carried.push(b); ammo[b] = BLASTERS[b].max; toast(`GOT THE ${BLASTERS[b].name}`, `${BLASTERS[b].tip} · RUNS ON ${AMMO[BLASTERS[b].ammo].label} · ${carried.length}/${CARRY} CARRIED`, 2600); }
+        else {
+          const out = carried.includes(wpn) ? wpn : carried[0];
+          carried[carried.indexOf(out)] = b; ammo[b] = BLASTERS[b].max;
+          toast(`SWAPPED ${BLASTERS[out].name} FOR ${BLASTERS[b].name}`, `YOU CAN CARRY ${CARRY}. THE ${BLASTERS[out].name} IS BACK WHERE YOU FOUND IT.`, 2600);
+        }
+        save.carried = carried; writeSave(save);
+        Sound.sfx('pickup', 0.6); k.back = now + 15000;
+        if (mode === 'foot') equip(b, false);
+      }
+    }
+  }
+  function buyWater() {
+    if (save.cash < STAND_COST) { toast(`NEED $${STAND_COST}`, 'RUN RIBS FOR UNCLE T OR WIN A SKATE JAM FOR CASH', 2000); Sound.sfx('whiff', 0.4); return; }
+    save.cash -= STAND_COST; writeSave(save);
+    for (const i of carried) ammo[i] = BLASTERS[i].max;
+    hyd = 100; showWeapon();
+    toast('MEMPHYS WATER', 'EVERY TANK FULL. HYDRATION FULL. PURE ARTESIAN.', 1800); Sound.sfx('capPop', 0.6); Sound.sfx('pour', 0.4);
+  }
+
+  // ---------- the blaster wheel
+  let wheelOpen = false, wheelSel = -1, swapHeld = 0;
+  const SLOTS = [-1, 0, 1, 2, 3, 4, 5];
+  const wheelEl = $('wheel');
+  const slotEls = SLOTS.map((b, i) => {
+    const el = document.createElement('div'); el.className = 'slot';
+    el.innerHTML = b < 0 ? '<div style="font-size:20px;padding-bottom:8px">HANDS</div>' : `${icons[b] ? `<img src="${icons[b]}" alt="">` : ''}<span>${BLASTERS[b].name}</span>`;
+    el.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); wheelSel = i; renderWheel(); closeWheel(true); });
+    el.addEventListener('pointerenter', () => { wheelSel = i; renderWheel(); });
+    wheelEl.appendChild(el); return el;
+  });
+  wheelEl.addEventListener('pointerdown', (e) => { e.preventDefault(); closeWheel(false); });
+  window.addEventListener('mousemove', (e) => { if (wheelOpen) wheelPick(e.clientX - innerWidth / 2, e.clientY - innerHeight / 2, 40); });
+  $('wIcon').addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); if (mode === 'foot' && !paused) { if (wheelOpen) closeWheel(false); else openWheel(); } });
+  function layoutWheel() {
+    const R = Math.min(128, innerHeight * 0.36);
+    slotEls.forEach((el, i) => { const a = Math.PI / 2 + (i * Math.PI * 2) / SLOTS.length; el.style.left = `calc(50% + ${Math.cos(a) * R}px)`; el.style.top = `calc(50% + ${Math.sin(a) * R}px)`; });
+  }
+  function renderWheel() {
+    slotEls.forEach((el, i) => { const b = SLOTS[i]; el.classList.toggle('off', b >= 0 && !carried.includes(b)); el.classList.toggle('sel', i === wheelSel); });
+    const b = SLOTS[wheelSel];
+    $('wMid').innerHTML = b === undefined ? '' : b < 0 ? `HANDS<small>PUT IT AWAY · ${carried.length}/${CARRY} CARRIED</small>`
+      : carried.includes(b) ? `${BLASTERS[b].name}<small>${ammo[b]} / ${BLASTERS[b].max} · ${AMMO[BLASTERS[b].ammo].label} WATER<br>${carried.length}/${CARRY} CARRIED</small>`
+      : `${BLASTERS[b].name}<small>NOT CARRIED. IT'S OUT IN THE CITY SOMEWHERE.</small>`;
+  }
+  function wheelPick(dx: number, dy: number, min = 0) {
+    if (Math.hypot(dx, dy) < min) return;
+    const step = (Math.PI * 2) / SLOTS.length;
+    let a = Math.atan2(dy, dx) - Math.PI / 2; a = ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const i = Math.round(a / step) % SLOTS.length;
+    if (i !== wheelSel) { wheelSel = i; renderWheel(); }
+  }
+  function openWheel() { wheelOpen = true; layoutWheel(); wheelSel = SLOTS.indexOf(wpn); renderWheel(); wheelEl.style.display = 'block'; Sound.sfx('blip', 0.3); }
+  function closeWheel(apply: boolean) {
+    if (!wheelOpen) return;
+    wheelOpen = false; wheelEl.style.display = 'none'; swapHeld = 0;
+    const b = SLOTS[wheelSel];
+    if (apply && b !== undefined && (b < 0 || carried.includes(b)) && b !== wpn) equip(b);
+  }
+  function equip(b: number, say_ = true) {
+    wpn = b; charge = 0; jet = 0; showWeapon(); Sound.sfx('clang', 0.3, 1.4);
+    if (say_) toast(b < 0 ? 'HANDS' : BLASTERS[b].name, b < 0 ? 'BLASTER AWAY' : `${BLASTERS[b].tip} · ${AMMO[BLASTERS[b].ammo].label} WATER`, 1400);
+  }
+  function cycleWeapon() { const order = [-1, ...carried]; equip(order[(order.indexOf(wpn) + 1) % order.length]); }
+
   // ---------- water blasters
   function blasters(dt: number, _now: number) {
-    if (Input.consume('swap')) { wpn = (wpn + 1) % BLASTERS.length; charge = 0; showWeapon(); Sound.sfx('clang', 0.3, 1.4); toast(BLASTERS[wpn].name, BLASTERS[wpn].tip, 1400); }
+    if (wpn < 0 || wheelOpen) { aimT = 0; charge = 0; jet = 0; $('chg').style.display = 'none'; guns.forEach((g) => (g.visible = false)); pack.visible = false; return; }
     const b = BLASTERS[wpn];
     const held = Input.isDown('fire');
     fireT -= dt;
@@ -557,7 +737,7 @@ async function boot() {
     const rx = -Math.cos(P.yaw), rz = Math.sin(P.yaw);
     const mx = P.x + Math.sin(P.yaw) * 0.75 + rx * 0.36, mz = P.z + Math.cos(P.yaw) * 0.75 + rz * 0.36, my = P.y + 0.95;
     const up = 0.1 + (0.3 - camPitch) * 0.5;
-    const empty = () => { if (fireT < -0.4) { toast('OUT OF WATER', 'FIND A FIRE HYDRANT ON A STREET CORNER', 1600); Sound.sfx('drain', 0.3); fireT = 0.6; } };
+    const empty = () => { if (fireT < -0.4) { toast(`OUT OF ${AMMO[b.ammo].label} WATER`, `GRAB A ${AMMO[b.ammo].name} CAN OR HIT A MEMPHYS MACHINE`, 1800); Sound.sfx('drain', 0.3); fireT = 0.6; } };
     if (jet > 0) {
       // the Bluff Cannon letting go: a long, fast, heavy jet
       jet -= dt; aimT = 0.4;
@@ -572,6 +752,7 @@ async function boot() {
         charge = 0; aimT = 0.4; showWeapon();
       }
       ($('chg').firstElementChild as HTMLElement).style.width = charge * 100 + '%';
+      $('chg').style.display = charge > 0 ? 'block' : 'none';
     } else if (held) {
       aimT = 0.4;
       if (ammo[wpn] <= 0) empty();
@@ -656,7 +837,7 @@ async function boot() {
       if (pts > save.bestCombo) { save.bestCombo = pts; writeSave(save); }
       if (pts >= 200) { toast(`+${pts.toLocaleString()}`, e.text, 1300); Sound.sfx(pts > 2000 ? 'ooh' : 'ding', 0.4); }
       Sound.sfx('land', 0.35);
-    } else if (e.kind === 'bail') { toast('BAIL!', 'COMBO LOST. DUST IT OFF.', 1300); Sound.sfx('crash', 0.35); shake = 0.4; }
+    } else if (e.kind === 'bail') { toast('BAIL!', 'COMBO LOST. DUST IT OFF.', 1300); Sound.sfx('crash', 0.35); shake = 0.4; hurt(6); }
     else if (e.kind === 'grind') Sound.sfx('skid', 0.3, 1.4);
     else if (e.kind === 'bonk') Sound.sfx('tonk', 0.4);
     else if (e.kind === 'trick') { if (/FLIP|SHOVE|DRIP/.test(e.text)) Sound.sfx('spin', 0.3, 1.3); else if (/GRAB/.test(e.text)) Sound.sfx('whiff', 0.25); else if (e.text === 'MANUAL') Sound.sfx('tonk', 0.25); }
@@ -732,6 +913,7 @@ async function boot() {
     if (hit) {
       const moved = Math.hypot(car.x - ox, car.z - oz) / Math.max(dt, 1e-3);
       if (Math.abs(car.v) > 7) { Sound.sfx('crash', Math.min(0.7, Math.abs(car.v) / 30)); shake = Math.min(1, Math.abs(car.v) / 20); if (run.on) run.fresh = Math.max(0, run.fresh - Math.min(15, Math.abs(car.v) / 2)); }
+      if (Math.abs(car.v) > 12) hurt((Math.abs(car.v) - 12) * 0.8);
       car.v = Math.sign(car.v) * Math.min(Math.abs(car.v) * 0.5, moved);
     }
     if (hand && Math.abs(car.v) > 12 && Math.abs(car.steer) > 0.5 && Math.random() < dt * 3) Sound.sfx('skid', 0.25);
@@ -843,6 +1025,7 @@ async function boot() {
     const dot = (x: number, z: number, c: string, r = 3) => { mapG.fillStyle = c; mapG.beginPath(); mapG.arc((x - tx) * MAP_SCALE, (z - tz) * MAP_SCALE, r, 0, Math.PI * 2); mapG.fill(); };
     dot(world.pitCounter.x, world.pitCounter.z, '#d43a3a', 3.5);
     dot(JAM_SPOT.x, JAM_SPOT.z, '#b07cff', 3.5);
+    for (const k of picks) if (k.kind === 'stand') dot(k.x, k.z, '#5ce1ff', 3); else if (k.kind === 'blaster' && !carried.includes(k.b!)) dot(k.x, k.z, '#ffffff', 2.2);
     if (mode !== 'car' || cur !== blue) dot(blue.x, blue.z, '#5ca0ff', 3);
     mapG.restore();
     if (run.on) {
@@ -855,6 +1038,8 @@ async function boot() {
       mapG.fillStyle = '#f5c542'; mapG.strokeStyle = '#000'; mapG.lineWidth = 2;
       mapG.beginPath(); mapG.arc(W / 2 + px, H / 2 + pz, 5, 0, Math.PI * 2); mapG.fill(); mapG.stroke();
     }
+    // N on the rim, where north is
+    { const t = look - Math.PI, R = W / 2 - 11; mapG.fillStyle = '#070a1c'; mapG.beginPath(); mapG.arc(W / 2 + R * Math.sin(t), H / 2 - R * Math.cos(t), 8, 0, Math.PI * 2); mapG.fill(); mapG.strokeStyle = '#f5c542'; mapG.lineWidth = 1.5; mapG.stroke(); mapG.fillStyle = '#fff1a8'; mapG.font = '800 10px ui-monospace, Menlo, monospace'; mapG.textAlign = 'center'; mapG.textBaseline = 'middle'; mapG.fillText('N', W / 2 + R * Math.sin(t), H / 2 - R * Math.cos(t) + 0.5); }
     const face = mode === 'car' ? cur.yaw : mode === 'board' ? sk.yaw : P.yaw;
     mapG.save(); mapG.translate(W / 2, H / 2); mapG.rotate(look - face);
     mapG.fillStyle = '#fff1a8'; mapG.strokeStyle = '#000'; mapG.lineWidth = 1.5;
@@ -866,7 +1051,7 @@ async function boot() {
   requestAnimationFrame((t) => { last = t; frame(t); });
   // a hook for testing
   (window as unknown as { __mound: unknown }).__mound = {
-    P, get car() { return cur; }, run, jam, cans, sk, vehicles, traffic, ammo, get mode() { return mode; },
+    P, get car() { return cur; }, run, jam, cans, sk, vehicles, traffic, ammo, picks, save, get carried() { return carried; }, get wpn() { return wpn; }, get hyd() { return hyd; }, set hyd(v: number) { hyd = v; }, get wheelOpen() { return wheelOpen; }, get mode() { return mode; },
     enterCar: () => enterCar(blue), exitCar, startRun, startJam, boardOn, boardOff, takeRide, camera, renderer, scene,
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },
   };

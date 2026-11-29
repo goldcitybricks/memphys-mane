@@ -10,13 +10,21 @@ import type { Colliders } from './collide';
 import { heightAt } from './skate';
 
 export type BlasterKind = 'drizzler' | 'gulp' | 'sprinkler' | 'triple' | 'pack' | 'cannon';
-export const BLASTERS: { kind: BlasterKind; name: string; max: number; tip: string }[] = [
-  { kind: 'drizzler', name: 'DRIZZLER', max: 120, tip: 'HOLD FIRE FOR A STEADY STREAM' },
-  { kind: 'gulp', name: 'BIG GULP', max: 10, tip: 'HOLD TO PUMP, LET GO TO LOB A WATER BLAST' },
-  { kind: 'sprinkler', name: 'SPRINKLER', max: 50, tip: 'HOLD FOR A WIDE SPRAY, UP CLOSE' },
-  { kind: 'triple', name: 'TRIPLE DIP', max: 90, tip: 'THREE STREAMS AT ONCE' },
-  { kind: 'pack', name: 'RIVER PACK', max: 400, tip: 'BACKPACK TANKS: THE STREAM THAT DOES NOT QUIT' },
-  { kind: 'cannon', name: 'BLUFF CANNON', max: 8, tip: 'HOLD TO BUILD PRESSURE, LET GO FOR A LONG HARD JET' },
+// three kinds of MEMPHYS Water feed them: STILL for the stream blasters, SPARKLING for the pressure ones, ICED for the spray
+export type AmmoType = 'still' | 'sparkling' | 'iced';
+export const AMMO: Record<AmmoType, { name: string; color: string; label: string }> = {
+  still: { name: 'MEMPHYS STILL', color: '#2a8ad4', label: 'STILL' },
+  sparkling: { name: 'MEMPHYS SPARKLING', color: '#f5c542', label: 'SPARKLING' },
+  iced: { name: 'MEMPHYS ICED', color: '#b07cff', label: 'ICED' },
+};
+export const CARRY = 3; // blasters you can carry at once
+export const BLASTERS: { kind: BlasterKind; name: string; max: number; tip: string; ammo: AmmoType }[] = [
+  { kind: 'drizzler', name: 'DRIZZLER', max: 120, tip: 'HOLD FIRE FOR A STEADY STREAM', ammo: 'still' },
+  { kind: 'gulp', name: 'BIG GULP', max: 10, tip: 'HOLD TO PUMP, LET GO TO LOB A WATER BLAST', ammo: 'sparkling' },
+  { kind: 'sprinkler', name: 'SPRINKLER', max: 50, tip: 'HOLD FOR A WIDE SPRAY, UP CLOSE', ammo: 'iced' },
+  { kind: 'triple', name: 'TRIPLE DIP', max: 90, tip: 'THREE STREAMS AT ONCE', ammo: 'still' },
+  { kind: 'pack', name: 'RIVER PACK', max: 400, tip: 'BACKPACK TANKS: THE STREAM THAT DOES NOT QUIT', ammo: 'still' },
+  { kind: 'cannon', name: 'BLUFF CANNON', max: 8, tip: 'HOLD TO BUILD PRESSURE, LET GO FOR A LONG HARD JET', ammo: 'sparkling' },
 ];
 
 const plastic = (c: string) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.3 });
@@ -72,6 +80,56 @@ export function makeBlaster(kind: BlasterKind) {
     add(tube(0.012, 0.3), plastic(NEON.purple), 0.07, 0.02, 0.1, X);
   }
   return g;
+}
+
+// a MEMPHYS Water can pickup: the real label, a colored band for the kind of water
+export function makeAmmoCan(t: AmmoType, label: THREE.Texture) {
+  const g = new THREE.Group();
+  const c = AMMO[t].color;
+  const metal = new THREE.MeshStandardMaterial({ color: '#d8d8dc', metalness: 0.9, roughness: 0.25 });
+  const can = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.72, 20), [new THREE.MeshStandardMaterial({ map: label, roughness: 0.35, metalness: 0.2 }), metal, metal]);
+  can.position.y = 1.0; can.rotation.y = -Math.PI / 2; g.add(can);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.245, 0.245, 0.08, 20), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.4, roughness: 0.4 }));
+  band.position.y = 0.7; g.add(band);
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(0.6, 12, 8), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.18, depthWrite: false })); glow.position.y = 1.0; g.add(glow);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.035, 4, 20), new THREE.MeshBasicMaterial({ color: c })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.12; g.add(ring);
+  can.castShadow = true;
+  return g;
+}
+
+// a MEMPHYS Water bottle pickup in the ammo type's color
+export function makeBottle(t: AmmoType) {
+  const g = new THREE.Group();
+  const c = AMMO[t].color;
+  const glass = new THREE.MeshPhysicalMaterial({ color: '#dff4ff', roughness: 0.05, transmission: 0.5, thickness: 0.1, transparent: true, opacity: 0.8 });
+  const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.42, 4, 14), glass); b.position.y = 1.0; g.add(b);
+  const label = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.165, 0.22, 14), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.35, roughness: 0.4 })); label.position.y = 0.98; g.add(label);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.1, 10), new THREE.MeshStandardMaterial({ color: c, roughness: 0.3 })); cap.position.y = 1.42; g.add(cap);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.035, 4, 20), new THREE.MeshBasicMaterial({ color: c })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.12; g.add(ring);
+  g.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+  return g;
+}
+
+// little pictures of each blaster for the HUD and the wheel, drawn once with a throwaway renderer
+export function blasterIcons(env: THREE.Texture | null): string[] {
+  const W = 160, H = 96;
+  let r: THREE.WebGLRenderer;
+  try { r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); } catch { return BLASTERS.map(() => ''); }
+  r.setSize(W, H, false); r.setPixelRatio(1); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
+  const scene = new THREE.Scene();
+  if (env) scene.environment = env;
+  scene.add(new THREE.AmbientLight('#ffffff', 0.6));
+  const d = new THREE.DirectionalLight('#ffffff', 2.4); d.position.set(3, 4, 2); scene.add(d);
+  const cam = new THREE.OrthographicCamera(-0.46, 0.46, 0.28, -0.28, 0.1, 10);
+  cam.position.set(3, 0.4, 0.15); cam.lookAt(0, 0.05, 0.15);
+  const out = BLASTERS.map((b) => {
+    const m = makeBlaster(b.kind); m.position.z = b.kind === 'triple' ? -0.12 : 0;
+    scene.add(m); r.render(scene, cam);
+    const url = r.domElement.toDataURL('image/png');
+    scene.remove(m); return url;
+  });
+  r.dispose(); r.forceContextLoss();
+  return out;
 }
 
 // the River Pack's twin tanks and hose, worn on the back

@@ -173,10 +173,10 @@ export function buildWorld(lowSpec: boolean, A: Assets): World {
   midrise(-196, -248, 22, 18, 6, '#f2f0ea');
   buildMuseum();
   buildTurf();
-  billboard(412, 214, -Math.PI / 2, 'mound');
-  billboard(387, -252, Math.PI / 2, 'river');
+  billboard(412, 214, -Math.PI / 2, 'memphys');
+  billboard(387, -252, Math.PI / 2, 'memphys');
   billboard(410, -110, -Math.PI / 2, 'river');
-  billboard(-140, 230, Math.PI / 2, 'river');
+  billboard(-140, 230, Math.PI / 2, 'memphys');
   billboard(-410, -60, Math.PI / 2, 'river');
 
   // ---------- houses and shops along every street (the big streets first, so their corners get the shops)
@@ -884,10 +884,11 @@ export function buildWorld(lowSpec: boolean, A: Assets): World {
     C.addCircle(x, z, 0.15);
   }
 
-  function billboard(x: number, z: number, yaw: number, kind: 'river' | 'mound') {
-    const key = mat('mural:' + kind, () => lam({ map: T.muralTex(kind) }));
-    m(key).box(14, 5.2, 0.4, at(x, 6, z, yaw), col('#ffffff'), { faces: 'f' });
-    m('plain').box(14.4, 5.6, 0.3, shift(at(x, 5.8, z, yaw), 0, -0.3), col('#2a2a2e'));
+  function billboard(x: number, z: number, yaw: number, kind: 'river' | 'mound' | 'memphys') {
+    const key = mat('mural:' + kind, () => lam({ map: kind === 'memphys' ? A.board : T.muralTex(kind), roughness: 0.6 }));
+    const bh = kind === 'memphys' ? 7.4 : 5.2, bw = kind === 'memphys' ? 13.2 : 14;
+    m(key).box(bw, bh, 0.4, at(x, 6, z, yaw), col('#ffffff'), { faces: 'f' });
+    m('plain').box(bw + 0.4, bh + 0.4, 0.3, shift(at(x, 5.8, z, yaw), 0, -0.3), col('#2a2a2e'));
     for (const s of [-1, 1]) {
       const p = shift(at(x, 0, z, yaw), s * 5, -0.4);
       m('plain').box(0.4, 6, 0.4, p, col('#5a5a62'), { top: null });
