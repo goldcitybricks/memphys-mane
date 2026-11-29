@@ -12,6 +12,7 @@ let musicSrc: AudioBufferSourceNode | null = null;
 let musicKey = '';
 let engine: { osc: OscillatorNode; osc2: OscillatorNode; gain: GainNode; filter: BiquadFilterNode } | null = null;
 let siren: { osc: OscillatorNode; lfo: OscillatorNode; gain: GainNode } | null = null;
+let rainN: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
 let muted = (() => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } })();
 
 function url(name: string) { return `assets/audio/${name}.mp3?v=${__BUILD__}`; }
@@ -61,6 +62,22 @@ export const Sound = {
     musicSrc = s;
   },
   musicVolume(v: number) { if (ctx) musicGain.gain.setTargetAtTime(v, ctx.currentTime, 0.3); },
+  // rain: filtered noise, looped
+  rain(vol: number) {
+    if (!ctx) return;
+    if (vol > 0.02 && !rainN) {
+      const len = ctx.sampleRate * 2, b = ctx.createBuffer(1, len, ctx.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource(); src.buffer = b; src.loop = true;
+      const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2400; f.Q.value = 0.5;
+      const gain = ctx.createGain(); gain.gain.value = 0;
+      src.connect(f); f.connect(gain); gain.connect(master); src.start();
+      rainN = { src, gain };
+    }
+    if (!rainN) return;
+    if (vol <= 0.02) { rainN.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.5); const r = rainN; rainN = null; setTimeout(() => { try { r.src.stop(); } catch { /* done */ } }, 2500); return; }
+    rainN.gain.gain.setTargetAtTime(vol * 0.12, ctx.currentTime, 0.5);
+  },
   // the patrol's siren: a wail swept by a slow LFO, louder the closer they are (0 turns it off)
   siren(vol: number, fast = false) {
     if (!ctx) return;

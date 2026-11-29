@@ -346,7 +346,7 @@ async function boot() {
     const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
     if (isTouch) { try { void (el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.()); } catch { /* not allowed */ } }
   });
-  const openMenu = () => { paused = true; $('menu').style.display = 'flex'; $('mSound').textContent = Sound.muted ? 'SOUND OFF' : 'SOUND ON'; Sound.engine(false); Sound.siren(0); showBigMap(); };
+  const openMenu = () => { paused = true; $('menu').style.display = 'flex'; $('mSound').textContent = Sound.muted ? 'SOUND OFF' : 'SOUND ON'; Sound.engine(false); Sound.siren(0); Sound.rain(0); showBigMap(); };
   const closeMenu = () => { paused = false; $('menu').style.display = 'none'; Input.clearPressed(); };
   $('mResume').addEventListener('click', closeMenu);
   $('mapwrap').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (!paused) openMenu(); });
@@ -403,6 +403,7 @@ async function boot() {
     if (mode !== 'foot' && wheelOpen) closeWheel(false);
     if (mode === 'board') hyd -= dt * 0.12 * (maneMode > 0 ? 0 : 1);
     gameMin = (gameMin + dt) % 1440;
+    skyStep(dt); crowdStep(dt);
     updatePicks(dt, now);
     heatStep(dt, now); washStep(dt, now); smokeStep(dt); fitStep(dt, now); waypointStep(dt);
     if (hyd <= 0) thirsty();
@@ -627,14 +628,107 @@ async function boot() {
     toast('MANE GOT THIRSTY', `UNCLE T SAT YOU DOWN WITH A COLD ONE${lost ? ` · -$${lost}` : ''}`, 3500);
     say('UNCLE T', 'Drink some water, nephew! It\'s hot out there.', () => headPos(uncleT.root, 2.4), 3500);
   }
+  // ---------- day, night and weather: one real second is one minute on the clock
+  type Weather = 'clear' | 'cloudy' | 'rain';
+  let weather: Weather = 'clear', weatherT = 150 + Math.random() * 120, rainK = 0, cloudK = 0, wet = 0, nightK = 0, lookKey = '';
+  const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const C_SUN = new THREE.Color('#fff2dc'), C_DUSK = new THREE.Color('#ffa060'), C_MOON = new THREE.Color('#7f98d8');
+  const F_DAY = new THREE.Color('#c6d3e0'), F_DUSK = new THREE.Color('#d8a080'), F_NIGHT = new THREE.Color('#121828'), F_RAIN = new THREE.Color('#7c858f');
+  const tmpC = new THREE.Color();
+  // rain: streaks in a box that follows the camera
+  const RAIN_N = lowSpec ? 500 : 1400;
+  const rainPos = new Float32Array(RAIN_N * 6);
+  const rainGeo = new THREE.BufferGeometry(); rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
+  const rainMat = new THREE.LineBasicMaterial({ color: '#b8c8dc', transparent: true, opacity: 0, depthWrite: false });
+  const rain = new THREE.LineSegments(rainGeo, rainMat); rain.frustumCulled = false; rain.visible = false; scene.add(rain);
+  const rainSeed = Array.from({ length: RAIN_N }, () => [Math.random() * 50 - 25, Math.random() * 22, Math.random() * 50 - 25]);
+  // the car you're driving lights the road ahead at night
+  const headlight = new THREE.SpotLight('#fff2d0', 0, 60, 0.55, 0.5, 1.2);
+  scene.add(headlight, headlight.target); // always in the scene (adding lights later makes every material rebuild)
+  function pickWeather() {
+    const r = Math.random();
+    weather = r < 0.6 ? 'clear' : r < 0.8 ? 'cloudy' : 'rain';
+    weatherT = 120 + Math.random() * 200;
+    if (weather === 'rain') toast('RAIN ROLLING IN', 'SLICK STREETS. EASY ON THE TURNS.', 1800);
+  }
+  function skyStep(dt: number) {
+    weatherT -= dt; if (weatherT <= 0) pickWeather();
+    rainK += ((weather === 'rain' ? 1 : 0) - rainK) * Math.min(1, dt * 0.15);
+    cloudK += ((weather === 'clear' ? 0 : 1) - cloudK) * Math.min(1, dt * 0.1);
+    wet = Math.max(0, Math.min(1, wet + (rainK > 0.4 ? dt / 40 : -dt / 200)));
+    const h = gameMin / 60;
+    // Memphis in summer: light by 6, dark after 8:30
+    const day = smooth(5.3, 7, h) * (1 - smooth(19.3, 20.8, h));
+    const dusk = Math.max(0, 1 - Math.abs(h - 6.4) / 1.1) + Math.max(0, 1 - Math.abs(h - 19.8) / 1.2);
+    nightK = 1 - day;
+    const gloom = cloudK * 0.55 + rainK * 0.2;
+    sun.intensity = 3.1 * day * (1 - gloom) + 0.35 * nightK;
+    sun.color.copy(C_MOON).lerp(C_SUN, day).lerp(C_DUSK, Math.min(1, dusk) * 0.65 * day + Math.min(1, dusk) * 0.3 * nightK);
+    scene.environmentIntensity = 0.5 * (0.1 + 0.9 * day) * (1 - gloom * 0.3);
+    scene.backgroundIntensity = 1.05 * (0.05 + 0.95 * day) * (1 - gloom * 0.5);
+    const fog = scene.fog as THREE.Fog;
+    tmpC.copy(F_NIGHT).lerp(F_DAY, day).lerp(F_DUSK, Math.min(1, dusk) * 0.5 * day);
+    tmpC.lerp(F_RAIN.clone().multiplyScalar(0.2 + 0.8 * day), rainK * 0.7);
+    fog.color.copy(tmpC);
+    fog.far = FOG * (1 - rainK * 0.45); fog.near = FOG * 0.3 * (1 - rainK * 0.6);
+    // lamps, windows and wet streets (only when they change enough to matter)
+    const key = `${Math.round(nightK * 40)}|${Math.round(wet * 20)}`;
+    if (key !== lookKey) {
+      lookKey = key; world.setLook(nightK, wet);
+      const hi = 0.6 + nightK * 3;
+      const cars = [...vehicles.map((v) => v.model), ...traffic.cars.map((c) => c.model)];
+      for (const m of cars) for (const f of m.front) ((f as THREE.Mesh).material as THREE.MeshStandardMaterial).emissiveIntensity = hi;
+    }
+    // headlight on the car you're in
+    const lit = mode === 'car' && nightK > 0.35;
+    headlight.intensity = lit ? 40 * nightK : 0;
+    if (lit) {
+      const fx = Math.sin(cur.yaw), fz = Math.cos(cur.yaw), f = cur.model.length / 2;
+      headlight.position.set(cur.x + fx * f, 0.9, cur.z + fz * f);
+      headlight.target.position.set(cur.x + fx * (f + 14), 0, cur.z + fz * (f + 14));
+    }
+    // rain
+    rain.visible = rainK > 0.03;
+    if (rain.visible) {
+      rainMat.opacity = 0.55 * rainK;
+      const cx = camera.position.x, cy = camera.position.y, cz = camera.position.z;
+      const n = Math.floor(RAIN_N * Math.min(1, rainK * 1.2));
+      for (let i = 0; i < RAIN_N; i++) {
+        const sd = rainSeed[i];
+        sd[1] -= dt * 26; if (sd[1] < -4) { sd[1] += 26; sd[0] = Math.random() * 50 - 25; sd[2] = Math.random() * 50 - 25; }
+        const k = i * 6, on = i < n;
+        const x = cx + sd[0], y = on ? cy + sd[1] - 6 : -100, z = cz + sd[2];
+        rainPos[k] = x; rainPos[k + 1] = y; rainPos[k + 2] = z; rainPos[k + 3] = x + 0.08; rainPos[k + 4] = y + 0.9; rainPos[k + 5] = z + 0.05;
+      }
+      rainGeo.attributes.position.needsUpdate = true;
+    }
+    Sound.rain(paused ? 0 : rainK);
+  }
+  // who's out: everybody at rush hour, fewer at night (except the Square and Cooper-Young), fewer in the rain
+  let crowdT = 0;
+  function crowdStep(dt: number) {
+    crowdT -= dt; if (crowdT > 0) return; crowdT = 1;
+    const h = gameMin / 60, late = h >= 23 || h < 5, evening = h >= 20 || h < 6.5;
+    traffic.peds.forEach((p, i) => {
+      const z = zoneAt(p.x, p.z), nightlife = z === 'OVERTON SQUARE' || z === 'COOPER-YOUNG';
+      let on = true;
+      if (late) on = i % 4 === 0 || (nightlife && i % 2 === 0);
+      else if (evening) on = i % 3 !== 0 || nightlife;
+      if (rainK > 0.5 && i % 2 === 1) on = false;
+      p.rig.root.visible = on;
+    });
+  }
+  const WEATHER_ICON: Record<Weather, string> = { clear: '☀', cloudy: '☁', rain: '☂' };
+
   let hudKey = '';
   function hud() {
     if (hyd < 25 && !lowWarned) { lowWarned = true; toast('THIRSTY!', 'GRAB A MEMPHYS CAN, A GOLD CAN, OR HIT A MEMPHYS MACHINE', 2200); }
     if (hyd > 40) lowWarned = false;
     const hh = Math.floor(gameMin / 60), mm = Math.floor(gameMin % 60);
-    const key = `${hh}:${mm}|${Math.ceil(hyd)}|${Math.ceil(ice)}|${save.cash}|${wpn >= 0 ? ammo[wpn] : -1}`;
+    const icon = nightK > 0.6 && weather !== 'rain' ? '\u263E' : WEATHER_ICON[weather];
+    const key = `${hh}:${mm}|${icon}|${Math.ceil(hyd)}|${Math.ceil(ice)}|${save.cash}|${wpn >= 0 ? ammo[wpn] : -1}`;
     if (key === hudKey) return; hudKey = key;
-    $('clock').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+    $('clock').innerHTML = `<small>${icon}</small> ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
     ($('hyd').firstElementChild as HTMLElement).style.width = hyd + '%';
     $('hyd').style.opacity = hyd < 25 && Math.floor(performance.now() / 300) % 2 ? '0.4' : '1';
     ($('ice').firstElementChild as HTMLElement).style.width = ice + '%';
@@ -1041,6 +1135,7 @@ async function boot() {
     let struck = false;
     const lineFor = (key: object, who: string, line: string, pos: () => THREE.Vector3) => { if ((soakSaid.get(key) ?? 0) < now) { soakSaid.set(key, now + 2500); say(who, line, pos, 1800); } };
     for (const p of traffic.peds) {
+      if (!p.rig.root.visible) continue;
       const d = Math.hypot(p.x - h.x, p.z - h.z);
       if (d < (burst ? h.r : 0.5) && h.y < 2.1) { soak(p); struck = true; if (!burst) return true; }
     }
@@ -1166,7 +1261,7 @@ async function boot() {
     // the tires only hold so much: turning hands some of the speed to a sideways slide that the grip pulls back in.
     // the handbrake lets go of the back and the car swings around.
     car.lat += car.v * rate * dt;
-    const hold = (hand ? 1.3 : 9 * H.grip) * (car.flat >= 0 ? 0.75 : 1);
+    const hold = (hand ? 1.3 : 9 * H.grip) * (car.flat >= 0 ? 0.75 : 1) * (1 - wet * 0.35);
     car.lat *= Math.exp(-dt * hold);
     car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), Math.abs(car.lat) * 0.12 * dt);
     const ox = car.x, oz = car.z;
@@ -1427,6 +1522,7 @@ async function boot() {
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },
     heat, addHeat, washes, fits, openMenu, closeMenu, get waypoint() { return waypoint; },
     damage, flatTire, repair, blue,
+    setTime: (h: number) => { gameMin = h * 60; }, setWeather: (w: Weather) => { weather = w; weatherT = 9999; }, get wet() { return wet; }, set wet(v: number) { wet = v; }, get rainK() { return rainK; }, set rainK(v: number) { rainK = v; cloudK = v; },
     simDrive: (n: number, thr: number, steer: number, hand = false) => { if (hand) Input.press('brake'); for (let i = 0; i < n; i++) { Input.y = thr; Input.x = steer; driveCar(1 / 60); } if (hand) Input.release('brake'); Input.x = 0; Input.y = 0; const c = cur; return { x: +c.x.toFixed(1), z: +c.z.toFixed(1), v: +c.v.toFixed(1), lat: +c.lat.toFixed(2), yaw: +c.yaw.toFixed(2), dmg: Math.round(c.dmg), flat: c.flat, door: +c.doorOpen.toFixed(2), dead: c.dead }; },
   };
 }
