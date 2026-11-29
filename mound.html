@@ -112,6 +112,9 @@
     #bAction { right: max(24px, env(safe-area-inset-right)); bottom: 96px; }
     #bJump { right: calc(max(24px, env(safe-area-inset-right)) + 80px); bottom: 26px; }
     #bSprint { right: max(24px, env(safe-area-inset-right)); bottom: 18px; width: 58px; height: 58px; }
+    #bLookL, #bLookR { bottom: 182px; width: 58px; height: 40px; font-size: 10px; display: none; border-color: #5ce1ff; color: #bff4ff; }
+    #bLookL { right: calc(max(24px, env(safe-area-inset-right)) + 228px); }
+    #bLookR { right: calc(max(24px, env(safe-area-inset-right)) + 162px); }
     #bRadio { right: calc(max(24px, env(safe-area-inset-right)) + 88px); bottom: 110px; width: 52px; height: 52px; font-size: 10px; display: none; }
     #bSwap { right: calc(max(24px, env(safe-area-inset-right)) + 88px); bottom: 110px; width: 52px; height: 52px; font-size: 10px; }
     #bFire { right: calc(max(24px, env(safe-area-inset-right)) + 162px); bottom: 56px; width: 70px; height: 70px; border-color: #5ce1ff; color: #bff4ff; }
@@ -157,6 +160,8 @@
     <div class="btn" id="bJump">JUMP</div>
     <div class="btn" id="bSprint">RUN</div>
     <div class="btn" id="bRadio">RADIO</div>
+    <div class="btn" id="bLookL">&#9664; LOOK</div>
+    <div class="btn" id="bLookR">LOOK &#9654;</div>
     <div class="btn" id="bSwap">SWAP</div>
     <div class="btn" id="bFire">FIRE</div>
     <div class="btn" id="bBoard">BOARD</div>

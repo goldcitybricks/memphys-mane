@@ -13,9 +13,12 @@ export interface Car {
   bump: number; // seconds left of a bump wobble
   honkAt: number;
   aether: boolean;
+  hold: number; // seconds left stopped (a fender bender)
+  pull: number; // seconds left pulled over for a siren
 }
 
-export interface Ped { rig: Rig; road: Road; side: 1 | -1; t: number; dir: 1 | -1; speed: number; x: number; z: number; yaw: number; hop: number; hopX: number; hopZ: number; phase: number; say: number; wet: number; flee: number }
+export type PedKind = 'resident' | 'skater' | 'fan';
+export interface Ped { kind: PedKind; rig: Rig; road: Road; side: 1 | -1; t: number; dir: 1 | -1; speed: number; x: number; z: number; yaw: number; hop: number; hopX: number; hopZ: number; phase: number; say: number; wet: number; flee: number }
 
 const R = rng(240);
 export const STYLES: CarStyle[] = [
@@ -40,14 +43,17 @@ export class Traffic {
   cars: Car[] = [];
   peds: Ped[] = [];
   private n = 0;
-  constructor(private scene: THREE.Scene, nCars: number, nPeds: number) {
+  // dress(i): who person i is, and how they look
+  constructor(private scene: THREE.Scene, nCars: number, nPeds: number, dress: (i: number) => { kind: PedKind; rig: Rig } = (i) => ({ kind: 'resident', rig: makePerson(i * 37 + 11) })) {
     for (let i = 0; i < nCars; i++) this.spawn();
     for (let i = 0; i < nPeds; i++) {
       const road = ROADS[Math.floor(R() * ROADS.length)];
-      const rig = makePerson(i * 37 + 11);
+      const { kind, rig } = dress(i);
       scene.add(rig.root);
       const side = R() < 0.5 ? 1 : -1;
-      this.addPed(rig, road, side, NaN, NaN);
+      const p = this.addPed(rig, road, side, NaN, NaN);
+      p.kind = kind;
+      if (kind === 'skater') p.speed = 3 + R();
     }
   }
 
@@ -65,7 +71,7 @@ export class Traffic {
     this.scene.add(model.root);
     const dir = R() < 0.5 ? 1 : -1;
     const p = lanePos(road, t, dir, laneOffset(road));
-    const c: Car = { model, road, dir, t, lane: laneOffset(road), speed: 8, max: 9 + R() * 5, x: p.x, z: p.z, yaw: p.yaw, bump: 0, honkAt: 0, aether: style.kind === 'aether' };
+    const c: Car = { model, road, dir, t, lane: laneOffset(road), speed: 8, max: 9 + R() * 5, x: p.x, z: p.z, yaw: p.yaw, bump: 0, honkAt: 0, aether: style.kind === 'aether', hold: 0, pull: 0 };
     this.cars.push(c);
     return c;
   }
@@ -73,15 +79,23 @@ export class Traffic {
   remove(c: Car) { const i = this.cars.indexOf(c); if (i >= 0) this.cars.splice(i, 1); }
   addPed(rig: Rig, road: Road, side: 1 | -1, x: number, z: number) {
     const t = Number.isNaN(x) ? road.a + 10 + R() * (road.b - road.a - 20) : road.axis === 'x' ? x : z;
-    const p: Ped = { rig, road, side, t, dir: R() < 0.5 ? 1 : -1, speed: 1.1 + R() * 0.6, x: Number.isNaN(x) ? 0 : x, z: Number.isNaN(z) ? 0 : z, yaw: 0, hop: 0, hopX: 0, hopZ: 0, phase: R() * 6, say: 0, wet: 0, flee: 0 };
+    const p: Ped = { kind: 'resident', rig, road, side, t, dir: R() < 0.5 ? 1 : -1, speed: 1.1 + R() * 0.6, x: Number.isNaN(x) ? 0 : x, z: Number.isNaN(z) ? 0 : z, yaw: 0, hop: 0, hopX: 0, hopZ: 0, phase: R() * 6, say: 0, wet: 0, flee: 0 };
     this.peds.push(p);
     return p;
   }
 
   // others: things cars should stop for (the player, Big Blue)
-  update(dt: number, others: { x: number; z: number; r: number }[], onHonk: (c: Car) => void, onDodge: (p: Ped) => void, threat: { x: number; z: number; vx: number; vz: number } | null) {
+  // sirens: the medics and the fire engine; cars near one pull over to the curb and wait for it to pass
+  update(dt: number, others: { x: number; z: number; r: number }[], onHonk: (c: Car) => void, onDodge: (p: Ped) => void, threat: { x: number; z: number; vx: number; vz: number } | null, sirens: { x: number; z: number; yaw: number }[] = []) {
     const now = performance.now();
     for (const c of this.cars) {
+      for (const s of sirens) {
+        const dx = c.x - s.x, dz = c.z - s.z;
+        if (dx * dx + dz * dz < 40 * 40 && dx * Math.sin(s.yaw) + dz * Math.cos(s.yaw) > -6) c.pull = 2.5;
+      }
+      c.pull = Math.max(0, c.pull - dt); c.hold = Math.max(0, c.hold - dt);
+      const wantLane = c.pull > 0 ? c.road.w / 2 - 1.1 : laneOffset(c.road);
+      c.lane += (wantLane - c.lane) * Math.min(1, dt * 2.5);
       // look ahead for anything in our way
       const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
       let blocked = false;
@@ -101,9 +115,9 @@ export class Traffic {
         if (sig === 'r' || (sig === 'y' && d > 6)) limit = Math.min(limit, Math.max(0, (d - 0.5) * 0.9));
         break;
       }
-      const target = blocked ? 0 : limit;
+      const target = blocked || c.hold > 0 || c.pull > 0 ? 0 : limit;
       c.speed += Math.sign(target - c.speed) * Math.min(Math.abs(target - c.speed), (blocked ? 22 : 5) * dt);
-      if (blocked && c.speed < 0.5 && now > c.honkAt) { c.honkAt = now + 4000 + Math.random() * 4000; onHonk(c); }
+      if (blocked && !c.pull && c.speed < 0.5 && now > c.honkAt) { c.honkAt = now + 4000 + Math.random() * 4000; onHonk(c); }
 
       const prevT = c.t;
       c.t += c.dir * c.speed * dt;
@@ -168,7 +182,9 @@ export class Traffic {
       p.x += (tx - p.x) * Math.min(1, dt * 3); p.z += (tz - p.z) * Math.min(1, dt * 3);
       p.yaw = p.road.axis === 'x' ? (p.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : p.dir > 0 ? 0 : Math.PI;
       p.phase += dt * p.speed * (p.flee > 0 ? 11 : 5);
-      animateWalk(p.rig, p.phase, p.flee > 0 ? 1.4 : 1, 0.04);
+      // skaters just ride, one foot forward
+      if (p.kind === 'skater') { p.rig.legL.rotation.x = 0.25; p.rig.legR.rotation.x = -0.25; p.rig.body.rotation.z = Math.sin(p.phase * 0.2) * 0.06; }
+      else animateWalk(p.rig, p.phase, p.flee > 0 ? 1.4 : 1, 0.04);
       p.rig.root.position.set(p.x, 0, p.z);
       p.rig.root.rotation.y = p.yaw;
       // something fast coming at me? hop aside

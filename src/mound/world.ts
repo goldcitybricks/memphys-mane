@@ -24,6 +24,7 @@ export interface World {
   animate(t: number): void;
   minimap: HTMLCanvasElement; // top-down picture of the streets for the HUD
   hydrants: { x: number; z: number }[]; // refill your blaster here
+  shops: { x: number; z: number; yaw: number }[]; // the sidewalk in front of each shop door, facing out
   parking: { x: number; z: number; yaw: number }[]; // curb spots for parked cars
   // night 0 (day) to 1 (full dark): lamps, lit windows and glowing shops; wet 0 to 1: shiny streets after rain
   setLook(night: number, wet: number): void;
@@ -75,6 +76,7 @@ export function buildWorld(lowSpec: boolean, A: Assets): World {
     return key;
   };
   const extraMats = new Map<string, THREE.Material>();
+  const shops: { x: number; z: number; yaw: number }[] = [];
   const mat = (key: string, make: () => THREE.Material) => { if (!extraMats.has(key)) extraMats.set(key, make()); return key; };
 
   // ---------- ground
@@ -195,7 +197,7 @@ export function buildWorld(lowSpec: boolean, A: Assets): World {
         if (style === 'none') { t += 10; continue; }
         const dims = style === 'shotgun' ? { w: 5.4 + R() * 0.8, d: 13 + R() * 3, set: 3 + R() * 2, gap: 2.5 + R() * 3 }
           : style === 'bungalow' ? { w: 9 + R() * 2, d: 10 + R() * 3, set: 5 + R() * 3, gap: 4 + R() * 5 }
-          : { w: 10 + R() * 8, d: 13 + R() * 4, set: 0.3, gap: R() < 0.6 ? 0.2 : 3 + R() * 6 };
+          : { w: 10 + R() * 8, d: 13 + R() * 4, set: 1.6, gap: R() < 0.6 ? 0.2 : 3 + R() * 6 };
         const off = r.w / 2 + SIDEWALK + dims.set;
         const tc = t + dims.w / 2;
         let cx: number, cz: number, yaw: number, rc: Rect;
@@ -290,6 +292,7 @@ export function buildWorld(lowSpec: boolean, A: Assets): World {
     const brick = R() < 0.45;
     const tint = col(brick ? '#ffffff' : ['#f2e6b8', '#e8b8a8', '#a9c8e0', '#c9dcb0', '#f0d080', '#e8e0d0', '#d8a0c0'][Math.floor(R() * 7)]);
     const pl = at(x, 0, z, yaw);
+    shops.push({ x: x + Math.sin(yaw) * (d / 2 + 1.2), z: z + Math.cos(yaw) * (d / 2 + 1.2), yaw });
     // storefront panel on the front, then the rest of the building
     m('shopFront').box(w, 4, d, pl, col('#ffffff'), { faces: 'f', front: { u0: 0, v0: 0.05, u1: Math.max(1, Math.round(w / 8)), v1: 1 } });
     if (two) m('shopFront').box(w, 3.5, d, shift(at(x, 4, z, yaw), 0, 0), tint, { faces: 'f', front: { u0: 0, v0: 0.62, u1: Math.max(1, Math.round(w / 8)), v1: 1 } });
@@ -947,19 +950,19 @@ export function buildWorld(lowSpec: boolean, A: Assets): World {
     // and 88 more, spread over every part of the map (one in each block of a grid, then the gaps), all reachable on foot
     [-470, -290], [-388, -316], [-217, -267], [-137, -328], [-112, -266], [121, -262], [156, -331], [387, -283],
     [438, -332], [-430, -191], [-369, -197], [-250, -194], [-183, -229], [-45, -200], [42, -205], [119, -181],
-    [214, -195], [289, -203], [380, -178], [474, -196], [-389, -107], [-304, -120], [-232, -117], [-161, -101],
+    [214, -195], [289, -203], [381, -183], [474, -196], [-389, -107], [-304, -120], [-232, -117], [-161, -101],
     [-96, -170], [5, -125], [87, -103], [189, -115], [277, -115], [355, -107], [440, -108], [-471, -45],
-    [-326, -24], [-226, -27], [-135, -33], [-70, -36], [33, -53], [123, -44], [198, -33], [257, -27],
+    [-326, -24], [-224, -26], [-135, -33], [-70, -36], [33, -53], [123, -44], [198, -33], [257, -27],
     [387, -35], [469, -24], [-474, 26], [-306, 53], [-240, 49], [-139, 57], [-96, 12], [43, 4],
     [92, 3], [208, 22], [242, 4], [380, 37], [450, 29], [-457, 126], [-357, 125], [-267, 126],
-    [-184, 121], [-48, 137], [38, 130], [128, 124], [212, 109], [286, 99], [325, 136], [462, 125],
+    [-184, 121], [-48, 137], [38, 130], [129, 125], [212, 109], [286, 99], [325, 136], [462, 125],
     [-411, 215], [-307, 205], [-217, 195], [-130, 190], [-48, 207], [40, 207], [120, 198], [204, 176],
-    [285, 215], [376, 200], [466, 203], [-435, 288], [-360, 290], [-176, 293], [-103, 286], [93, 294],
-    [213, 279], [283, 295], [366, 286], [417, 236], [-423, 103], [-325, -289], [-434, -68], [-131, -229],
+    [285, 215], [377, 203], [466, 203], [-435, 288], [-360, 290], [-179, 294], [-103, 286], [93, 294],
+    [213, 279], [283, 295], [366, 286], [417, 238], [-423, 103], [-325, -289], [-434, -68], [-131, -229],
   ];
 
   return {
-    root, colliders: C, deliveries, canSpots,
+    root, colliders: C, deliveries, canSpots, shops,
     playerSpawn: { x: 368, z: 147, yaw: Math.PI },
     runStart: { x: 337, z: 145 },
     carSpawn: { x: 350, z: 142, yaw: Math.PI / 2 },
