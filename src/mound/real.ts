@@ -87,7 +87,7 @@ class Geo {
     for (let i = 1; i + 1 < P.length; i++) this.tri(P[0], P[i], P[i + 1], U[0], U[i], U[i + 1], UP, k);
   }
   // a box sitting on y, turned by yaw, without its bottom (nobody sees under a rooftop unit)
-  box(cx: number, y: number, cz: number, w: number, h: number, d: number, yaw: number, k: THREE.Color) {
+  box(cx: number, y: number, cz: number, w: number, h: number, d: number, yaw: number, k: THREE.Color, bottom = false) {
     const c = Math.cos(yaw), s = Math.sin(yaw), hw = w / 2, hd = d / 2;
     const P = (a: number, b: number, yy: number) => [cx + a * c - b * s, yy, cz + a * s + b * c];
     const cs: [number, number][] = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]];
@@ -97,6 +97,7 @@ class Geo {
       this.quad(P(a0, b0, y), P(a1, b1, y), P(a1, b1, y + h), P(a0, b0, y + h), [0, 0], [len / 2, 0], [len / 2, h / 2], [0, h / 2], n, k);
     }
     this.quad(P(-hw, -hd, y + h), P(hw, -hd, y + h), P(hw, hd, y + h), P(-hw, hd, y + h), [0, 0], [w / 2, 0], [w / 2, d / 2], [0, d / 2], UP, k);
+    if (bottom) this.quad(P(-hw, -hd, y), P(hw, -hd, y), P(hw, hd, y), P(-hw, hd, y), [0, 0], [w / 2, 0], [w / 2, d / 2], [0, d / 2], [0, -1, 0], k.clone().multiplyScalar(0.7));
   }
   // an upright cylinder with a lid (water tanks, vent stacks)
   cyl(cx: number, y: number, cz: number, r: number, h: number, seg: number, k: THREE.Color, cone = 0) {
@@ -162,6 +163,45 @@ function facade(base: HTMLImageElement | null, kind: 'brick' | 'stucco' | 'glass
   return { map: tx(c, true), lit: tx(l, true), bw, bh, cols, rows };
 }
 
+// ---------- storefronts: the ground floor of every building on a commercial street. One atlas of 8 shops
+// (4 across, 2 down), each one bay: a sign band, a big display window and a glass door. Our own words only.
+export const SHOPS = ['WINGS', 'BARBER', 'TIRES', 'BEAUTY', 'MARKET', 'LAUNDRY', 'BBQ', 'PHONES'];
+export const STORE_H = 4.2, STORE_BAY = 6;
+function storefronts() {
+  const CW = 300, CH = 210, W = CW * 4, H = CH * 2;
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d')!;
+  const l = document.createElement('canvas'); l.width = W; l.height = H; const lg = l.getContext('2d')!;
+  lg.fillStyle = '#000'; lg.fillRect(0, 0, W, H);
+  const BANDS = [['#b8282e', '#fff4d8'], ['#1e2c50', '#f4f0e4'], ['#1a1a1a', '#f8d030'], ['#2f6a4a', '#f4f0e4'], ['#5a1a1a', '#ffd890'], ['#e8e0d0', '#1e2c50'], ['#3a2a20', '#ff8a3a'], ['#2a5a8a', '#ffffff']];
+  const PIERS = ['#6a4a3a', '#8a8580', '#3a3a3c', '#9a5a40', '#c8b898', '#4a3a30', '#5a5a5e', '#7a6a5a'];
+  SHOPS.forEach((word, k) => {
+    const x0 = (k % 4) * CW, y0 = Math.floor(k / 4) * CH, [bg, fg] = BANDS[k];
+    g.fillStyle = PIERS[k]; g.fillRect(x0, y0, CW, CH);
+    // sign band
+    const sb = CH * 0.2; g.fillStyle = bg; g.fillRect(x0 + 6, y0 + 8, CW - 12, sb);
+    g.fillStyle = fg; g.font = `bold ${Math.round(sb * 0.72)}px Arial Black, Arial, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(word, x0 + CW / 2, y0 + 8 + sb / 2 + 1, CW - 30);
+    lg.fillStyle = fg; lg.font = g.font; lg.textAlign = 'center'; lg.textBaseline = 'middle'; lg.fillText(word, x0 + CW / 2, y0 + 8 + sb / 2 + 1, CW - 30);
+    // display window and door
+    const wy = y0 + sb + 22, wh = CH - sb - 34, door = k % 2 ? 'left' : 'right';
+    const dx = door === 'left' ? x0 + 16 : x0 + CW - 16 - 56, wx = door === 'left' ? x0 + 84 : x0 + 16, ww = CW - 16 - 84;
+    for (const [rx, rw, rh] of [[wx, ww, wh - 18], [dx, 56, wh]] as const) {
+      g.fillStyle = '#1a1a1c'; g.fillRect(rx - 4, wy - 4, rw + 8, rh + 8);
+      const gr = g.createLinearGradient(rx, wy, rx + rw, wy + rh); gr.addColorStop(0, '#a8c4dc'); gr.addColorStop(0.35, '#4a5e74'); gr.addColorStop(1, '#1a2430');
+      g.fillStyle = gr; g.fillRect(rx, wy, rw, rh);
+      lg.fillStyle = '#ffe2a8'; lg.fillRect(rx, wy, rw, rh);
+    }
+    // shelves and goods behind the glass, a kick plate under it, a door handle
+    g.fillStyle = 'rgba(255,255,255,0.12)'; for (let q = 1; q < 3; q++) g.fillRect(wx, wy + (q * (wh - 18)) / 3, ww, 3);
+    lg.fillStyle = 'rgba(0,0,0,0.35)'; for (let q = 1; q < 3; q++) lg.fillRect(wx, wy + (q * (wh - 18)) / 3, ww, 3);
+    g.fillStyle = PIERS[(k + 3) % 8]; g.fillRect(wx - 4, wy + wh - 14, ww + 8, 18);
+    g.fillStyle = '#c8c8c8'; g.fillRect(door === 'left' ? dx + 44 : dx + 6, wy + wh / 2, 5, 18);
+    g.fillStyle = 'rgba(255,255,255,0.18)'; g.beginPath(); g.moveTo(wx + 10, wy); g.lineTo(wx + 50, wy); g.lineTo(wx + 10, wy + 60); g.fill();
+  });
+  const tx = (cv: HTMLCanvasElement) => { const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+  return { map: tx(c), lit: tx(l) };
+}
+
 // ---------- the smallest rectangle around a house outline (houses get a box and a gable roof)
 function orientedRect(p: number[]) {
   let best = { area: Infinity, cx: 0, cz: 0, w: 0, d: 0, yaw: 0 };
@@ -223,6 +263,29 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     brick: facade(A.surf.brick.color, 'brick', 11), brick2: facade(A.surf.brick.color, 'brick', 12),
     stucco: facade(A.surf.stucco.color, 'stucco', 13), glass: facade(null, 'glass', 14), siding: facade(A.surf.siding.color, 'siding', 15),
   };
+  const ST = storefronts();
+  const storeMat = new THREE.MeshStandardMaterial({ map: ST.map, emissive: '#ffffff', emissiveMap: ST.lit, emissiveIntensity: 0.08, roughness: 0.55, metalness: 0.1 });
+  const AWN = ['#b8282e', '#1e2c50', '#2f6a4a', '#1a1a1a', '#c86a1a', '#5a1a1a'].map(col);
+  // commercial streets (primary, secondary, tertiary and the pedestrian ones), in a 50 m grid for the storefront test
+  const shopGrid = new Map<number, number[][]>();
+  for (const r of D.roads) {
+    if (!(r.k <= 3 || r.k === 6)) continue;
+    for (let k = 0; k + 3 < r.p.length; k += 2) {
+      const sg = [r.p[k], r.p[k + 1], r.p[k + 2], r.p[k + 3], r.w / 2];
+      const gx0 = Math.floor(Math.min(sg[0], sg[2]) / 50) - 1, gx1 = Math.floor(Math.max(sg[0], sg[2]) / 50) + 1, gz0 = Math.floor(Math.min(sg[1], sg[3]) / 50) - 1, gz1 = Math.floor(Math.max(sg[1], sg[3]) / 50) + 1;
+      for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) { const key2 = gx * 100003 + gz; (shopGrid.get(key2) ?? shopGrid.set(key2, []).get(key2)!).push(sg); }
+    }
+  }
+  // how far the outside of a wall is from the nearest commercial street's curb
+  const curbGap = (x: number, z: number) => {
+    let d = Infinity;
+    for (const [ax, az, ex, ez, h] of shopGrid.get(Math.floor(x / 50) * 100003 + Math.floor(z / 50)) ?? []) {
+      const dx = ex - ax, dz = ez - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      d = Math.min(d, Math.hypot(x - ax - dx * t, z - az - dz * t) - h);
+    }
+    return d;
+  };
+  const NOT_SHOPS = /school|church|hospital|academy|elementary|university|college|library|station|museum|temple|ministr|cathedral|chapel|clinic|center|stadium|arena|forum|hall|apartments|tower/i;
   const wallMat = Object.fromEntries(Object.entries(FAC).map(([k, f]) => [k, new THREE.MeshStandardMaterial({ map: f.map, emissive: '#ffffff', emissiveMap: f.lit, emissiveIntensity: 0, vertexColors: true, roughness: k === 'glass' ? 0.35 : 0.85, metalness: k === 'glass' ? 0.25 : 0 })])) as Record<keyof typeof FAC, THREE.MeshStandardMaterial>;
 
   // ---------- the street graph: how wide the widest road at each junction is, and how many roads meet there
@@ -318,7 +381,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   function buildChunk(i: number, j: number) {
     const g = new THREE.Group();
     const b = buckets.get(key(i, j));
-    const G = { paved: new Geo(), asphalt: new Geo(), walk: new Geo(), curb: new Geo(), paintW: new Geo(), paintY: new Geo(), rail: new Geo(), gravel: new Geo(), roof: new Geo(), flatRoof: new Geo(), parapet: new Geo(), clutter: new Geo(), grass: new Geo() };
+    const G = { paved: new Geo(), asphalt: new Geo(), walk: new Geo(), curb: new Geo(), paintW: new Geo(), paintY: new Geo(), rail: new Geo(), gravel: new Geo(), roof: new Geo(), flatRoof: new Geo(), parapet: new Geo(), clutter: new Geo(), store: new Geo(), grass: new Geo() };
 
     // ---------- rooftops: what you see from the bridges and the tall buildings. AC units, vents, a stair hut, and
     // on the older brick blocks a wooden water tank on legs. Spots are picked inside the outline, clear of the parapet.
@@ -516,6 +579,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
         const tiers: [number, number, number][] = bd.r === 5 ? [[1, 0, bd.h * 0.8], [0.78, bd.h * 0.8, bd.h * 0.9]] : bd.r === 4 ? [] : [[1, 0, bd.h]];
         if (bd.t) tiers.push([0.3, bd.h, bd.t]);
         // the highest wall top (the roof everyone sees) and how tall its parapet is; pyramids and their crowns have none
+        const shops = !downtown.dressed.has(bi) && bd.r !== 3 && bd.r !== 4 && bd.r !== 5 && !bd.t && bd.h >= 4.5 && bd.h <= 30 && !(bd.n && NOT_SHOPS.test(bd.n)) && Math.abs(signedArea(bd.p)) < 9000;
         const topY = tiers.reduce((a, t) => Math.max(a, t[2]), 0), par = bd.r === 4 || bd.r === 5 ? 0 : bd.h >= 6 ? Math.min(1.1, 0.5 + bd.h * 0.01) : 0.35;
         for (const [sc, y0, y1] of tiers) {
           const p = sc === 1 ? bd.p : scaled(sc), n = p.length / 2, ccw = signedArea(p) > 0;
@@ -528,8 +592,30 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
             let nx = (ez - az) / len, nz = -(ex - ax) / len; if (!ccw) { nx = -nx; nz = -nz; }
             // the top tier gets a parapet: the wall runs on past the roof, with an inside face, so the roof has a lip
             const top = y1 === topY && par > 0 ? y1 + par : y1;
-            const u0 = u / (f.bw * f.cols), u1 = (u + len) / (f.bw * f.cols), v0 = y0 / (f.bh * f.rows), v1 = top / (f.bh * f.rows);
-            W[kind].quad([ax, y0, az], [ex, y0, ez], [ex, top, ez], [ax, top, az], [u0, v0], [u1, v0], [u1, v1], [u0, v1], [nx, 0, nz], tint);
+            // a storefront ground floor where this wall faces a commercial street across the sidewalk
+            // (strip malls sit back behind their parking lots, so allow a deep gap as long as the wall looks toward the street)
+            let shop = false;
+            if (shops && y0 === 0 && len >= 4.5) { const mx = (ax + ex) / 2, mz = (az + ez) / 2, g0 = curbGap(mx + nx * 0.5, mz + nz * 0.5); shop = g0 < SW + 9 || (g0 < SW + 40 && curbGap(mx + nx * 8, mz + nz * 8) < g0 - 5); }
+            const yb = shop ? STORE_H : y0;
+            const u0 = u / (f.bw * f.cols), u1 = (u + len) / (f.bw * f.cols), v0 = yb / (f.bh * f.rows), v1 = top / (f.bh * f.rows);
+            W[kind].quad([ax, yb, az], [ex, yb, ez], [ex, top, ez], [ax, top, az], [u0, v0], [u1, v0], [u1, v1], [u0, v1], [nx, 0, nz], tint);
+            if (shop) {
+              const bays = Math.max(1, Math.round(len / STORE_BAY)), dx = (ex - ax) / bays, dz = (ez - az) / bays, yaw = Math.atan2(ez - az, ex - ax);
+              for (let q = 0; q < bays; q++) {
+                const sx = ax + dx * q, sz = az + dz * q, k = Math.floor(R() * SHOPS.length), cv = 1 - Math.floor(k / 4) / 2;
+                // the sign reads left to right from the street: start the cell at whichever end is on the viewer's left
+                const lr = dx * nz - dz * nx > 0, ua = (k % 4) / 4 + (lr ? 0 : 0.25), ub = (k % 4) / 4 + (lr ? 0.25 : 0);
+                G.store.quad([sx, 0, sz], [sx + dx, 0, sz + dz], [sx + dx, STORE_H, sz + dz], [sx, STORE_H, sz], [ua, cv - 0.5], [ub, cv - 0.5], [ub, cv], [ua, cv], [nx, 0, nz]);
+                if (R() < 0.55) {
+                  // an awning: the canopy and a valance hanging off its front edge
+                  const ac = AWN[Math.floor(R() * AWN.length)], aw = Math.hypot(dx, dz) * 0.82, mx = sx + dx / 2, mz = sz + dz / 2;
+                  G.clutter.box(mx + nx * 0.7, 3.05, mz + nz * 0.7, aw, 0.14, 1.3, yaw, ac, true);
+                  G.clutter.box(mx + nx * 1.33, 2.6, mz + nz * 1.33, aw, 0.45, 0.06, yaw, ac, true);
+                }
+              }
+              // a ledge between the shops and the floors above
+              G.clutter.box((ax + ex) / 2 + nx * 0.12, STORE_H - 0.05, (az + ez) / 2 + nz * 0.12, len, 0.3, 0.28, yaw, tint.clone().multiplyScalar(0.75), true);
+            }
             if (top > y1) {
               G.parapet.quad([ax, y1, az], [ex, y1, ez], [ex, top, ez], [ax, top, az], [0, 0], [len / 3, 0], [len / 3, par / 3], [0, par / 3], [-nx, 0, -nz], tint);
               const ix = -nx * 0.3, iz = -nz * 0.3;
@@ -564,7 +650,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     const shadow = !lowSpec;
     const add = (geo: Geo, m: THREE.Material, cast = false) => { if (!geo.empty) g.add(geo.build(m, cast && shadow)); };
     add(G.grass, M.grass); add(G.paved, M.paved); add(G.asphalt, M.asphalt); add(G.walk, M.walk); add(G.curb, M.walk); add(G.paintW, M.paintW); add(G.paintY, M.paintY);
-    add(G.gravel, M.gravel); add(G.rail, M.rail); add(G.roof, M.roof, true); add(G.flatRoof, M.flatRoof); add(G.parapet, M.parapet); add(G.clutter, M.clutter, true);
+    add(G.gravel, M.gravel); add(G.rail, M.rail); add(G.roof, M.roof, true); add(G.flatRoof, M.flatRoof); add(G.parapet, M.parapet); add(G.clutter, M.clutter, true); add(G.store, storeMat);
     for (const k of Object.keys(W)) add(W[k], wallMat[k as keyof typeof FAC], true);
     // trees: along the neighborhood streets and in the parks
     if (b) addTrees(g, b, i, j);
@@ -713,6 +799,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     photoMaps,
     setLook: (night: number, wet: number) => {
       for (const m of Object.values(wallMat)) m.emissiveIntensity = night * 0.8;
+      storeMat.emissiveIntensity = 0.08 + night * 1.1;
       downtown.setNight(night);
       for (const [m, c] of [[M.asphalt, '#b0b0b4'], [M.lot, '#c4c4c8'], [M.walk, '#d8d4cc']] as const) {
         m.roughness = 1 - wet * 0.72; m.color.set(c).multiplyScalar(1 - wet * 0.35);
