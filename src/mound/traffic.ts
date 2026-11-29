@@ -2,7 +2,8 @@
 // stroll and hop out of the way (nobody gets hurt in this town).
 import * as THREE from 'three';
 import { ROADS, SIDEWALK, crossings, signalAt, type Road } from './layout';
-import { animateWalk, makeCar, makePerson, optimizeCar, type CarModel, type CarStyle, type Rig } from './models';
+import { animateWalk, makePerson, type CarModel, type CarStyle, type Rig } from './models';
+import { addRider, isTwo, makeVehicle } from './vehicles';
 import { rng } from './textures';
 
 export interface Car {
@@ -26,6 +27,9 @@ export const STYLES: CarStyle[] = [
   { body: '#8e2430', kind: 'coupe' }, { body: '#e8e8ee', kind: 'aether' }, { body: '#3e5b3a', kind: 'boxy' },
   { body: '#e8e8ee', kind: 'van' }, { body: '#c8901e', kind: 'coupe' }, { body: '#22365c', kind: 'pickup' }, { body: '#e8e8ee', kind: 'aether' },
   { body: '#7a1c22', kind: 'pickup' }, { body: '#d8d8dc', kind: 'suv' }, { body: '#2e4a6e', kind: 'sedan' }, { body: '#4a4a50', kind: 'boxy' },
+  // two-wheelers and work trucks in the mix (riders come along on the bikes)
+  { body: '#d43a3a', kind: 'moto', name: 'MIDNIGHT' }, { body: '#e8e8ee', roof: '#2a5bb8', kind: 'truck', name: 'BOX TRUCK' }, { body: '#f2a0b8', kind: 'scooter', name: 'PEACH SCOOT' },
+  { body: '#f5c542', kind: 'tow', name: 'TOW TRUCK' }, { body: '#1a1a22', kind: 'moto', name: 'SPROCKET' }, { body: '#9ac08a', kind: 'scooter', name: 'ZIPPY' },
 ];
 // the cross streets of each road and how wide they are, for stopping at the lights
 const CROSS = new Map<Road, { c: number; w: number }[]>(ROADS.map((r) => [r, crossings(r).map((c) => ({ c, w: ROADS.find((o) => o.axis !== r.axis && o.c === c)!.w }))]));
@@ -67,7 +71,8 @@ export class Traffic {
       if (!(Math.hypot(x - fx, z - fz) < 120)) break;
     }
     const style = STYLES[this.n++ % STYLES.length];
-    const model = optimizeCar(makeCar(style));
+    const model = makeVehicle(style);
+    if (isTwo(style.kind)) addRider(model, this.n * 17 + 3);
     this.scene.add(model.root);
     const dir = R() < 0.5 ? 1 : -1;
     const p = lanePos(road, t, dir, laneOffset(road));
