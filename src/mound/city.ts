@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { BOUNDS, ROADS, SIDEWALK, type Road } from './layout';
 import { animateWalk, makeCar, makePerson, optimizeCar, type CarModel, type Rig } from './models';
+import { setPose } from './people';
 import { nearestRoad, route } from './heat';
 import type { Colliders } from './collide';
 
@@ -115,7 +116,7 @@ export class Services {
     } else {
       // somebody sitting on the curb fanning themself
       patient = makePerson(Math.floor(Math.random() * 9999));
-      patient.body.position.y = -0.45; patient.legL.rotation.x = patient.legR.rotation.x = -1.4;
+      setPose(patient, 'sit');
       site.add(patient.root);
       const r = nearestRoad(s.x, s.z).road;
       patient.root.rotation.y = r.axis === 'x' ? (s.z < r.c ? 0 : Math.PI) : s.x < r.c ? Math.PI / 2 : -Math.PI / 2;
@@ -137,7 +138,7 @@ export class Services {
       const d = Math.min(Math.hypot(x - px, z - pz), 330) - Math.hypot(x - to.x, z - to.z) * 0.6;
       if (Math.hypot(x - px, z - pz) > 140 && d > bd) { bd = d; best = { x, z }; }
     }
-    const crew = makePerson(Math.floor(Math.random() * 9999), { top: kind === 'fire' ? '#3a3020' : '#f2f2f4', pants: kind === 'fire' ? '#3a3020' : '#22365c', cap: kind === 'fire' ? '#c8202a' : '#d42a2a' });
+    const crew = makePerson(Math.floor(Math.random() * 9999), { look: kind === 'fire' ? 'worker' : 'doctor', top: kind === 'fire' ? '#3a3020' : '#f2f2f4', pants: kind === 'fire' ? '#3a3020' : '#22365c', cap: kind === 'fire' ? '#c8202a' : '#d42a2a' });
     crew.root.visible = false; this.scene.add(crew.root);
     rig.model.root.position.set(best.x, 0, best.z); this.scene.add(rig.model.root);
     const tr: Truck = { ...rig, kind, x: best.x, z: best.z, yaw: Math.atan2(to.x - best.x, to.z - best.z), v: 0, path: [], pathAt: 0, parked: false, leaving: false, crew, crewOut: 0 };
@@ -165,7 +166,7 @@ export class Services {
     for (const o of c.site.children) if (o.userData.flame) o.visible = false;
     if (c.patient) {
       const p = c.patient; c.site.remove(p.root);
-      p.body.position.y = 0; p.legL.rotation.x = p.legR.rotation.x = 0;
+      setPose(p, 'walk');
       this.hooks.release(p, c.x, c.z);
       c.patient = null;
     }

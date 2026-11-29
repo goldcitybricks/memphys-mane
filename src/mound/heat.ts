@@ -254,7 +254,7 @@ export class Heat {
 
       // on foot near a unit: an officer hops out and gives chase
       if (!s.inCar && d < 22 && !u.officer && !u.parked && Math.abs(u.v) < 4) {
-        const rig = makePerson(Math.floor(this.R() * 9999), { top: '#1d2f66', cap: '#1d2f66', pants: '#1a1a22' });
+        const rig = makePerson(Math.floor(this.R() * 9999), { look: 'casual', top: '#1d2f66', cap: '#1d2f66', pants: '#1a1a22' });
         const ox = u.x + Math.cos(u.yaw) * 1.4, oz = u.z - Math.sin(u.yaw) * 1.4;
         rig.root.position.set(ox, 0, oz); this.scene.add(rig.root);
         u.officer = { rig, x: ox, z: oz, yaw: u.yaw, phase: 0, back: false, said: 0 };
