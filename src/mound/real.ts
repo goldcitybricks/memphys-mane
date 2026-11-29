@@ -86,6 +86,28 @@ class Geo {
     const P = pts.map(([x, z]) => [x, y, z]), U = pts.map(([x, z]) => [x / s, z / s]);
     for (let i = 1; i + 1 < P.length; i++) this.tri(P[0], P[i], P[i + 1], U[0], U[i], U[i + 1], UP, k);
   }
+  // a box sitting on y, turned by yaw, without its bottom (nobody sees under a rooftop unit)
+  box(cx: number, y: number, cz: number, w: number, h: number, d: number, yaw: number, k: THREE.Color) {
+    const c = Math.cos(yaw), s = Math.sin(yaw), hw = w / 2, hd = d / 2;
+    const P = (a: number, b: number, yy: number) => [cx + a * c - b * s, yy, cz + a * s + b * c];
+    const cs: [number, number][] = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]];
+    for (let e = 0; e < 4; e++) {
+      const [a0, b0] = cs[e], [a1, b1] = cs[(e + 1) % 4], ma = (a0 + a1) / 2, mb = (b0 + b1) / 2, ml = Math.hypot(ma, mb) || 1;
+      const n = [(ma * c - mb * s) / ml, 0, (ma * s + mb * c) / ml], len = Math.hypot(a1 - a0, b1 - b0);
+      this.quad(P(a0, b0, y), P(a1, b1, y), P(a1, b1, y + h), P(a0, b0, y + h), [0, 0], [len / 2, 0], [len / 2, h / 2], [0, h / 2], n, k);
+    }
+    this.quad(P(-hw, -hd, y + h), P(hw, -hd, y + h), P(hw, hd, y + h), P(-hw, hd, y + h), [0, 0], [w / 2, 0], [w / 2, d / 2], [0, d / 2], UP, k);
+  }
+  // an upright cylinder with a lid (water tanks, vent stacks)
+  cyl(cx: number, y: number, cz: number, r: number, h: number, seg: number, k: THREE.Color, cone = 0) {
+    for (let i = 0; i < seg; i++) {
+      const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2, am = (a0 + a1) / 2;
+      const p0 = [cx + Math.cos(a0) * r, cz + Math.sin(a0) * r], p1 = [cx + Math.cos(a1) * r, cz + Math.sin(a1) * r];
+      this.quad([p0[0], y, p0[1]], [p1[0], y, p1[1]], [p1[0], y + h, p1[1]], [p0[0], y + h, p0[1]], [i / seg, 0], [(i + 1) / seg, 0], [(i + 1) / seg, h / 2], [i / seg, h / 2], [Math.cos(am), 0, Math.sin(am)], k);
+      const nl = Math.hypot(cone, r) || 1;
+      this.tri([p0[0], y + h, p0[1]], [p1[0], y + h, p1[1]], [cx, y + h + cone, cz], [0, 0], [1, 0], [0.5, 1], [(Math.cos(am) * cone) / nl, r / nl, (Math.sin(am) * cone) / nl], k);
+    }
+  }
   get empty() { return this.pos.length === 0; }
   build(m: THREE.Material, cast = false) {
     const g = new THREE.BufferGeometry();
@@ -187,6 +209,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     roof: pbr('roof', { vertexColors: true }),
     flatRoof: pbr('asphalt', { color: '#8c8c92' }),
     parapet: new THREE.MeshStandardMaterial({ color: '#a8a098', vertexColors: true, roughness: 0.9 }),
+    clutter: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.15 }),
     water: new THREE.MeshStandardMaterial({ color: '#3a6a80', roughness: 0.1, metalness: 0.35 }),
     paintW: new THREE.MeshStandardMaterial({ color: '#e8e6de', roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     paintY: new THREE.MeshStandardMaterial({ color: '#e0b020', roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
@@ -295,8 +318,57 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   function buildChunk(i: number, j: number) {
     const g = new THREE.Group();
     const b = buckets.get(key(i, j));
-    const G = { paved: new Geo(), asphalt: new Geo(), walk: new Geo(), curb: new Geo(), paintW: new Geo(), paintY: new Geo(), rail: new Geo(), gravel: new Geo(), roof: new Geo(), flatRoof: new Geo(), parapet: new Geo(), grass: new Geo() };
-    const W: Record<string, Geo> = { brick: new Geo(), brick2: new Geo(), stucco: new Geo(), glass: new Geo(), siding: new Geo() };
+    const G = { paved: new Geo(), asphalt: new Geo(), walk: new Geo(), curb: new Geo(), paintW: new Geo(), paintY: new Geo(), rail: new Geo(), gravel: new Geo(), roof: new Geo(), flatRoof: new Geo(), parapet: new Geo(), clutter: new Geo(), grass: new Geo() };
+
+    // ---------- rooftops: what you see from the bridges and the tall buildings. AC units, vents, a stair hut, and
+    // on the older brick blocks a wooden water tank on legs. Spots are picked inside the outline, clear of the parapet.
+    const ROOF_GREY = [col('#9a9a9e'), col('#b4b4b8'), col('#7e8084'), col('#c8c6c0')];
+    const rooftop = (bd: RealBuilding, R: () => number, cx0: number, cz0: number) => {
+      if (bd.h < 6) return;
+      const p = bd.p, n = p.length / 2, area = Math.abs(signedArea(p)); if (area < 60) return;
+      const y = bd.h;
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (let k = 0; k < n; k++) { minX = Math.min(minX, p[k * 2]); maxX = Math.max(maxX, p[k * 2]); minZ = Math.min(minZ, p[k * 2 + 1]); maxZ = Math.max(maxZ, p[k * 2 + 1]); }
+      const ins = (x: number, z: number) => { let c = false; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if ((p[i + 1] > z) !== (p[j + 1] > z) && x < p[j] + ((z - p[j + 1]) * (p[i] - p[j])) / (p[i + 1] - p[j + 1])) c = !c; return c; };
+      const edge = (x: number, z: number) => { let d = Infinity; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) { const ax = p[j], az = p[j + 1], dx = p[i] - ax, dz = p[i + 1] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1))); d = Math.min(d, Math.hypot(x - ax - dx * t, z - az - dz * t)); } return d; };
+      const taken: number[][] = [];
+      if (bd.t) taken.push([cx0, cz0, Math.sqrt(area) * 0.3]); // keep clear of a tower (Crosstown)
+      const spot = (r: number): [number, number] | null => {
+        for (let tries = 0; tries < 14; tries++) {
+          const x = minX + R() * (maxX - minX), z = minZ + R() * (maxZ - minZ);
+          if (!ins(x, z) || edge(x, z) < r + 0.9) continue;
+          if (taken.some(([tx, tz, tr]) => Math.hypot(tx - x, tz - z) < tr + r + 0.6)) continue;
+          taken.push([x, z, r]); return [x, z];
+        }
+        return null;
+      };
+      // which way the roof runs: along the longest edge, so units line up with the building
+      let yaw = 0, best = 0;
+      for (let e = 0; e < n; e++) { const dx = p[((e + 1) % n) * 2] - p[e * 2], dz = p[((e + 1) % n) * 2 + 1] - p[e * 2 + 1], l = Math.hypot(dx, dz); if (l > best) { best = l; yaw = Math.atan2(dz, dx); } }
+      const grey = () => ROOF_GREY[Math.floor(R() * ROOF_GREY.length)];
+      // a stair hut on anything three floors or more
+      if (bd.h >= 9 && area > 150) { const s = spot(2.2); if (s) G.clutter.box(s[0], y, s[1], 3.2, 2.6, 2.6, yaw, col('#8a8580')); }
+      // a water tank on legs, mostly on older mid-rise brick
+      if (bd.h >= 14 && bd.h < 60 && area > 300 && R() < 0.35) {
+        const s = spot(2.2);
+        if (s) {
+          const wood = col('#7a5a40'), leg = col('#3a3a3c');
+          for (const [a, b2] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) G.clutter.box(s[0] + a * 1.2, y, s[1] + b2 * 1.2, 0.2, 3, 0.2, 0, leg);
+          G.clutter.box(s[0], y + 2.9, s[1], 3.2, 0.15, 3.2, 0, leg);
+          G.clutter.cyl(s[0], y + 3.05, s[1], 1.7, 3.4, 10, wood, 1.1);
+        }
+      }
+      // AC units and vent stacks, more on bigger roofs
+      const units = Math.min(lowSpec ? 5 : 14, Math.floor(area / 160) + 1);
+      for (let k = 0; k < units; k++) {
+        const big = R() < 0.3, w = big ? 2.4 + R() * 1.6 : 1.1 + R() * 0.6, d = big ? 1.6 + R() * 1 : 1 + R() * 0.4, h = big ? 1.2 + R() * 0.6 : 0.8 + R() * 0.3;
+        const s = spot(Math.max(w, d) / 2); if (!s) continue;
+        G.clutter.box(s[0], y, s[1], w, h, d, yaw, grey());
+        if (!lowSpec) G.clutter.cyl(s[0], y + h, s[1], Math.min(w, d) * 0.28, 0.08, 8, col('#4a4c50'));
+      }
+      const vents = Math.min(4, Math.floor(area / 400) + 1);
+      for (let k = 0; k < vents; k++) { const s = spot(0.4); if (s) G.clutter.cyl(s[0], y, s[1], 0.22, 0.9 + R() * 0.8, 6, col('#8c8e92'), 0.12); }
+    };    const W: Record<string, Geo> = { brick: new Geo(), brick2: new Geo(), stucco: new Geo(), glass: new Geo(), siding: new Geo() };
     // the ground
     const x0 = i * CH, z0 = j * CH;
     // the ground: grass, or pavement where the buildings crowd together (Downtown, the commercial strips)
@@ -474,6 +546,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
             for (let k = 0; k < n; k++) { const a = pts[k], bb = pts[(k + 1) % n]; G.flatRoof.tri([mx, y1, mz], [a.x, y1, a.y], [bb.x, y1, bb.y], [mx / 4, mz / 4], [a.x / 4, a.y / 4], [bb.x / 4, bb.y / 4], UP, WHITE); }
           }
         }
+        if (bd.r !== 4 && bd.r !== 5) rooftop(bd, R, cx0, cz0);
         if (bd.r === 4 || bd.r === 5) {
           // a pyramid (the Pyramid itself, or the Sterick's crown): every edge slopes to a point
           const s0 = bd.r === 5 ? 0.78 : 1, y0 = bd.r === 5 ? bd.h * 0.9 : 0;
@@ -491,7 +564,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     const shadow = !lowSpec;
     const add = (geo: Geo, m: THREE.Material, cast = false) => { if (!geo.empty) g.add(geo.build(m, cast && shadow)); };
     add(G.grass, M.grass); add(G.paved, M.paved); add(G.asphalt, M.asphalt); add(G.walk, M.walk); add(G.curb, M.walk); add(G.paintW, M.paintW); add(G.paintY, M.paintY);
-    add(G.gravel, M.gravel); add(G.rail, M.rail); add(G.roof, M.roof, true); add(G.flatRoof, M.flatRoof); add(G.parapet, M.parapet);
+    add(G.gravel, M.gravel); add(G.rail, M.rail); add(G.roof, M.roof, true); add(G.flatRoof, M.flatRoof); add(G.parapet, M.parapet); add(G.clutter, M.clutter, true);
     for (const k of Object.keys(W)) add(W[k], wallMat[k as keyof typeof FAC], true);
     // trees: along the neighborhood streets and in the parks
     if (b) addTrees(g, b, i, j);
