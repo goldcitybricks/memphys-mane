@@ -7,6 +7,7 @@
 // x runs east, z runs south, one unit is one meter.
 import * as THREE from 'three';
 import { Colliders } from './collide';
+import { buildDowntown } from './downtown';
 import { parkAirwaysSigns } from './landmarks';
 import { BOUNDS } from './layout';
 import * as T from './textures';
@@ -231,6 +232,9 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
 
   // collision for every building, once
   for (const b of D.buildings) C.addPoly(b.p, b.h);
+  // Beale, the Main Street Mall and South Main dressed as they really look (storefronts, signs, arches, lamp posts)
+  const downtown = buildDowntown(D, C, lowSpec);
+  root.add(downtown.root);
 
   // ---------- the parts that stay: parks, water, lots (flat shapes, all in a few meshes)
   {
@@ -601,6 +605,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     photoMaps,
     setLook: (night: number, wet: number) => {
       for (const m of Object.values(wallMat)) m.emissiveIntensity = night * 0.8;
+      downtown.setNight(night);
       for (const [m, c] of [[M.asphalt, '#b0b0b4'], [M.lot, '#c4c4c8'], [M.walk, '#d8d4cc']] as const) {
         m.roughness = 1 - wet * 0.72; m.color.set(c).multiplyScalar(1 - wet * 0.35);
         m.userData.rmap ??= m.roughnessMap;
