@@ -12,7 +12,8 @@ import { Colliders } from './collide';
 import { Input } from './input';
 import { Sound } from './sound';
 import { STYLES, Traffic, type Car, type Ped } from './traffic';
-import { animateWalk, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, makeMane, makePerson, makeTag, optimizeCar, setCarQuality, type CarModel, type Rig } from './models';
+import { signTex as signTexture } from './textures';
+import { animateWalk, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, makeMane, makePerson, makeTag, optimizeCar, setCarQuality, type CarModel, type CarStyle, type Rig } from './models';
 import { loadAssets, SUN_DIR } from './assets';
 import { AMMO, BLASTERS, CARRY, Water, blasterIcons, makeAmmoCan, makeBlaster, makePack, type AmmoType, type WetHit } from './blasters';
 import { JAM_SPOT, Skater, heightAt, makeBoard } from './skate';
@@ -23,8 +24,19 @@ import { ROADS, type Road } from './layout';
 const $ = (id: string) => document.getElementById(id)!;
 const MOUND_SAVE = 'memphys-mane:v1:mound';
 
-interface MoundSave { cans: number[]; bestRun: number; runs: number; bestJam: number; bestCombo: number; soaked: number; cash: number; carried: number[]; fit: string; maxHeat: number }
-const EMPTY: MoundSave = { cans: [], bestRun: 0, runs: 0, bestJam: 0, bestCombo: 0, soaked: 0, cash: 0, carried: [0], fit: '', maxHeat: 0 };
+interface MoundSave {
+  cans: number[]; bestRun: number; runs: number; bestJam: number; bestCombo: number; soaked: number; cash: number; carried: number[]; fit: string; maxHeat: number;
+  owned: string[]; home: string; clock: number; garage: Record<string, { kind: string; body: string; dmg: number } | null>;
+  played: number; walked: number; drove: number; rides: number; writeups: number; washes: number; earned: number;
+}
+const EMPTY: MoundSave = { cans: [], bestRun: 0, runs: 0, bestJam: 0, bestCombo: 0, soaked: 0, cash: 0, carried: [0], fit: '', maxHeat: 0, owned: ['pendleton'], home: '', clock: -1, garage: {}, played: 0, walked: 0, drove: 0, rides: 0, writeups: 0, washes: 0, earned: 0 };
+// places to live: the first one's yours; the others are for sale. door = where you rest, bay = the garage spot at the curb
+const HOMES = [
+  { id: 'pendleton', name: 'THE SHOTGUN ON PENDLETON', price: 0, door: { x: 256.6, z: 228 }, bay: { x: 253.4, z: 238, alongX: false }, faceYaw: -Math.PI / 2 },
+  { id: 'airways', name: 'THE AIRWAYS DUPLEX', price: 250, door: { x: 408.6, z: 96 }, bay: { x: 405.6, z: 106, alongX: false }, faceYaw: -Math.PI / 2 },
+  { id: 'cooper', name: 'THE COOPER-YOUNG LOFT', price: 400, door: { x: -392.4, z: 84 }, bay: { x: -394.6, z: 94, alongX: false }, faceYaw: -Math.PI / 2 },
+  { id: 'square', name: 'THE SQUARE APARTMENT', price: 900, door: { x: -318, z: -272.4 }, bay: { x: -308, z: -274.6, alongX: true }, faceYaw: Math.PI },
+];
 function readSave(): MoundSave { try { return { ...EMPTY, ...JSON.parse(localStorage.getItem(MOUND_SAVE) || '{}') }; } catch { return { ...EMPTY }; } }
 function writeSave(s: MoundSave) { try { localStorage.setItem(MOUND_SAVE, JSON.stringify(s)); } catch { /* private mode */ } }
 // Open World is picked from the title screen and always open (it used to unlock after Mission 10)
@@ -132,7 +144,7 @@ async function boot() {
   let cur: Veh = blue; // the car you're in, or last drove
   // cars parked at the curbs (from the videos: Cooper-Young and the Square are lined with them)
   {
-    const avoid = [...world.deliveries, world.runStart, world.pitCounter, { x: 337, z: 145 }, ...WASH_SPOTS.map(([r, t]) => (r.axis === 'x' ? { x: t, z: r.c } : { x: r.c, z: t }))];
+    const avoid = [...world.deliveries, world.runStart, world.pitCounter, { x: 337, z: 145 }, ...WASH_SPOTS.map(([r, t]) => (r.axis === 'x' ? { x: t, z: r.c } : { x: r.c, z: t })), ...HOMES.flatMap((h) => [h.door, h.bay])];
     const spots = world.parking.filter((p) => !avoid.some((a) => Math.hypot(a.x - p.x, a.z - p.z) < 12) && Math.hypot(p.x - 358, p.z - 140) > 40);
     const want = lowSpec ? 12 : 30;
     const step = Math.max(1, spots.length / want);
@@ -281,7 +293,7 @@ async function boot() {
   function deliver() {
     const s = run.stops[run.i];
     const tip = Math.round(run.fresh / 10 + run.time / 2);
-    run.cash += 20 + tip; save.cash += 20 + tip; writeSave(save);
+    run.cash += 20 + tip; save.cash += 20 + tip; save.earned += 20 + tip; writeSave(save);
     if (run.customer) scene.remove(run.customer.root);
     const c = makePerson(run.i * 13 + s.name.length);
     c.root.position.set(s.x, 0, s.z); scene.add(c.root); run.customer = c;
@@ -307,7 +319,7 @@ async function boot() {
   }
   function endJam() {
     jam.on = false; $('timer').style.display = 'none'; jamMarker.visible = true; jamTag.visible = true;
-    const pay = Math.floor(jam.score / 50); save.cash += pay;
+    const pay = Math.floor(jam.score / 50); save.cash += pay; save.earned += pay;
     const best = jam.score > save.bestJam; if (best) save.bestJam = jam.score; writeSave(save); stats();
     const tier = jam.score >= 30000 ? 'LEGEND OF THE BLUFF' : jam.score >= 15000 ? 'BLUFF CITY PRO' : jam.score >= 5000 ? 'LOCAL HERO' : 'KEEP PUSHING';
     toast(`JAM OVER: ${jam.score.toLocaleString()}`, `${tier} · +$${pay}${best ? ' · NEW BEST!' : ''}`, 4500);
@@ -346,7 +358,7 @@ async function boot() {
     const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
     if (isTouch) { try { void (el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.()); } catch { /* not allowed */ } }
   });
-  const openMenu = () => { paused = true; $('menu').style.display = 'flex'; $('mSound').textContent = Sound.muted ? 'SOUND OFF' : 'SOUND ON'; Sound.engine(false); Sound.siren(0); Sound.rain(0); showBigMap(); };
+  const openMenu = () => { paused = true; $('menu').style.display = 'flex'; $('mSound').textContent = Sound.muted ? 'SOUND OFF' : 'SOUND ON'; Sound.engine(false); Sound.siren(0); Sound.rain(0); $('statsBox').style.display = 'none'; $('mapBox').style.display = 'block'; $('mStats').textContent = 'STATS'; showBigMap(); };
   const closeMenu = () => { paused = false; $('menu').style.display = 'none'; Input.clearPressed(); };
   $('mResume').addEventListener('click', closeMenu);
   $('mapwrap').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (!paused) openMenu(); });
@@ -405,7 +417,7 @@ async function boot() {
     gameMin = (gameMin + dt) % 1440;
     skyStep(dt); crowdStep(dt);
     updatePicks(dt, now);
-    heatStep(dt, now); washStep(dt, now); smokeStep(dt); fitStep(dt, now); waypointStep(dt);
+    heatStep(dt, now); washStep(dt, now); smokeStep(dt); homeStep(); autosave(dt); fitStep(dt, now); waypointStep(dt);
     if (hyd <= 0) thirsty();
     hud();
 
@@ -424,7 +436,7 @@ async function boot() {
       const run_ = Input.isDown('sprint') || (isTouch && mag > 0.95);
       const speed = (run_ ? 8.5 : 5) * (maneMode > 0 ? 1.5 : 1) * mag;
       const ox = P.x, oz = P.z;
-      P.x += mx * speed * dt; P.z += mz * speed * dt;
+      P.x += mx * speed * dt; P.z += mz * speed * dt; save.walked += speed * dt;
       const aiming = aimT > 0;
       if (aiming) { let d = Math.atan2(fx, fz) - P.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; P.yaw += d * Math.min(1, dt * 16); }
       else if (mag > 0.05) {
@@ -459,11 +471,14 @@ async function boot() {
       else if (car) prompt = (car.c as Car).aether ? 'HAIL THE AETHERCAR' : 'ASK FOR A RIDE';
       const stand = picks.find((k) => k.kind === 'stand' && near(k.x, k.z, 2.4));
       if (stand) prompt = `BUY MEMPHYS WATER $${STAND_COST}`;
+      const hm = homeAt();
+      if (hm) prompt = save.owned.includes(hm.id) ? 'REST AND SAVE' : `BUY ${hm.name.replace('THE ', '')} $${hm.price}`;
       if (near(uncleT.root.position.x, uncleT.root.position.z, 3.2)) prompt = 'TALK TO UNCLE T';
       else if (near(malik.root.position.x, malik.root.position.z, 3.2)) prompt = 'TALK TO MALIK';
       if (Input.consume('action')) {
         if (prompt === 'TALK TO UNCLE T') say('UNCLE T', UNCLE_T[tIdx++ % UNCLE_T.length], () => headPos(uncleT.root, 2.4));
         else if (prompt === 'TALK TO MALIK') say('MALIK', MALIK[mIdx++ % MALIK.length], () => headPos(malik.root, 2.1));
+        else if (hm) useHome(hm);
         else if (stand) buyWater();
         else if (car && 'home' in car.c) enterCar(car.c as Veh);
         else if (car) takeRide(car.c as Car);
@@ -826,7 +841,7 @@ async function boot() {
   }
   function writtenUp() {
     const fine = Math.min(save.cash, 20 + heat.level * 15);
-    save.cash -= fine; writeSave(save);
+    save.cash -= fine; save.writeups++; writeSave(save);
     if (mode === 'car') exitCar(); if (mode === 'board') boardOff();
     if (run.on) endRun(false); if (jam.on) endJam();
     for (const i of carried) ammo[i] = Math.floor(ammo[i] / 2);
@@ -945,7 +960,7 @@ async function boot() {
         else if (heat.units.some((u) => !u.leave && Math.hypot(u.x - a.x, u.z - a.z) < 30)) toast('THEY SAW YOU PULL IN!', 'LOSE THE PATROL FIRST, THEN COME BACK', 1800);
         else if (save.cash < WASH_COST) toast(`NEED $${WASH_COST} FOR THE DELUXE`, 'RUN RIBS FOR UNCLE T OR WIN A SKATE JAM', 1800);
         else {
-          save.cash -= WASH_COST; writeSave(save);
+          save.cash -= WASH_COST; save.washes++; writeSave(save);
           repaint(cur); repair(cur); heat.drop(heat.level);
           toast('FRESH PAINT, NO HEAT', `MANE ST SUDS DELUXE · -$${WASH_COST} · THE PATROL IS LOOKING FOR A DIFFERENT CAR NOW`, 2600);
           Sound.sfx('ding', 0.6);
@@ -1002,13 +1017,14 @@ async function boot() {
   $('zIn').addEventListener('click', () => bigmap.setZoom(bigmap.zoom * 1.5));
   $('zOut').addEventListener('click', () => bigmap.setZoom(bigmap.zoom / 1.5));
   $('zMe').addEventListener('click', () => { const a = actorPos(); if (bigmap.zoom < 2) bigmap.zoom = 2.5; bigmap.center(a.x, a.z); bigmap.draw(); });
-  const LEGEND: [string, string, string][] = [['#fff1a8', '', 'YOU'], ['#d43a3a', 'T', "UNCLE T'S PIT"], ['#b07cff', 'S', 'SKATE JAM'], ['#5ca0ff', 'B', 'BIG BLUE'], ['#5ce1ff', 'M', 'MEMPHYS MACHINE'], ['#ffffff', '+', 'BLASTER'], ['#3a7ae0', 'W', 'CAR WASH'], ['#ff8ad8', 'F', 'FRESH FIT'], ['#ff2a2a', '', 'PATROL']];
+  const LEGEND: [string, string, string][] = [['#fff1a8', '', 'YOU'], ['#d43a3a', 'T', "UNCLE T'S PIT"], ['#b07cff', 'S', 'SKATE JAM'], ['#5ca0ff', 'B', 'BIG BLUE'], ['#5ce1ff', 'M', 'MEMPHYS MACHINE'], ['#ffffff', '+', 'BLASTER'], ['#3a7ae0', 'W', 'CAR WASH'], ['#ff8ad8', 'F', 'FRESH FIT'], ['#3ae07a', 'H', 'HOME'], ['#9fe0ff', '$', 'FOR SALE'], ['#ff2a2a', '', 'PATROL']];
   $('mapLegend').innerHTML = LEGEND.map(([c, l, n]) => `<span><b style="background:${c}">${l}</b>${n}</span>`).join('');
   function mapIcons(): MapIcon[] {
     const out: MapIcon[] = [];
     out.push({ x: world.pitCounter.x, z: world.pitCounter.z, color: '#d43a3a', letter: 'T', r: 8 });
     out.push({ x: JAM_SPOT.x, z: JAM_SPOT.z, color: '#b07cff', letter: 'S', r: 8 });
     for (const w of washes) out.push({ x: w.x, z: w.z, color: '#3a7ae0', letter: 'W', r: 7 });
+    for (const h of homes) out.push({ x: h.door.x, z: h.door.z, color: save.owned.includes(h.id) ? '#3ae07a' : '#9fe0ff', letter: save.owned.includes(h.id) ? 'H' : '$', r: 8 });
     for (const f of fits) out.push({ x: f.x, z: f.z, color: '#ff8ad8', letter: 'F', r: 6 });
     for (const k of picks) if (k.kind === 'stand') out.push({ x: k.x, z: k.z, color: '#5ce1ff', letter: 'M', r: 6 }); else if (k.kind === 'blaster' && !carried.includes(k.b!)) out.push({ x: k.x, z: k.z, color: '#ffffff', letter: '+', r: 5 });
     if (mode !== 'car' || cur !== blue) out.push({ x: blue.x, z: blue.z, color: '#5ca0ff', letter: 'B', r: 6 });
@@ -1035,6 +1051,98 @@ async function boot() {
     if (Math.hypot(waypoint.x - a.x, waypoint.z - a.z) < 9) { waypoint = null; wpBeam.visible = false; toast('YOU MADE IT', '', 1000); Sound.sfx('ding', 0.4); }
   }
   void (null as unknown as Unit);
+
+  // ---------- home base: places to rest (and save), each with a garage bay out front
+  const homeTags = new Map<string, THREE.Sprite>();
+  const homes = HOMES.map((h) => {
+    const ring = makeBeam(save.owned.includes(h.id) ? '#3ae07a' : '#9fe0ff'); ring.scale.set(0.45, 0.08, 0.45); ring.position.set(h.door.x, 0, h.door.z); scene.add(ring);
+    // the garage bay: a painted box at the curb with GARAGE written in it
+    const bay = new THREE.Group();
+    const lineM = new THREE.MeshBasicMaterial({ color: '#f2f2f2' });
+    const [bw, bl] = h.bay.alongX ? [6.4, 2.8] : [2.8, 6.4];
+    for (const [w, l, x, z] of [[bw, 0.14, 0, -bl / 2], [bw, 0.14, 0, bl / 2], [0.14, bl, -bw / 2, 0], [0.14, bl, bw / 2, 0]] as const) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), lineM); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.07, z); bay.add(m); }
+    const word = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.8), new THREE.MeshBasicMaterial({ map: signTexture('GARAGE', '#00000000', '#f2f2f2'), transparent: true, depthWrite: false }));
+    word.rotation.x = -Math.PI / 2; if (!h.bay.alongX) word.rotation.z = Math.PI / 2; word.position.y = 0.075; bay.add(word);
+    bay.position.set(h.bay.x, 0, h.bay.z); bay.visible = save.owned.includes(h.id); scene.add(bay);
+    return { ...h, ring, bayObj: bay, stored: null as Veh | null };
+  });
+  function tagHome(h: (typeof homes)[number]) {
+    homeTags.get(h.id)?.removeFromParent();
+    const own = save.owned.includes(h.id);
+    const t = makeTag(own ? `HOME · ${h.name}` : `FOR SALE · $${h.price}`, own ? '#9ff0b8' : '#bff4ff'); t.position.set(h.door.x, 2.6, h.door.z); scene.add(t); homeTags.set(h.id, t);
+  }
+  homes.forEach(tagHome);
+  // cars you left in your garages come back where you left them
+  for (const h of homes) {
+    const g = save.garage[h.id];
+    if (!g || !save.owned.includes(h.id)) continue;
+    const kind = (['sedan', 'coupe', 'aether', 'van', 'boxy', 'suv', 'pickup'] as const).includes(g.kind as never) ? g.kind as CarStyle['kind'] : 'sedan';
+    const v = addVeh(optimizeCar(makeCar({ body: g.body, kind })), h.bay.x, h.bay.z, h.bay.alongX ? Math.PI / 2 : 0, 'YOURS');
+    if (g.dmg && v.paint) { v.dmg = Math.min(99, g.dmg); v.paint.color.copy(v.paintBase).lerp(new THREE.Color('#5a5650'), v.dmg / 260); }
+    h.stored = v;
+  }
+  const homeAt = () => homes.find((h) => mode === 'foot' && Math.hypot(P.x - h.door.x, P.z - h.door.z) < 2);
+  function homeStep() {
+    for (const h of homes) {
+      if (!save.owned.includes(h.id)) continue;
+      // which car is parked in the bay (not one you're sitting in)
+      const inBay = vehicles.find((v) => !v.home && !(mode === 'car' && v === cur) && Math.abs(v.v) < 0.5 && Math.abs(v.x - h.bay.x) < (h.bay.alongX ? 3.4 : 1.8) && Math.abs(v.z - h.bay.z) < (h.bay.alongX ? 1.8 : 3.4)) ?? null;
+      if (inBay !== h.stored) {
+        h.stored = inBay;
+        save.garage[h.id] = inBay ? { kind: inBay.model.style.kind, body: inBay.model.style.body, dmg: Math.round(inBay.dmg) } : null;
+        writeSave(save);
+        if (inBay) { inBay.taken = 0; inBay.name = 'YOURS'; toast('STORED IN THE GARAGE', `IT'LL BE HERE NEXT TIME · ${h.name}`, 1800); Sound.sfx('clang', 0.4, 0.7); }
+      }
+    }
+  }
+  function useHome(h: (typeof homes)[number]) {
+    if (!save.owned.includes(h.id)) {
+      if (save.cash < h.price) { toast(`$${h.price} TO MOVE IN`, 'RUN RIBS, WIN SKATE JAMS, SAVE UP', 2000); Sound.sfx('whiff', 0.4); return; }
+      save.cash -= h.price; save.owned.push(h.id); writeSave(save);
+      h.bayObj.visible = true; tagHome(h);
+      h.ring.children.forEach((c) => ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).color.set('#3ae07a'));
+      toast(`WELCOME HOME: ${h.name}`, 'REST HERE TO SAVE. PARK A CAR IN THE GARAGE BAY TO KEEP IT.', 3000); Sound.sfx('ding', 0.7);
+      return;
+    }
+    if (heat.level) { toast('NOT WITH THE PATROL OUTSIDE', 'LOSE THE HEAT FIRST', 1800); return; }
+    // rest: six hours pass, you're topped off, and the game saves here
+    paused = true;
+    const fade = $('fade'); fade.textContent = '6 HOURS LATER...'; fade.style.opacity = '1';
+    setTimeout(() => {
+      gameMin = (gameMin + 360) % 1440; hyd = 100; save.home = h.id; save.clock = gameMin; writeSave(save);
+      fade.style.opacity = '0'; paused = false; Input.clearPressed();
+      const hh = Math.floor(gameMin / 60);
+      toast('SAVED', `RESTED AT ${h.name} · ${hh < 12 ? 'GOOD MORNING' : hh < 18 ? 'GOOD AFTERNOON' : 'GOOD EVENING'}, MANE`, 2200);
+    }, 1300);
+  }
+  // you wake up at the last place you rested
+  { const h = homes.find((k) => k.id === save.home && save.owned.includes(k.id)); if (h) { P.x = h.door.x; P.z = h.door.z + 0.01; P.yaw = h.faceYaw; if (save.clock >= 0) gameMin = save.clock; } }
+  // autosave: progress is written as it happens; this also keeps the clock and the time played
+  let autoT = 0;
+  function autosave(dt: number) {
+    save.played += dt; autoT += dt;
+    if (autoT > 30) { autoT = 0; writeSave(save); }
+  }
+  window.addEventListener('pagehide', () => writeSave(save));
+
+  // ---------- stats (pause menu)
+  function statsHtml() {
+    const t = Math.floor(save.played), hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60);
+    const rows: [string, string][] = [
+      ['TIME IN THE CITY', `${hh}H ${String(mm).padStart(2, '0')}M`], ['WALKED', `${(save.walked / 1609).toFixed(1)} MI`], ['DROVE', `${(save.drove / 1609).toFixed(1)} MI`],
+      ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['GOLD CANS', `${save.cans.length}/${cans.length}`],
+      ['RIB RUNS', String(save.runs)], ['BEST RIB RUN', `$${save.bestRun}`], ['BEST SKATE JAM', save.bestJam.toLocaleString()], ['BEST COMBO', save.bestCombo.toLocaleString()],
+      ['HIGHEST HEAT', String(save.maxHeat)], ['TIMES WRITTEN UP', String(save.writeups)], ['CAR WASHES', String(save.washes)],
+      ['PLACES OWNED', `${save.owned.length}/${HOMES.length}`], ['CASH EARNED', `$${save.earned}`], ['CASH ON HAND', `$${save.cash}`],
+    ];
+    return rows.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
+  }
+  $('mStats').addEventListener('click', () => {
+    const on = $('statsBox').style.display !== 'grid';
+    $('statsBox').style.display = on ? 'grid' : 'none'; $('mapBox').style.display = on ? 'none' : 'block';
+    $('mStats').textContent = on ? 'MAP' : 'STATS';
+    if (on) $('statsBox').innerHTML = statsHtml(); else { bigmap.fit(); refreshMap(); }
+  });
 
   // ---------- the blaster wheel
   let wheelOpen = false, wheelSel = -1, swapHeld = 0;
@@ -1218,7 +1326,7 @@ async function boot() {
   }
   function takeRide(c: Car) {
     traffic.remove(c);
-    const v = addVeh(c.model, c.x, c.z, c.yaw, c.model.style.kind.toUpperCase());
+    const v = addVeh(c.model, c.x, c.z, c.yaw, c.model.style.kind.toUpperCase()); save.rides++;
     v.taken = performance.now();
     const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
     if (c.aether) say('AETHERCAR', AETHER_RIDE[rIdx++ % AETHER_RIDE.length], () => new THREE.Vector3(v.x, 2.4, v.z), 2600);
@@ -1264,6 +1372,7 @@ async function boot() {
     const hold = (hand ? 1.3 : 9 * H.grip) * (car.flat >= 0 ? 0.75 : 1) * (1 - wet * 0.35);
     car.lat *= Math.exp(-dt * hold);
     car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), Math.abs(car.lat) * 0.12 * dt);
+    save.drove += Math.abs(car.v) * dt;
     const ox = car.x, oz = car.z;
     car.x += (Math.sin(car.yaw) * car.v + Math.cos(car.yaw) * car.lat) * dt; car.z += (Math.cos(car.yaw) * car.v - Math.sin(car.yaw) * car.lat) * dt;
     car.roll += ((car.steer * car.v) / 60 + car.lat * 0.01 - car.roll) * Math.min(1, dt * 6);
@@ -1482,6 +1591,7 @@ async function boot() {
     for (const k of picks) if (k.kind === 'stand') dot(k.x, k.z, '#5ce1ff', 3); else if (k.kind === 'blaster' && !carried.includes(k.b!)) dot(k.x, k.z, '#ffffff', 2.2);
     if (mode !== 'car' || cur !== blue) dot(blue.x, blue.z, '#5ca0ff', 3);
     for (const w of washes) dot(w.x, w.z, '#3a7ae0', 3);
+    for (const h of homes) if (save.owned.includes(h.id)) dot(h.door.x, h.door.z, '#3ae07a', 3.2);
     { const fl = Math.floor(performance.now() / 160) % 2 === 0; for (const u of heat.units) dot(u.x, u.z, fl ? '#ff2a2a' : '#2a6aff', 3.2); }
     mapG.restore();
     const edge = (x: number, z: number, col: string) => {
@@ -1520,7 +1630,7 @@ async function boot() {
     P, get car() { return cur; }, run, jam, cans, sk, vehicles, traffic, ammo, picks, save, get carried() { return carried; }, get wpn() { return wpn; }, get hyd() { return hyd; }, set hyd(v: number) { hyd = v; }, get wheelOpen() { return wheelOpen; }, get mode() { return mode; },
     enterCar: () => enterCar(blue), exitCar, startRun, startJam, boardOn, boardOff, takeRide, camera, renderer, scene,
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },
-    heat, addHeat, washes, fits, openMenu, closeMenu, get waypoint() { return waypoint; },
+    heat, addHeat, washes, fits, homes, useHome, statsHtml, openMenu, closeMenu, get waypoint() { return waypoint; },
     damage, flatTire, repair, blue,
     setTime: (h: number) => { gameMin = h * 60; }, setWeather: (w: Weather) => { weather = w; weatherT = 9999; }, get wet() { return wet; }, set wet(v: number) { wet = v; }, get rainK() { return rainK; }, set rainK(v: number) { rainK = v; cloudK = v; },
     simDrive: (n: number, thr: number, steer: number, hand = false) => { if (hand) Input.press('brake'); for (let i = 0; i < n; i++) { Input.y = thr; Input.x = steer; driveCar(1 / 60); } if (hand) Input.release('brake'); Input.x = 0; Input.y = 0; const c = cur; return { x: +c.x.toFixed(1), z: +c.z.toFixed(1), v: +c.v.toFixed(1), lat: +c.lat.toFixed(2), yaw: +c.yaw.toFixed(2), dmg: Math.round(c.dmg), flat: c.flat, door: +c.doorOpen.toFixed(2), dead: c.dead }; },

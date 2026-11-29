@@ -58,6 +58,10 @@
     #mapLegend { position: absolute; left: 6px; right: 6px; bottom: 6px; display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: center; font-size: 10px; color: var(--cream); background: rgba(7,10,28,0.72); border-radius: 8px; padding: 4px 6px; pointer-events: none; }
     #mapLegend span { display: inline-flex; align-items: center; gap: 4px; }
     #mapLegend b { display: inline-flex; width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid #000; color: #070a1c; font-size: 9px; align-items: center; justify-content: center; }
+    #statsBox { display: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 18px; height: min(86vh, 58vw); aspect-ratio: 3 / 2; max-width: 72vw; box-sizing: border-box; border: 3px solid var(--gold); border-radius: 12px; background: rgba(7,10,28,0.9); padding: 14px 18px; align-content: start; overflow: auto; font-size: 13px; }
+    #statsBox div { display: flex; justify-content: space-between; border-bottom: 1px dashed rgba(245,197,66,0.3); padding: 5px 0; color: var(--cream); }
+    #statsBox b { color: var(--goldHi); }
+    #fade { position: fixed; inset: 0; background: #000; color: var(--goldHi); font: italic 800 26px ui-monospace, Menlo, monospace; display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity 0.5s; z-index: 25; }
     #mSide { display: flex; flex-direction: column; gap: 10px; align-items: center; max-width: 300px; }
     @media (max-height: 500px) { #mapLegend { gap: 1px 7px; padding: 2px 4px; bottom: 4px; } #menu h1 { font-size: 20px; } #mSide button, #mSide a.button { min-width: 150px; padding: 7px 10px; font-size: 13px; } #mSide #menuHelp { display: none; } #mapLegend { font-size: 8px; } #mapZoom button { width: 30px; height: 30px; } }
     @media (max-width: 700px) and (orientation: portrait) { #menu { flex-direction: column; } #mapBox { max-width: 94vw; height: auto; width: 94vw; } }
@@ -165,15 +169,18 @@
     <button id="go">PLAY</button>
   </div>
   <div class="overlay" id="menu">
+    <div id="statsBox"></div>
     <div id="mapBox"><canvas id="bigmap"></canvas><div id="mapZoom"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">&minus;</button><button id="zMe" aria-label="Find me">&#9673;</button></div><div id="mapInfo"></div><div id="mapLegend"></div></div>
     <div id="mSide">
       <h1>PAUSED</h1>
       <button id="mResume">RESUME</button>
+      <button id="mStats">STATS</button>
       <button id="mSound">SOUND ON</button>
       <a class="button" href="./">BACK TO THE GAME</a>
       <p id="menuHelp"></p>
     </div>
   </div>
+  <div id="fade"></div>
   <div id="rotate"><div class="phone"></div><div>TURN YOUR PHONE SIDEWAYS<br />YOU THIRSTY MANE?</div></div>
   <script type="module" src="/src/mound/main.ts"></script>
 </body>
