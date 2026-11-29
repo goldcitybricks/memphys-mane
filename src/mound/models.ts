@@ -111,7 +111,8 @@ export function animateWalk(r: Rig, phase: number, amount: number, bob = 0.05) {
 
 // ---- cars: a side profile extruded across the width with rounded edges, glossy paint, glass, chrome, real wheels
 
-export interface CarStyle { body: string; roof?: string; kind: 'sedan' | 'coupe' | 'aether' | 'van' | 'boxy' | 'suv' | 'pickup'; name?: string }
+export type CarKind = 'sedan' | 'coupe' | 'aether' | 'van' | 'boxy' | 'suv' | 'pickup';
+export interface CarStyle { body: string; roof?: string; kind: CarKind | 'moto' | 'scooter' | 'dirt' | 'truck' | 'tow' | 'boat'; name?: string }
 
 export interface CarModel { root: THREE.Group; wheels: THREE.Object3D[]; front: THREE.Object3D[]; brake: THREE.MeshStandardMaterial; length: number; width: number; style: CarStyle; top: number; accel: number }
 
@@ -119,7 +120,7 @@ let HQ = true; // glossy clear-coat paint on desktops, plain gloss on phones
 export function setCarQuality(hq: boolean) { HQ = hq; }
 
 type Prof = { L: number; W: number; base: number; belt: number; hood: [number, number]; cabin: [number, number, number, number]; roof: number; trunk: number };
-const PROFILES: Record<CarStyle['kind'], Prof> = {
+const PROFILES: Record<CarKind, Prof> = {
   // L length, W width, base = sill height, belt = top of the body, hood/trunk drop at the ends, cabin = [rear glass bottom, roof back, roof front, windshield bottom] along the length, roof = roof height
   sedan: { L: 4.7, W: 1.84, base: 0.32, belt: 0.98, hood: [0.92, 0.9], cabin: [-1.45, -0.75, 0.4, 1.05], roof: 1.45, trunk: 0.95 },
   coupe: { L: 4.6, W: 1.84, base: 0.3, belt: 0.92, hood: [0.86, 0.84], cabin: [-1.25, -0.55, 0.25, 0.95], roof: 1.34, trunk: 0.9 },
@@ -129,10 +130,10 @@ const PROFILES: Record<CarStyle['kind'], Prof> = {
   van: { L: 5.2, W: 2.0, base: 0.4, belt: 1.1, hood: [1.0, 0.95], cabin: [-2.5, -2.45, 1.35, 1.95], roof: 2.1, trunk: 1.1 },
   pickup: { L: 5.4, W: 2.0, base: 0.5, belt: 1.2, hood: [1.15, 1.12], cabin: [-0.55, -0.45, 0.6, 1.15], roof: 1.85, trunk: 1.2 },
 };
-const STATS: Record<CarStyle['kind'], [number, number]> = { sedan: [27, 10], coupe: [31, 12], aether: [29, 11], boxy: [26, 10], suv: [25, 9], van: [22, 8], pickup: [25, 9] };
+const STATS: Record<CarKind, [number, number]> = { sedan: [27, 10], coupe: [31, 12], aether: [29, 11], boxy: [26, 10], suv: [25, 9], van: [22, 8], pickup: [25, 9] };
 
 export function makeCar(style: CarStyle): CarModel {
-  const P = PROFILES[style.kind];
+  const P = PROFILES[style.kind as CarKind];
   const root = new THREE.Group();
   const paint = HQ ? new THREE.MeshPhysicalMaterial({ color: style.body, metalness: 0.35, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08 }) : lam({ color: style.body, metalness: 0.35, roughness: 0.3 });
   const glass = new THREE.MeshStandardMaterial({ color: '#1a2230', metalness: 0.9, roughness: 0.06 });
@@ -220,7 +221,7 @@ export function makeCar(style: CarStyle): CarModel {
     root.add(w); wheels.push(w);
   }
   shade(root);
-  const [top, accel] = STATS[style.kind];
+  const [top, accel] = STATS[style.kind as CarKind];
   return { root, wheels, front, brake, length: P.L, width: P.W, style, top, accel };
 }
 

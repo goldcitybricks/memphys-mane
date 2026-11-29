@@ -22,6 +22,7 @@ import { BigMap, type MapIcon } from './bigmap';
 import { ROADS, SIDEWALK, type Road } from './layout';
 import { RAMPS, makeRamp, rampAt, rampY } from './stunts';
 import { Services, flash, makeEngine } from './city';
+import { FAMILY_NAMES, VEHICLES, isBoat, isTwo, makeVehicle } from './vehicles';
 
 const $ = (id: string) => document.getElementById(id)!;
 const MOUND_SAVE = 'memphys-mane:v1:mound';
@@ -64,7 +65,10 @@ interface Veh {
 const HANDLING: Record<string, { turn: number; grip: number; tough: number }> = {
   sedan: { turn: 1.0, grip: 1.0, tough: 1.0 }, coupe: { turn: 1.18, grip: 0.82, tough: 0.85 }, aether: { turn: 1.05, grip: 1.05, tough: 0.9 },
   boxy: { turn: 0.86, grip: 0.78, tough: 1.5 }, suv: { turn: 0.85, grip: 0.92, tough: 1.3 }, van: { turn: 0.74, grip: 0.85, tough: 1.4 }, pickup: { turn: 0.84, grip: 0.88, tough: 1.35 },
+  moto: { turn: 1.4, grip: 0.95, tough: 0.55 }, scooter: { turn: 1.55, grip: 1.1, tough: 0.45 }, dirt: { turn: 1.45, grip: 0.7, tough: 0.65 },
+  truck: { turn: 0.62, grip: 0.8, tough: 1.9 }, tow: { turn: 0.7, grip: 0.85, tough: 1.75 }, boat: { turn: 0.9, grip: 0.22, tough: 2 },
 };
+const RIDE_TIPS: Record<string, string> = { moto: 'QUICK AND LIGHT. HIT SOMETHING HARD AND YOU FALL OFF', scooter: 'SLOW BUT IT TURNS ON A DIME', dirt: 'LOOSE IN THE TURNS, GREAT OFF A RAMP', truck: 'HEAVY. SLOW TO TURN, HARD TO DENT', tow: 'BUILT TO TAKE A HIT', boat: 'SLIDES ON THE TURNS. STEER TO THE DOCK OR SHORE TO GET OUT', coupe: 'QUICK, AND THE BACK STEPS OUT', van: 'TALL AND SLOW TO TURN', boxy: 'A LONG, TOUGH LAND YACHT', suv: 'SITS HIGH, TAKES A HIT', pickup: 'TOUGH, A LITTLE LOOSE', sedan: 'EASY DRIVER', aether: 'IT DRIVES ITSELF. YOU DRIVE IT ANYWAY' };
 
 async function boot() {
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
@@ -171,9 +175,54 @@ async function boot() {
     const step = Math.max(1, spots.length / want);
     for (let i = 0, k = 0; i < spots.length && k < want; i += step, k++) {
       const p = spots[Math.floor(i)];
-      const style = STYLES[(k * 5 + 3) % STYLES.length];
-      addVeh(optimizeCar(makeCar(style)), p.x, p.z, p.yaw, 'PARKED');
+      const pool = VEHICLES.filter((v) => !isBoat(v.kind) && v.kind !== 'aether');
+      const style = pool[(k * 7 + 3) % pool.length];
+      addVeh(makeVehicle(style), p.x, p.z, p.yaw, 'PARKED');
     }
+  }
+
+  // ---------- the Fairgrounds pond: a dock and three boats (the river comes with the Riverfront)
+  const POND = { x0: -126, x1: -84, z0: 42, z1: 118 }, DOCK = { x0: -131, x1: -114, z0: 78.5, z1: 81.5 };
+  {
+    const w = POND.x1 - POND.x0, d = POND.z1 - POND.z0, cx = (POND.x0 + POND.x1) / 2, cz = (POND.z0 + POND.z1) / 2;
+    const bank = new THREE.Mesh(new THREE.PlaneGeometry(w + 5, d + 5), new THREE.MeshStandardMaterial({ color: '#c8b48a', roughness: 1 }));
+    bank.rotation.x = -Math.PI / 2; bank.position.set(cx, 0.04, cz); bank.receiveShadow = true; scene.add(bank);
+    const pond = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ color: '#2a6a8a', roughness: 0.08, metalness: 0.3, transparent: true, opacity: 0.92 }));
+    pond.rotation.x = -Math.PI / 2; pond.position.set(cx, 0.08, cz); pond.receiveShadow = true; scene.add(pond);
+    const wood = new THREE.MeshStandardMaterial({ color: '#8a6a44', roughness: 0.9 });
+    const dock = new THREE.Mesh(new THREE.BoxGeometry(DOCK.x1 - DOCK.x0, 0.2, DOCK.z1 - DOCK.z0), wood); dock.position.set((DOCK.x0 + DOCK.x1) / 2, 0.25, (DOCK.z0 + DOCK.z1) / 2); dock.castShadow = dock.receiveShadow = true; scene.add(dock);
+    for (const x of [DOCK.x0 + 6, DOCK.x1 - 0.3]) for (const z of [DOCK.z0, DOCK.z1]) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.2), wood); post.position.set(x, 0.4, z); scene.add(post); }
+    const t = makeTag('FAIRGROUNDS POND · BOATS', '#bff4ff'); t.position.set(DOCK.x0 + 2, 2.6, DOCK.z0 + 1.5); scene.add(t);
+    // and on the maps
+    const mg = world.minimap.getContext('2d')!; mg.fillStyle = '#2a6a8a';
+    mg.fillRect((POND.x0 - BOUNDS.x0) * MAP_SCALE, (POND.z0 - BOUNDS.z0) * MAP_SCALE, w * MAP_SCALE, d * MAP_SCALE);
+  }
+  const inRect = (q: { x0: number; x1: number; z0: number; z1: number }, x: number, z: number, g = 0) => x > q.x0 - g && x < q.x1 + g && z > q.z0 - g && z < q.z1 + g;
+  // land things out of the water (the dock is fine)
+  function pondPush(p: { x: number; z: number }, r: number) {
+    if (!inRect(POND, p.x, p.z, r) || inRect(DOCK, p.x, p.z, r * 0.2)) return false;
+    const opts = [[p.x - (POND.x0 - r), -1, 0], [POND.x1 + r - p.x, 1, 0], [p.z - (POND.z0 - r), 0, -1], [POND.z1 + r - p.z, 0, 1]].sort((a, b) => a[0] - b[0]);
+    p.x += opts[0][1] * opts[0][0]; p.z += opts[0][2] * opts[0][0];
+    return true;
+  }
+  // boats in the water (and not through the dock)
+  function pondKeep(p: { x: number; z: number }, r: number) {
+    let hit = false;
+    const nx = Math.max(POND.x0 + r * 0.6, Math.min(POND.x1 - r * 0.6, p.x)), nz = Math.max(POND.z0 + r * 0.6, Math.min(POND.z1 - r * 0.6, p.z));
+    if (nx !== p.x || nz !== p.z) { p.x = nx; p.z = nz; hit = true; }
+    if (inRect(DOCK, p.x, p.z, 1)) { const up = p.z < (DOCK.z0 + DOCK.z1) / 2; p.z = up ? DOCK.z0 - 1 : DOCK.z1 + 1; hit = true; }
+    return hit;
+  }
+  // where you step off a boat: onto the dock, or onto the bank if you're up against it
+  function pondExit(x: number, z: number) {
+    if (Math.abs(z - (DOCK.z0 + DOCK.z1) / 2) < 4.5 && x > DOCK.x0 && x < DOCK.x1 + 3) return { x: Math.min(x, DOCK.x1 - 0.6), z: (DOCK.z0 + DOCK.z1) / 2 };
+    const opts = [[x - POND.x0, POND.x0 - 1.2, z], [POND.x1 - x, POND.x1 + 1.2, z], [z - POND.z0, x, POND.z0 - 1.2], [POND.z1 - z, x, POND.z1 + 1.2]].sort((a, b) => a[0] - b[0]);
+    return opts[0][0] < 3.5 ? { x: opts[0][1], z: opts[0][2] } : null;
+  }
+  for (const [i, nm] of ['BASS BOAT', 'DINGHY', 'PADDLE PUP'].entries()) {
+    const st = VEHICLES.find((v) => v.name === nm)!;
+    const pos = [[-120, 75.3], [-120, 84.7], [-123.2, 93]][i];
+    addVeh(makeVehicle(st), pos[0], pos[1], Math.PI / 2, nm);
   }
 
   const uncleT = makePerson(5, { skin: '#4e2f1b', top: '#e9e4d8', apron: true, cap: '#1a1020' });
@@ -475,7 +524,7 @@ async function boot() {
       if (h > (P.grounded ? P.y + 0.45 : P.y + 0.1)) { P.x = ox; P.z = oz; h = groundAt(ox, oz); }
       if (P.y <= h) { if (!P.grounded && P.vy < -4) Sound.sfx('land', 0.3); P.y = h; P.vy = 0; P.grounded = true; }
       else if (P.grounded && P.y > h + 0.05 && P.vy <= 0) P.grounded = P.y - h < 0.5 ? (P.y = h, true) : false;
-      C.resolve(P, 0.42, P.y);
+      C.resolve(P, 0.42, P.y); pondPush(P, 0.42);
       for (const c of traffic.cars) pushOut(P, c.x, c.z, c.yaw, 0.42);
       for (const v of vehicles) pushOut(P, v.x, v.z, v.yaw, 0.42);
       for (const u of heat.units) pushOut(P, u.x, u.z, u.yaw, 0.42);
@@ -530,6 +579,7 @@ async function boot() {
     } else if (mode === 'board') {
       const ev = sk.update(dt, { x: Input.x, y: Input.y, ollie: Input.consume('jump'), flip: Input.consume('fire'), grab: Input.isDown('swap'), grabPressed: Input.consume('swap') }, C, maneMode > 0 ? 1.25 : 1);
       // traffic and parked cars are solid
+      pondPush(sk, 0.4);
       for (const c of traffic.cars) pushOut(sk, c.x, c.z, c.yaw, 0.4);
       for (const v of vehicles) pushOut(sk, v.x, v.z, v.yaw, 0.4);
       for (const u of heat.units) pushOut(sk, u.x, u.z, u.yaw, 0.4);
@@ -545,7 +595,22 @@ async function boot() {
       Sound.engine(false);
     } else {
       driveCar(dt);
-      prompt = Math.abs(cur.v) < 6 && !cur.air ? 'GET OUT' : '';
+      const open = isTwo(cur.model.style.kind) || isBoat(cur.model.style.kind);
+      if (open) {
+        // Mane rides out in the open on bikes, scooters and boats
+        mane.root.visible = true;
+        const seat = (cur.model.root.userData.seat as number) ?? 0.8;
+        mane.root.position.set(cur.x - Math.sin(cur.yaw) * 0.2, cur.y + seat - 0.42, cur.z - Math.cos(cur.yaw) * 0.2);
+        mane.root.rotation.set(cur.pitch, cur.yaw, cur.roll, 'YXZ');
+        mane.body.rotation.set(0, 0, 0);
+        mane.legL.rotation.x = mane.legR.rotation.x = -1.3; mane.armL.rotation.x = mane.armR.rotation.x = -1.2;
+      }
+      if (wipeout) {
+        wipeout = false; const sp = Math.abs(cur.v);
+        exitCar(); P.vy = 5; P.grounded = false; hurt(8);
+        toast('WIPEOUT!', 'DUST YOURSELF OFF, MANE. THE BIKE\'S RIGHT THERE.', 1600); Sound.sfx('crash', 0.5); shake = Math.min(1, sp / 15);
+      }
+      prompt = mode === 'car' && Math.abs(cur.v) < 6 && !cur.air ? 'GET OUT' : '';
       if (Input.consume('action') && Math.abs(cur.v) < 6 && !cur.air) exitCar();
       if (Input.consume('radio')) tune(station + 1);
       if (Input.consume('horn')) {
@@ -554,9 +619,9 @@ async function boot() {
       }
       if (cur.sirenOn && cur.lights) flash(cur.lights, true, now);
       // drive-by soaking: hold LOOK left or right to lean out the window, FIRE to spray. No look: over the hood.
-      const look = Input.isDown('lookL') ? -1 : Input.isDown('lookR') ? 1 : 0;
+      const look = mode !== 'car' || isTwo(cur.model.style.kind) ? 0 : Input.isDown('lookL') ? -1 : Input.isDown('lookR') ? 1 : 0;
       driveLook = look;
-      if (Input.isDown('fire') && (!cur.cannon || look)) driveBy(dt, look);
+      if (mode === 'car' && Input.isDown('fire') && (!cur.cannon || look)) driveBy(dt, look);
       else fireT -= dt;
       // Engine 9's roof cannon: hold FIRE for a long, strong jet straight ahead
       if (cur.cannon && !look && Input.isDown('fire')) {
@@ -667,7 +732,7 @@ async function boot() {
     $('bJump').textContent = mode === 'car' ? 'BRAKE' : mode === 'board' ? 'OLLIE' : 'JUMP';
     $('bSprint').textContent = mode === 'car' ? (cur.lights ? 'SIREN' : 'HORN') : 'RUN';
     $('bRadio').style.display = mode === 'car' ? 'flex' : 'none';
-    $('bLookL').style.display = $('bLookR').style.display = mode === 'car' && isTouch ? 'flex' : 'none';
+    $('bLookL').style.display = $('bLookR').style.display = mode === 'car' && isTouch && !isTwo(cur.model.style.kind) ? 'flex' : 'none';
     $('bSwap').style.display = mode === 'car' ? 'none' : 'flex';
     $('bSwap').textContent = mode === 'board' ? 'GRAB' : 'SWAP';
     $('bFire').style.display = 'flex';
@@ -1758,7 +1823,8 @@ async function boot() {
   }
   function takeRide(c: Car) {
     traffic.remove(c);
-    const v = addVeh(c.model, c.x, c.z, c.yaw, c.model.style.kind.toUpperCase()); save.rides++;
+    (c.model.root.userData.rider as THREE.Object3D | undefined)?.removeFromParent(); c.model.root.userData.rider = undefined;
+    const v = addVeh(c.model, c.x, c.z, c.yaw, c.model.style.name ?? FAMILY_NAMES[c.model.style.kind]); save.rides++;
     v.taken = performance.now();
     const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
     if (c.aether) say('AETHERCAR', AETHER_RIDE[rIdx++ % AETHER_RIDE.length], () => new THREE.Vector3(v.x, 2.4, v.z), 2600);
@@ -1778,7 +1844,7 @@ async function boot() {
     while (borrowed.length > 5) { const o = borrowed.shift()!; if (o === v) continue; scene.remove(o.model.root); vehicles.splice(vehicles.indexOf(o), 1); }
     enterCar(v);
   }
-  let rammed = 0;
+  let rammed = 0, wipeout = false;
   let driveLook = 0; // -1 looking out the left window, 1 the right, 0 straight ahead
   // the blaster you're carrying, pointed out of a moving car: same water, same tank
   function driveBy(dt: number, look: number) {
@@ -1807,6 +1873,7 @@ async function boot() {
   function driveCar(dt: number) {
     const car = cur;
     const H = HANDLING[car.model.style.kind] ?? HANDLING.sedan;
+    const two = isTwo(car.model.style.kind), boat = isBoat(car.model.style.kind);
     // damage: a smoking engine is slower, a flat pulls to one side, a dead engine doesn't go at all
     const hurtK = car.dead ? 0 : car.dmg >= 70 ? 0.7 : car.dmg >= 40 ? 0.9 : 1;
     const top = car.model.top * (maneMode > 0 ? 1.3 : 1) * hurtK * (car.flat >= 0 ? 0.8 : 1), acc = car.model.accel * hurtK;
@@ -1833,7 +1900,7 @@ async function boot() {
     save.drove += Math.abs(car.v) * dt;
     const ox = car.x, oz = car.z;
     car.x += (Math.sin(car.yaw) * car.v + Math.cos(car.yaw) * car.lat) * dt; car.z += (Math.cos(car.yaw) * car.v - Math.sin(car.yaw) * car.lat) * dt;
-    car.roll += ((car.steer * car.v) / 60 + car.lat * 0.01 - car.roll) * Math.min(1, dt * 6);
+    car.roll += ((two ? car.steer * Math.min(1, Math.abs(car.v) / 9) * 0.42 : boat ? car.steer * car.v / 40 : (car.steer * car.v) / 60 + car.lat * 0.01) - car.roll) * Math.min(1, dt * 6);
     const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
     // nose up on a ramp, nose following the arc in the air
     const slope = car.air ? Math.max(-0.5, Math.min(0.5, car.vy / Math.max(6, Math.abs(car.v)))) * 0.8 : (groundAt(car.x + fx, car.z + fz) - groundAt(car.x - fx, car.z - fz)) / 2;
@@ -1842,7 +1909,7 @@ async function boot() {
     let hit = false, side = 0;
     for (const s of [half, -half]) {
       const p = { x: car.x + fx * s, z: car.z + fz * s };
-      const r = C.resolve(p, 1.05, car.y);
+      const r = boat ? { hit: false, nx: 0, nz: 0 } : C.resolve(p, two ? 0.5 : 1.05, car.y);
       if (r.hit) { car.x += p.x - (car.x + fx * s); car.z += p.z - (car.z + fz * s); hit = true; side = Math.max(side, 1 - Math.abs(r.nx * fx + r.nz * fz)); }
     }
     // other cars: two circles each, front and back
@@ -1860,9 +1927,16 @@ async function boot() {
     for (const u of heat.units) bump(u.x, u.z, u.yaw, () => { if (hard && !u.leave && performance.now() > rammed) { rammed = performance.now() + 1500; addHeat(3); say('OFFICER', 'THAT\'S A CITY VEHICLE!', () => new THREE.Vector3(u.x, 2.6, u.z), 1600); } u.v *= 0.3; });
     for (const v of vehicles) if (v !== car) bump(v.x, v.z, v.yaw, () => { v.roll = 0.04; });
     car.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, car.x)); car.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, car.z));
+    // boats stay in the pond (and off the dock); everything else stays out of it
+    if (boat) {
+      const q = { x: car.x, z: car.z };
+      if (pondKeep(q, car.model.length / 2)) { car.x = q.x; car.z = q.z; hit = true; side = 1; }
+      car.y = Math.sin(performance.now() / 500) * 0.05; car.air = false;
+      if (Math.abs(car.v) > 6 && Math.random() < dt * 30) water.shoot(car.x - Math.sin(car.yaw) * car.model.length / 2, 0.2, car.z - Math.cos(car.yaw) * car.model.length / 2, (Math.random() - 0.5) * 0.6, 1, (Math.random() - 0.5) * 0.6, 3 + Math.random() * 2, { npc: true, size: 0.07, spread: 0.4 });
+    } else if (pondPush(car, two ? 0.5 : 1.1) && !car.air) { hit = true; side = 1; if (car.y > 0.3 || Math.abs(car.v) > 8) { Sound.sfx('splash', 0.6); toast('SPLASHDOWN!', 'CARS DON\'T FLOAT. THE BOATS ARE AT THE DOCK.', 1400); } }
     // ramps: drive up the slope; the side or the back of one is a wall
-    let g = groundAt(car.x, car.z);
-    if (!car.air && g > car.y + 0.6) { car.x = ox; car.z = oz; hit = true; side = 1; g = groundAt(ox, oz); }
+    let g = boat ? car.y : groundAt(car.x, car.z);
+    if (!boat && !car.air && g > car.y + 0.6) { car.x = ox; car.z = oz; hit = true; side = 1; g = groundAt(ox, oz); }
     if (car.air) {
       car.vy -= 15 * dt; car.y += car.vy * dt; car.airT += dt;
       if (car.y <= g) {
@@ -1872,7 +1946,7 @@ async function boot() {
         else Sound.sfx('land', 0.5);
         stuntLand(car, hard);
       }
-    } else if (car.y - g > 0.35) {
+    } else if (boat) { /* floating */ } else if (car.y - g > 0.35) {
       // off the top of a ramp: keep the climb as lift, with a little extra for the fun of it
       car.air = true; car.vy = Math.max(0, car.climb) * 1.3; car.airT = 0;
       const a = rampAt(car.x - fx * 1.5, car.z - fz * 1.5);
@@ -1888,7 +1962,8 @@ async function boot() {
       if (impact > 7) { Sound.sfx('crash', Math.min(0.7, impact / 30)); shake = Math.min(1, impact / 20); if (run.on) run.fresh = Math.max(0, run.fresh - Math.min(15, impact / 2)); }
       if (impact > 12) { hurt((impact - 12) * 0.8); react(car.x, car.z, null, WHOA); }
       if (impact > 6) damage(car, (impact - 6) * 2.4 / H.tough);
-      if (impact > 13 && side > 0.5 && car.flat < 0 && Math.random() < 0.3) flatTire(car, -1);
+      if (impact > 13 && side > 0.5 && car.flat < 0 && !two && !boat && Math.random() < 0.3) flatTire(car, -1);
+      if (two && impact > 13) wipeout = true;
       car.v = Math.sign(car.v) * Math.min(Math.abs(car.v) * 0.5, moved);
       car.lat *= 0.3;
     }
@@ -1903,6 +1978,7 @@ async function boot() {
     car.model.brake.emissiveIntensity = thr < -0.05 || hand ? 2.2 : 0.6;
     // the driver's door: floor it right after you get in and it swings open until you ease off
     car.doorT = Math.max(0, car.doorT - dt);
+    if (two || boat) car.doorT = 0;
     if (car.doorT > 0 && thr > 0.6 && car.doorOpen === 0) car.doorOpen = 0.01;
     if (car.doorOpen > 0) {
       const easing = thr < 0.4 || Math.abs(car.v) < 2;
@@ -1982,12 +2058,20 @@ async function boot() {
     Sound.sfx('select', 0.4);
     tune(station);
     camYaw = v.yaw + Math.PI;
-    if (!v.home && v.name === 'PARKED') toast('KEYS WERE IN THE VISOR', 'THE OWNER WAVED FROM THE PORCH. BRING IT BACK!', 2000);
+    if (isTwo(v.model.style.kind) || isBoat(v.model.style.kind)) v.doorT = 0;
+    const nm = v.model.style.name ?? FAMILY_NAMES[v.model.style.kind], fam = FAMILY_NAMES[v.model.style.kind], tip = RIDE_TIPS[v.model.style.kind] ?? '';
+    if (!v.home && v.name === 'PARKED') toast(isTwo(v.model.style.kind) ? 'KEY WAS IN IT' : 'KEYS WERE IN THE VISOR', `${nm} · ${fam} · ${tip}. THE OWNER WAVED FROM THE PORCH. BRING IT BACK!`, 2600);
+    else if (!v.home && !v.cannon) toast(nm, `${fam} · ${tip}`, 2000);
   }
   function exitCar() {
     const v = cur;
-    mode = 'foot'; mane.root.visible = true;
-    const d = doorPos(v); P.x = d.x; P.z = d.z; P.yaw = v.yaw - Math.PI / 2; P.y = groundAt(d.x, d.z);
+    let d = doorPos(v);
+    if (isBoat(v.model.style.kind)) {
+      const out = pondExit(v.x, v.z);
+      if (!out) { toast('NOT HERE', 'STEER TO THE DOCK OR THE SHORE TO GET OUT', 1400); return; }
+      d = out;
+    }
+    mode = 'foot'; mane.root.visible = true; P.x = d.x; P.z = d.z; P.yaw = v.yaw - Math.PI / 2; P.y = groundAt(d.x, d.z);
     C.resolve(P, 0.42);
     $('speedo').style.display = 'none';
     Sound.engine(false);
