@@ -3,6 +3,7 @@
 // you get written up, pay a fine and get a long talk about water conservation. Shake them by staying out of
 // sight, driving through a car wash, or changing your fit.
 import * as THREE from 'three';
+import type { StreetNav } from './nav';
 import { BOUNDS, ROADS, crossings, type Road } from './layout';
 import { animateWalk, makeCar, makePerson, optimizeCar, type CarModel, type Rig } from './models';
 import type { Colliders } from './collide';
@@ -72,6 +73,7 @@ const HALT = ['HOLD UP, MANE!', 'STOP RIGHT THERE!', 'PUT THE BLASTER DOWN!', 'Y
 const RADIO = ['ALL UNITS: SOAKED CITIZENS REPORTED.', 'SUSPECT IS A CAN. REPEAT, A CAN.', 'HE\'S HEADED YOUR WAY.', 'CHECK THE CAR WASHES.'];
 
 export class Heat {
+  nav: StreetNav | null = null; // the real map's streets, when on it
   level = 0;
   pts = 0;
   units: Unit[] = [];
@@ -163,6 +165,7 @@ export class Heat {
   private spawn(s: Suspect) {
     const chasing = this.units.filter((u) => !u.parked && !u.leave).length;
     const kind: Kind = this.level >= 6 && chasing % 3 === 0 ? 'guard' : this.level >= 5 && chasing % 2 === 0 ? 'squad' : 'patrol';
+    if (this.nav) { const p = this.nav.navSpawn(s.x, s.z, 90, 160); if (p) this.makeUnit(kind, p.x, p.z, p.yaw, ROADS[0]); return; }
     for (let k = 0; k < 30; k++) {
       const road = ROADS[Math.floor(this.R() * ROADS.length)];
       const t = road.a + 15 + this.R() * (road.b - road.a - 30);
@@ -178,6 +181,7 @@ export class Heat {
 
   // two patrol cars parked across the street you're driving down, a block or so ahead
   private roadblock(s: Suspect) {
+    if (this.nav) return; // the real streets run every which way: no roadblocks there yet
     const { road, d } = nearestRoad(s.x, s.z);
     if (d > road.w / 2 + 2) return;
     const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
@@ -312,9 +316,12 @@ export class Heat {
       const now = performance.now();
       if (now > u.pathAt || !u.path.length) {
         u.pathAt = now + 800;
-        const fr = nearestRoad(u.x, u.z).road, tr = nearestRoad(tx, tz).road;
-        u.road = fr;
-        u.path = route(fr, u.x, u.z, tr, tx, tz);
+        if (this.nav) u.path = this.nav.path(u.x, u.z, tx, tz);
+        else {
+          const fr = nearestRoad(u.x, u.z).road, tr = nearestRoad(tx, tz).road;
+          u.road = fr;
+          u.path = route(fr, u.x, u.z, tr, tx, tz);
+        }
       }
       while (u.path.length > 1 && Math.hypot(u.path[0].x - u.x, u.path[0].z - u.z) < 6) u.path.shift();
       const nx = u.path[0];

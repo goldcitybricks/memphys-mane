@@ -2,6 +2,7 @@
 // out of hand (the fire engine comes and hoses it down) or somebody wilting in the heat (the medics bring a cold
 // can of water). Traffic pulls over for them. Get there first and you can help.
 import * as THREE from 'three';
+import type { StreetNav } from './nav';
 import { BOUNDS, ROADS, SIDEWALK, type Road } from './layout';
 import { animateWalk, makeCar, makePerson, optimizeCar, type CarModel, type Rig } from './models';
 import { setPose } from './people';
@@ -73,6 +74,7 @@ const MEDIC = ['DRINK THIS, BABY. SLOW.', 'STAY IN THE SHADE TODAY.', 'HYDRATE O
 const FIREMAN = ['WHO\'S GRILLING THIS HOT?', 'TOO MUCH LIGHTER FLUID, CHIEF.', 'RIBS ARE FINE. YARD\'S A LITTLE CRISPY.'];
 
 export class Services {
+  nav: StreetNav | null = null; // the real map's streets, when on it
   calls: Call[] = [];
   trucks: Truck[] = [];
   nextAt = performance.now() + 60000;
@@ -84,6 +86,13 @@ export class Services {
 
   // a place for a call: a yard or a sidewalk next to a street, 80 to 220 m from you
   private spot(px: number, pz: number, kind: CallKind) {
+    if (this.nav) {
+      for (let k = 0; k < 10; k++) {
+        const s = this.nav.curbSpot(px, pz, 80, 220, kind === 'fire' ? 2.6 + 4 + Math.random() * 3 : 1.3);
+        if (s && this.C.free(s.x - 1.6, s.z - 1.6, s.x + 1.6, s.z + 1.6)) return s;
+      }
+      return null;
+    }
     for (let k = 0; k < 80; k++) {
       const r = ROADS[Math.floor(Math.random() * ROADS.length)];
       const t = r.a + 30 + Math.random() * (r.b - r.a - 60), side = Math.random() < 0.5 ? 1 : -1;
@@ -118,8 +127,11 @@ export class Services {
       patient = makePerson(Math.floor(Math.random() * 9999));
       setPose(patient, 'sit');
       site.add(patient.root);
-      const r = nearestRoad(s.x, s.z).road;
-      patient.root.rotation.y = r.axis === 'x' ? (s.z < r.c ? 0 : Math.PI) : s.x < r.c ? Math.PI / 2 : -Math.PI / 2;
+      if (this.nav) patient.root.rotation.y = Math.atan2(s.curb.x - s.x, s.curb.z - s.z); // facing the street
+      else {
+        const r = nearestRoad(s.x, s.z).road;
+        patient.root.rotation.y = r.axis === 'x' ? (s.z < r.c ? 0 : Math.PI) : s.x < r.c ? Math.PI / 2 : -Math.PI / 2;
+      }
     }
     const call: Call = { kind, x: s.x, z: s.z, curb: s.curb, site, puffs, patient, truck: null, state: 'waiting', work: 0, helped: false, born: performance.now(), fire: 1 };
     this.calls.push(call);
@@ -133,7 +145,9 @@ export class Services {
     const rig = kind === 'fire' ? makeEngine() : makeMedics();
     // start at the end of a street, the far side from you
     let best = { x: 0, z: 0 }, bd = -1;
-    for (const r of ROADS) for (const t of [r.a + 8, r.b - 8]) {
+    const far = this.nav?.navSpawn(to.x, to.z, 160, 280, { x: px, z: pz, r: 150 });
+    if (far) { best = far; bd = 1; }
+    else for (const r of ROADS) for (const t of [r.a + 8, r.b - 8]) {
       const x = r.axis === 'x' ? t : r.c, z = r.axis === 'x' ? r.c : t;
       const d = Math.min(Math.hypot(x - px, z - pz), 330) - Math.hypot(x - to.x, z - to.z) * 0.6;
       if (Math.hypot(x - px, z - pz) > 140 && d > bd) { bd = d; best = { x, z }; }
@@ -219,8 +233,9 @@ export class Services {
     const goal = { x: tx, z: tz };
     if (now > tr.pathAt || !tr.path.length) {
       tr.pathAt = now + 1000;
-      tr.path = route(nearestRoad(tr.x, tr.z).road, tr.x, tr.z, nearestRoad(goal.x, goal.z).road as Road, goal.x, goal.z);
+      tr.path = this.nav ? this.nav.path(tr.x, tr.z, goal.x, goal.z) : route(nearestRoad(tr.x, tr.z).road, tr.x, tr.z, nearestRoad(goal.x, goal.z).road as Road, goal.x, goal.z);
       tr.path.push(goal);
+      if (this.nav && tr.v < 0.5 && tr.path[0]) tr.yaw = Math.atan2(tr.path[0].x - tr.x, tr.path[0].z - tr.z); // pulling out: point down the street
     }
     while (tr.path.length > 1 && Math.hypot(tr.path[0].x - tr.x, tr.path[0].z - tr.z) < 6) tr.path.shift();
     const nx = tr.path[0] ?? goal;
@@ -235,7 +250,8 @@ export class Services {
     tr.yaw += Math.max(-rate * dt, Math.min(rate * dt, diff));
     tr.x += Math.sin(tr.yaw) * tr.v * dt; tr.z += Math.cos(tr.yaw) * tr.v * dt;
     const fx = Math.sin(tr.yaw), fz = Math.cos(tr.yaw), half = tr.model.length / 2 - 1;
-    for (const s of [half, -half]) {
+    // on the real map the route runs down the middle of the real streets, so the truck just follows it
+    if (!this.nav) for (const s of [half, -half]) {
       const p = { x: tr.x + fx * s, z: tr.z + fz * s };
       const r = this.C.resolve(p, 1.1);
       if (r.hit) { tr.x += p.x - (tr.x + fx * s); tr.z += p.z - (tr.z + fz * s); tr.v *= 0.8; }

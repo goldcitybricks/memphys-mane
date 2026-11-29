@@ -1,0 +1,366 @@
+// Traffic and people on the real Memphis street graph (the ?real map). Cars drive the right-hand lane of the real
+// streets, follow one-ways, turn at real junctions and slow for them; people walk the real sidewalks. The city is
+// far too big to fill, so a fixed crowd of cars and walkers is kept busy around Mane: anyone who falls far behind
+// is moved to a street up ahead (out past the fog), so the blocks you're on always feel alive.
+import * as THREE from 'three';
+import { ROADS } from './layout';
+import { animateWalk, type Rig } from './models';
+import { addRider, isTwo, makeVehicle } from './vehicles';
+import { rng } from './textures';
+import { STYLES, Traffic, type Car, type Ped, type PedKind } from './traffic';
+import type { RealData } from './real';
+import type { Pt, StreetNav } from './nav';
+
+const R = rng(901);
+const SW = 2.6; // sidewalk width, as drawn by the real map
+// how fast each class of street drives (m/s): main roads, secondary, tertiary, residential, service
+const VMAX = [0, 15, 13.5, 12, 10, 6, 0];
+
+interface Lane { ri: number; dr: 1 | -1; s: number } // a road, which way along it, and how far along
+type RCar = Car & Lane & { off: number };
+type RPed = Ped & Lane;
+
+export class RealTraffic extends Traffic implements StreetNav {
+  fx = 0; fz = 0; // where Mane is: the crowd is kept around here
+  private len: Float32Array[] = []; // cumulative length along each road's polyline
+  private drive: number[][] = []; // node → roads a car can take from it
+  private walk: number[][] = [];
+  private drivable: Uint8Array; private walkable: Uint8Array;
+  private grid = new Map<number, Lane[]>(); // 100 m cells → spots on drivable streets
+  private pgrid = new Map<number, Lane[]>(); // the same for sidewalks
+  private carR: [number, number]; private pedR: [number, number];
+
+  constructor(scene: THREE.Scene, private D: RealData, nCars: number, nPeds: number, dress: (i: number) => { kind: PedKind; rig: Rig }, lowSpec: boolean, start: { x: number; z: number }) {
+    super(scene, 0, 0, dress);
+    this.fx = start.x; this.fz = start.z;
+    this.carR = lowSpec ? [40, 200] : [40, 260];
+    this.pedR = lowSpec ? [10, 110] : [10, 150];
+    const nN = D.nodes.length / 2;
+    this.drivable = new Uint8Array(D.roads.length); this.walkable = new Uint8Array(D.roads.length);
+    for (let i = 0; i < nN; i++) { this.drive.push([]); this.walk.push([]); }
+    D.roads.forEach((r, i) => {
+      const L = new Float32Array(r.p.length / 2);
+      for (let k = 1; k < L.length; k++) L[k] = L[k - 1] + Math.hypot(r.p[k * 2] - r.p[k * 2 - 2], r.p[k * 2 + 1] - r.p[k * 2 - 1]);
+      this.len.push(L);
+      const total = L[L.length - 1];
+      if (r.k >= 1 && r.k <= 5 && total > 1) {
+        this.drivable[i] = 1; this.drive[r.a].push(i); if (r.b !== r.a) this.drive[r.b].push(i);
+        if (r.k <= 4) for (let s = 15; s < total - 10; s += 35) this.cell(this.grid, r, i, s);
+      }
+      if (((r.k <= 4 && !r.b2) || r.k === 6) && total > 1) {
+        this.walkable[i] = 1; this.walk[r.a].push(i); if (r.b !== r.a) this.walk[r.b].push(i);
+        for (let s = 5; s < total - 5; s += 25) this.cell(this.pgrid, r, i, s);
+      }
+    });
+    for (let i = 0; i < nCars; i++) this.spawn(NaN, NaN);
+    for (let i = 0; i < nPeds; i++) {
+      const { kind, rig } = dress(i);
+      scene.add(rig.root);
+      const p = this.addPed(rig, ROADS[0], R() < 0.5 ? 1 : -1, NaN, NaN);
+      p.kind = kind; if (kind === 'skater') p.speed = 3 + R();
+    }
+  }
+  private cell(g: Map<number, Lane[]>, r: { p: number[] }, ri: number, s: number) {
+    const q = this.at(ri, 1, s);
+    const key = Math.floor(q.x / 100) * 1000 + Math.floor(q.z / 100);
+    (g.get(key) ?? g.set(key, []).get(key)!).push({ ri, dr: 1, s });
+  }
+  // the point s meters along road ri (travelling dr), and the travel direction there
+  private at(ri: number, dr: 1 | -1, s: number) {
+    const L = this.len[ri], p = this.D.roads[ri].p, total = L[L.length - 1];
+    const u = Math.max(0, Math.min(total, dr > 0 ? s : total - s));
+    let lo = 0, hi = L.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (L[m] <= u) lo = m; else hi = m; }
+    const seg = L[hi] - L[lo] || 1, f = (u - L[lo]) / seg;
+    const ax = p[lo * 2], az = p[lo * 2 + 1], bx = p[hi * 2], bz = p[hi * 2 + 1];
+    let dx = (bx - ax) / seg, dz = (bz - az) / seg; if (dr < 0) { dx = -dx; dz = -dz; }
+    return { x: ax + (bx - ax) * f, z: az + (bz - az) * f, dx, dz, total };
+  }
+  // a random spot in the ring [r0, r1] around (cx, cz), on drivable streets or sidewalks
+  private pick(g: Map<number, Lane[]>, cx: number, cz: number, r0: number, r1: number): Lane | null {
+    for (let k = 0; k < 40; k++) {
+      const a = R() * Math.PI * 2, d = r0 + R() * (r1 - r0); // even in radius, so more of them land close by
+      const x = cx + Math.sin(a) * d, z = cz + Math.cos(a) * d;
+      const list = g.get(Math.floor(x / 100) * 1000 + Math.floor(z / 100));
+      if (!list?.length) continue;
+      const l = list[Math.floor(R() * list.length)];
+      const q = this.at(l.ri, 1, l.s); const dd = Math.hypot(q.x - cx, q.z - cz);
+      if (dd < r0 * 0.8 || dd > r1 * 1.1) continue;
+      const r = this.D.roads[l.ri];
+      return { ri: l.ri, dr: r.o ? 1 : R() < 0.5 ? 1 : -1, s: r.o ? l.s : q.total - l.s };
+    }
+    return null;
+  }
+  private laneOff(ri: number) {
+    const r = this.D.roads[ri];
+    if (r.o) return r.l >= 2 ? r.w / 4 : 0;
+    return r.l >= 4 ? (R() < 0.5 ? r.w * 0.36 : r.w * 0.14) : r.w / 4;
+  }
+  private place(c: RCar, l: Lane) {
+    c.ri = l.ri; c.dr = l.dr; c.s = l.s; c.off = this.laneOff(l.ri); c.lane = c.off;
+    const q = this.at(c.ri, c.dr, c.s);
+    c.yaw = Math.atan2(q.dx, q.dz); c.x = q.x - q.dz * c.lane; c.z = q.z + q.dx * c.lane;
+    c.max = VMAX[this.D.roads[c.ri].k] * (0.8 + R() * 0.3); c.speed = c.max * 0.7; c.t = c.s; c.dir = c.dr;
+    c.model.root.position.set(c.x, 0, c.z); c.model.root.rotation.set(0, c.yaw, 0);
+  }
+  override spawn(fx = NaN, fz = NaN): Car {
+    const style = STYLES[this.n++ % STYLES.length];
+    const model = makeVehicle(style);
+    if (isTwo(style.kind)) addRider(model, this.n * 17 + 3);
+    this.scene.add(model.root);
+    const c = { model, road: ROADS[0], dir: 1, t: 0, lane: 0, speed: 0, max: 10, x: 0, z: 0, yaw: 0, bump: 0, honkAt: 0, aether: style.kind === 'aether', hold: 0, pull: 0, ri: 0, dr: 1, s: 0, off: 0 } as RCar;
+    const cx = Number.isNaN(fx) ? this.fx : fx, cz = Number.isNaN(fz) ? this.fz : fz;
+    const l = this.pick(this.grid, cx, cz, Number.isNaN(fx) ? 20 : this.carR[1] * 0.42, this.carR[1]) ?? { ri: this.firstDrivable(), dr: 1, s: 1 };
+    this.place(c, l);
+    this.cars.push(c);
+    return c;
+  }
+  // ---------- StreetNav: routes on the real street graph, for the police units and the siren trucks
+  private nodeGrid: Map<number, number[]> | null = null;
+  private nearestNode(x: number, z: number) {
+    if (!this.nodeGrid) {
+      this.nodeGrid = new Map();
+      for (let n = 0; n < this.drive.length; n++) if (this.drive[n].length) {
+        const k = Math.floor(this.D.nodes[n * 2] / 100) * 1000 + Math.floor(this.D.nodes[n * 2 + 1] / 100);
+        (this.nodeGrid.get(k) ?? this.nodeGrid.set(k, []).get(k)!).push(n);
+      }
+    }
+    const ci = Math.floor(x / 100), cj = Math.floor(z / 100);
+    let best = -1, bd = Infinity;
+    for (let rad = 1; rad <= 6 && best < 0; rad++)
+      for (let i = -rad; i <= rad; i++) for (let j = -rad; j <= rad; j++)
+        for (const n of this.nodeGrid.get((ci + i) * 1000 + cj + j) ?? []) {
+          const d = (this.D.nodes[n * 2] - x) ** 2 + (this.D.nodes[n * 2 + 1] - z) ** 2;
+          if (d < bd) { bd = d; best = n; }
+        }
+    return best;
+  }
+  path(fx: number, fz: number, tx: number, tz: number): Pt[] {
+    const s = this.nearestNode(fx, fz), g = this.nearestNode(tx, tz);
+    if (s < 0 || g < 0) return [];
+    if (s === g) return [{ x: this.D.nodes[g * 2], z: this.D.nodes[g * 2 + 1] }];
+    const N = this.D.nodes, gx = N[g * 2], gz = N[g * 2 + 1];
+    const dist = new Map<number, number>([[s, 0]]), prev = new Map<number, number>(); // node → road taken to get here
+    const heap: [number, number][] = [[Math.hypot(N[s * 2] - gx, N[s * 2 + 1] - gz), s]];
+    const push = (f: number, n: number) => { heap.push([f, n]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+    const pop = () => { const top = heap[0], last = heap.pop()!; if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = i * 2 + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+    let found = false, steps = 0;
+    while (heap.length && steps++ < 30000) {
+      const [, u] = pop();
+      if (u === g) { found = true; break; }
+      const du = dist.get(u)!;
+      for (const ri of this.drive[u]) {
+        const r = this.D.roads[ri], v = r.a === u ? r.b : r.a;
+        const L = this.len[ri][this.len[ri].length - 1] * (r.k === 5 ? 1.6 : 1);
+        const nd = du + L;
+        if (nd < (dist.get(v) ?? Infinity)) { dist.set(v, nd); prev.set(v, ri); push(nd + Math.hypot(N[v * 2] - gx, N[v * 2 + 1] - gz), v); }
+      }
+    }
+    if (!found) return [{ x: tx, z: tz }];
+    const roads: [number, number][] = []; // [road, the node we left it from]
+    for (let n = g; n !== s;) { const ri = prev.get(n)!; const r = this.D.roads[ri]; const from = r.a === n ? r.b : r.a; roads.unshift([ri, from]); n = from; }
+    const out: Pt[] = [];
+    for (const [ri, from] of roads) {
+      const p = this.D.roads[ri].p, fwd = this.D.roads[ri].a === from, n = p.length / 2;
+      for (let k = 1; k < n; k++) { const i = fwd ? k : n - 1 - k; out.push({ x: p[i * 2], z: p[i * 2 + 1] }); }
+    }
+    // start from the point after the closest one, so nobody turns back for a corner they've already passed
+    let ci = 0, cd = Infinity;
+    for (let i = 0; i < Math.min(out.length, 40); i++) { const d = (out[i].x - fx) ** 2 + (out[i].z - fz) ** 2; if (d < cd) { cd = d; ci = i; } }
+    return out.length > ci + 1 ? out.slice(ci + 1) : out;
+  }
+  navSpawn(cx: number, cz: number, r0: number, r1: number, avoid?: { x: number; z: number; r: number }) {
+    for (let k = 0; k < 12; k++) {
+      const l = this.pick(this.grid, cx, cz, r0, r1); if (!l) continue;
+      const q = this.at(l.ri, l.dr, l.s);
+      if (avoid && Math.hypot(q.x - avoid.x, q.z - avoid.z) < avoid.r) continue;
+      // face whichever way along the street heads toward (cx, cz)
+      const toward = (cx - q.x) * q.dx + (cz - q.z) * q.dz >= 0 ? 1 : -1;
+      return { x: q.x, z: q.z, yaw: Math.atan2(q.dx * toward, q.dz * toward) };
+    }
+    return null;
+  }
+  curbSpot(cx: number, cz: number, r0: number, r1: number, setback: number) {
+    for (let k = 0; k < 30; k++) {
+      const l = this.pick(this.pgrid, cx, cz, r0, r1); if (!l) continue;
+      const r = this.D.roads[l.ri]; if (r.k === 6) continue;
+      const q = this.at(l.ri, l.dr, l.s);
+      const side = R() < 0.5 ? 1 : -1, nx = -q.dz * side, nz = q.dx * side;
+      const off = r.w / 2 + setback, co = r.w / 2 - 1.4;
+      return { x: q.x + nx * off, z: q.z + nz * off, curb: { x: q.x + nx * co, z: q.z + nz * co } };
+    }
+    return null;
+  }
+  private firstDrivable() { const i = this.drivable.indexOf(1); return i < 0 ? 0 : i; }
+  // a car pulled in right behind another (for the fender bender)
+  placeBehind(b: Car, a: Car, dist: number) {
+    const A = a as RCar, B = b as RCar;
+    if (A.s < dist + 2) return false;
+    this.place(B, { ri: A.ri, dr: A.dr, s: A.s - dist }); B.lane = B.off = A.off; B.speed = 0;
+    const q = this.at(B.ri, B.dr, B.s); B.x = q.x - q.dz * B.lane; B.z = q.z + q.dx * B.lane;
+    return true;
+  }
+  sameLane(a: Car, b: Car) { return (a as RCar).ri === (b as RCar).ri && (a as RCar).dr === (b as RCar).dr; }
+
+  override addPed(rig: Rig, _road: unknown, side: 1 | -1, x: number, z: number): Ped {
+    const p = { kind: 'resident', rig, road: ROADS[0], side, t: 0, dir: 1, speed: 1.1 + R() * 0.6, x, z, yaw: 0, hop: 0, hopX: 0, hopZ: 0, phase: R() * 6, say: 0, wet: 0, flee: 0, down: 0, knX: 0, knZ: 0, ri: 0, dr: 1, s: 0 } as RPed;
+    const here = !Number.isNaN(x);
+    const l = here ? this.nearestWalk(x, z) : this.pick(this.pgrid, this.fx, this.fz, this.pedR[0], this.pedR[1]);
+    if (l) { p.ri = l.ri; p.dr = l.dr; p.s = l.s; }
+    if (!here) { const q = this.pedSpot(p); p.x = q.x; p.z = q.z; rig.root.position.set(p.x, 0, p.z); }
+    this.peds.push(p);
+    return p;
+  }
+  private nearestWalk(x: number, z: number): Lane | null {
+    let best: Lane | null = null, bd = Infinity;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      for (const l of this.pgrid.get((Math.floor(x / 100) + i) * 1000 + Math.floor(z / 100) + j) ?? []) {
+        const q = this.at(l.ri, 1, l.s), d = Math.hypot(q.x - x, q.z - z);
+        if (d < bd) { bd = d; best = l; }
+      }
+    }
+    return best ? { ri: best.ri, dr: R() < 0.5 ? 1 : -1, s: best.s } : null;
+  }
+  private pedSpot(p: RPed) {
+    const r = this.D.roads[p.ri], q = this.at(p.ri, p.dr, p.s);
+    const off = r.k === 6 ? r.w / 4 : r.w / 2 + SW / 2;
+    // side is relative to the road's own a→b direction, so turning around keeps them on the same sidewalk
+    const sgn = p.side * p.dr;
+    return { x: q.x - q.dz * off * sgn, z: q.z + q.dx * off * sgn, dx: q.dx, dz: q.dz, total: q.total };
+  }
+
+  // reached the end of the road at this node: take another street from here
+  private nextRoad(from: number, node: number, adj: number[][], car: boolean): Lane | null {
+    const opts = adj[node].filter((i) => i !== from && (!car || !this.D.roads[i].o || this.D.roads[i].a === node));
+    if (!opts.length) return null;
+    // cars mostly keep to the bigger streets and rarely duck into service drives
+    let pickI = opts[Math.floor(R() * opts.length)];
+    if (car) {
+      const w = opts.map((i) => { const k = this.D.roads[i].k; return k === 5 ? 0.15 : k <= 2 ? 2 : 1; });
+      let t = R() * w.reduce((a, b) => a + b, 0);
+      for (let k = 0; k < opts.length; k++) { t -= w[k]; if (t <= 0) { pickI = opts[k]; break; } }
+    }
+    const r = this.D.roads[pickI];
+    return { ri: pickI, dr: r.a === node ? 1 : -1, s: 0 };
+  }
+
+  override update(dt: number, others: { x: number; z: number; r: number }[], onHonk: (c: Car) => void, onDodge: (p: Ped) => void, threat: { x: number; z: number; vx: number; vz: number } | null, sirens: { x: number; z: number; yaw: number }[] = []) {
+    const now = performance.now();
+    const far2 = (this.carR[1] + 40) ** 2;
+    for (const c0 of this.cars) {
+      const c = c0 as RCar;
+      // fell far behind Mane: move it to a street up ahead
+      if (c.hold <= 0 && !(c.spill ?? 0) && (c.x - this.fx) ** 2 + (c.z - this.fz) ** 2 > far2) {
+        const l = this.pick(this.grid, this.fx, this.fz, this.carR[1] * 0.42, this.carR[1]);
+        if (l) { this.place(c, l); continue; }
+      }
+      for (const s of sirens) {
+        const dx = c.x - s.x, dz = c.z - s.z;
+        if (dx * dx + dz * dz < 40 * 40 && dx * Math.sin(s.yaw) + dz * Math.cos(s.yaw) > -6) c.pull = 2.5;
+      }
+      c.pull = Math.max(0, c.pull - dt); c.hold = Math.max(0, c.hold - dt);
+      const road = this.D.roads[c.ri];
+      const wantLane = c.pull > 0 ? road.w / 2 - 1.1 : c.off;
+      c.lane += (wantLane - c.lane) * Math.min(1, dt * 2.5);
+      const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+      let blocked = false;
+      const check = (x: number, z: number, r: number) => {
+        const dx = x - c.x, dz = z - c.z;
+        if (dx * dx + dz * dz > 144) return;
+        const ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx);
+        if (ahead > 0 && ahead < 10 && side < 1.6 + r) blocked = true;
+      };
+      for (const o of others) check(o.x, o.z, o.r);
+      for (const o of this.cars) if (o !== c) check(o.x, o.z, 0.6);
+      // slow down coming into a junction
+      const q0 = this.at(c.ri, c.dr, c.s), left = q0.total - c.s;
+      const endNode = c.dr > 0 ? road.b : road.a;
+      let limit = c.max;
+      if (this.drive[endNode].length >= 3 && left < 25) limit = Math.min(limit, 5 + left * 0.35);
+      const target = blocked || c.hold > 0 || c.pull > 0 || (c.spill ?? 0) > 0 ? 0 : limit;
+      c.speed += Math.sign(target - c.speed) * Math.min(Math.abs(target - c.speed), (blocked ? 22 : 5) * dt);
+      if (blocked && !c.pull && c.speed < 0.5 && now > c.honkAt) { c.honkAt = now + 4000 + Math.random() * 4000; onHonk(c); }
+
+      c.s += c.speed * dt;
+      let guard = 0;
+      while (guard++ < 4) {
+        const total = this.len[c.ri][this.len[c.ri].length - 1];
+        if (c.s < total) break;
+        const node = c.dr > 0 ? this.D.roads[c.ri].b : this.D.roads[c.ri].a;
+        const nx = this.nextRoad(c.ri, node, this.drive, true);
+        if (nx) { const extra = c.s - total; c.ri = nx.ri; c.dr = nx.dr; c.s = extra; c.off = this.laneOff(c.ri); c.max = VMAX[this.D.roads[c.ri].k] * (0.8 + R() * 0.3); }
+        else { c.dr = (-c.dr) as 1 | -1; c.s = 0; } // a dead end: turn around
+      }
+      c.t = c.s; c.dir = c.dr;
+      const q = this.at(c.ri, c.dr, c.s);
+      const px = q.x - q.dz * c.lane, pz = q.z + q.dx * c.lane, pyaw = Math.atan2(q.dx, q.dz);
+      const k = 1 - Math.exp(-dt * 5);
+      c.x += (px - c.x) * k; c.z += (pz - c.z) * k;
+      let dy = pyaw - c.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+      c.yaw += dy * (1 - Math.exp(-dt * 6));
+      c.bump = Math.max(0, c.bump - dt);
+      c.model.root.position.set(c.x, 0, c.z);
+      const two = isTwo(c.model.style.kind);
+      if ((c.spill ?? 0) > 0) { c.spill = Math.max(0, c.spill! - dt); const kk = Math.min(1, c.spill! * 2, (6 - c.spill!) * 4); c.model.root.rotation.set(0, c.yaw, 1.3 * kk); c.model.root.position.y = -0.05 * kk; }
+      else c.model.root.rotation.set(0, c.yaw, c.bump > 0 ? Math.sin(c.bump * (two ? 14 : 40)) * (two ? 0.2 : 0.05) : 0);
+      for (const w of c.model.wheels) w.rotation.x += c.speed * dt / 0.38;
+      c.model.brake.color.set(blocked ? '#ff2020' : '#8a1010');
+    }
+
+    const pfar2 = (this.pedR[1] + 40) ** 2;
+    for (const p0 of this.peds) {
+      const p = p0 as RPed;
+      if (p.down > 0) { p.down = Math.max(0, p.down - dt); this.tumble(p, dt); continue; }
+      if (p.hop > 0) {
+        p.hop = Math.max(0, p.hop - dt);
+        const u = 1 - p.hop / 0.6;
+        p.x += p.hopX * dt; p.z += p.hopZ * dt;
+        p.rig.root.position.set(p.x, Math.sin(u * Math.PI) * 1.0, p.z);
+        p.rig.armL.rotation.x = p.rig.armR.rotation.x = -2.6;
+        continue;
+      }
+      if (p.wet > 0) {
+        p.wet -= dt;
+        p.rig.body.rotation.z = Math.sin(p.wet * 30) * 0.12 * Math.min(1, p.wet);
+        p.rig.armL.rotation.x = p.rig.armR.rotation.x = -2.2;
+        if (p.wet <= 0) { p.rig.body.rotation.z = 0; p.flee = 3; }
+        continue;
+      }
+      // fell far behind: walk on in somewhere up ahead
+      if ((p.x - this.fx) ** 2 + (p.z - this.fz) ** 2 > pfar2) {
+        const l = this.pick(this.pgrid, this.fx, this.fz, this.pedR[1] * 0.45, this.pedR[1]);
+        if (l) { p.ri = l.ri; p.dr = l.dr; p.s = l.s; const q = this.pedSpot(p); p.x = q.x; p.z = q.z; }
+      }
+      p.flee = Math.max(0, p.flee - dt);
+      p.s += p.speed * (p.flee > 0 ? 3 : 1) * dt;
+      let guard = 0;
+      while (guard++ < 4) {
+        const total = this.len[p.ri][this.len[p.ri].length - 1];
+        if (p.s < total) break;
+        const node = p.dr > 0 ? this.D.roads[p.ri].b : this.D.roads[p.ri].a;
+        const nx = R() < 0.15 ? null : this.nextRoad(p.ri, node, this.walk, false);
+        const oldDr = p.dr;
+        if (nx) { p.s -= total; p.ri = nx.ri; p.dr = nx.dr; p.side = (Math.sign(p.side * oldDr * nx.dr) || 1) as 1 | -1; }
+        else { p.dr = (-p.dr) as 1 | -1; p.s = 0; } // turn around and head back
+      }
+      const q = this.pedSpot(p);
+      p.x += (q.x - p.x) * Math.min(1, dt * 3); p.z += (q.z - p.z) * Math.min(1, dt * 3);
+      p.yaw = Math.atan2(q.dx, q.dz);
+      p.phase += dt * p.speed * (p.flee > 0 ? 11 : 5);
+      if (p.kind === 'skater') { p.rig.legL.rotation.x = 0.25; p.rig.legR.rotation.x = -0.25; p.rig.body.rotation.z = Math.sin(p.phase * 0.2) * 0.06; }
+      else animateWalk(p.rig, p.phase, p.flee > 0 ? 1.4 : 1, 0.04);
+      p.rig.root.position.set(p.x, 0, p.z);
+      p.rig.root.rotation.y = p.yaw;
+      if (threat) {
+        const dx = p.x - threat.x, dz = p.z - threat.z;
+        const v = Math.hypot(threat.vx, threat.vz);
+        if (v > 4 && dx * dx + dz * dz < 36 && dx * threat.vx + dz * threat.vz > 0) {
+          const nx = -threat.vz / v, nz = threat.vx / v;
+          const s = dx * nx + dz * nz >= 0 ? 1 : -1;
+          p.hop = 0.6; p.hopX = nx * s * 7; p.hopZ = nz * s * 7;
+          onDodge(p);
+        }
+      }
+    }
+  }
+}
