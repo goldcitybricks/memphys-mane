@@ -25,6 +25,8 @@ export interface World {
   minimap: HTMLCanvasElement; // top-down picture of the streets for the HUD
   hydrants: { x: number; z: number }[]; // refill your blaster here
   parking: { x: number; z: number; yaw: number }[]; // curb spots for parked cars
+  // night 0 (day) to 1 (full dark): lamps, lit windows and glowing shops; wet 0 to 1: shiny streets after rain
+  setLook(night: number, wet: number): void;
 }
 
 const lam = (opts: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, ...opts });
@@ -53,12 +55,12 @@ export function buildWorld(lowSpec: boolean, A: Assets): World {
     lot: pbr('asphalt', { color: '#c0c0c4' }),
     rail: lam({ map: T.railTex() }),
     dirt: lam({ map: T.dirtTex() }),
-    sidingFront: lam({ map: sidingFrontTex(A.surf.siding.color), normalMap: repeatOf(A.surf.siding.normal, 3, 2), vertexColors: true, roughness: 0.7 }),
-    sidingSide: lam({ map: sidingSideTex(A.surf.siding.color), normalMap: repeatOf(A.surf.siding.normal, 2, 2), vertexColors: true, roughness: 0.75 }),
+    sidingFront: lam({ emissive: '#ffffff', emissiveMap: litFrontTex(), emissiveIntensity: 0, map: sidingFrontTex(A.surf.siding.color), normalMap: repeatOf(A.surf.siding.normal, 3, 2), vertexColors: true, roughness: 0.7 }),
+    sidingSide: lam({ emissive: '#ffffff', emissiveMap: litSideTex(), emissiveIntensity: 0, map: sidingSideTex(A.surf.siding.color), normalMap: repeatOf(A.surf.siding.normal, 2, 2), vertexColors: true, roughness: 0.75 }),
     roof: pbr('roof', { vertexColors: true, rx: 0.5 }),
     plain: lam({ vertexColors: true }),
     paint: lam({ vertexColors: true, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
-    shopFront: lam({ map: T.shopTex(), vertexColors: true, roughness: 0.35, metalness: 0.1 }),
+    shopFront: (() => { const t = T.shopTex(); return lam({ map: t, emissive: '#ffe8c0', emissiveMap: t, emissiveIntensity: 0, vertexColors: true, roughness: 0.35, metalness: 0.1 }); })(),
     stucco: pbr('stucco', { vertexColors: true, rx: 0.5 }),
     brick: pbr('brick', { vertexColors: true }),
   };
@@ -348,6 +350,9 @@ export function buildWorld(lowSpec: boolean, A: Assets): World {
   }
 
   // ---------- street lamps and signs
+  const lampHead = new THREE.MeshBasicMaterial({ color: '#d8d0b8' });
+  const poolMat = new THREE.MeshBasicMaterial({ color: '#ffd9a0', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 });
+  let poolMesh: THREE.InstancedMesh | null = null;
   {
     const lamps: { x: number; z: number; yaw: number }[] = [];
     for (const r of ROADS) {
@@ -366,9 +371,14 @@ export function buildWorld(lowSpec: boolean, A: Assets): World {
     const headG = new THREE.BoxGeometry(0.4, 0.18, 0.8); headG.translate(0, 6.8, 2);
     const pole = new THREE.InstancedMesh(poleG, lam({ color: '#6a6a72' }), lamps.length);
     const arm = new THREE.InstancedMesh(armG, lam({ color: '#6a6a72' }), lamps.length);
-    const head = new THREE.InstancedMesh(headG, new THREE.MeshBasicMaterial({ color: '#ffe0a0' }), lamps.length);
+    const head = new THREE.InstancedMesh(headG, lampHead, lamps.length);
+    // warm pools of light on the street under each lamp (they fade in at dusk)
+    const poolG = new THREE.CircleGeometry(6.5, 20); poolG.rotateX(-Math.PI / 2); poolG.translate(0, 0.06, 2.3);
+    const pools = new THREE.InstancedMesh(poolG, poolMat, lamps.length);
+    pools.frustumCulled = false; pools.renderOrder = 2;
     const o = new THREE.Object3D();
-    lamps.forEach((l, i) => { o.position.set(l.x, 0, l.z); o.rotation.set(0, l.yaw, 0); o.updateMatrix(); pole.setMatrixAt(i, o.matrix); arm.setMatrixAt(i, o.matrix); head.setMatrixAt(i, o.matrix); });
+    lamps.forEach((l, i) => { o.position.set(l.x, 0, l.z); o.rotation.set(0, l.yaw, 0); o.updateMatrix(); pole.setMatrixAt(i, o.matrix); arm.setMatrixAt(i, o.matrix); head.setMatrixAt(i, o.matrix); pools.setMatrixAt(i, o.matrix); });
+    pools.visible = false; root.add(pools); poolMesh = pools;
     pole.castShadow = true;
     root.add(pole, arm, head);
 
@@ -482,7 +492,7 @@ export function buildWorld(lowSpec: boolean, A: Assets): World {
     // a new apartment/hotel block: shops on the ground floor, rows of windows above
     const fh = 3.3, h = 4.5 + floors * fh;
     m('shopFront').box(w, 4.5, d, at(x, 0, z), col('#ffffff'), { faces: 'fblr', front: { u0: 0, v0: 0.05, u1: Math.max(1, Math.round(w / 8)), v1: 1 } });
-    m(mat('windows', () => lam({ map: windowsTex(), vertexColors: true, roughness: 0.3, metalness: 0.2 }))).box(w, h - 4.5, d, at(x, 4.5, z), col(color), { faces: 'fblr', front: { u0: 0, v0: 0, u1: w / 4, v1: floors }, side: { u0: 0, v0: 0, u1: d / 4, v1: floors }, back: { u0: 0, v0: 0, u1: w / 4, v1: floors } });
+    m(mat('windows', () => lam({ map: windowsTex(), emissive: '#ffffff', emissiveMap: litWindowsTex(), emissiveIntensity: 0, vertexColors: true, roughness: 0.3, metalness: 0.2 }))).box(w, h - 4.5, d, at(x, 4.5, z), col(color), { faces: 'fblr', front: { u0: 0, v0: 0, u1: w / 4, v1: floors }, side: { u0: 0, v0: 0, u1: d / 4, v1: floors }, back: { u0: 0, v0: 0, u1: w / 4, v1: floors } });
     m('plain').box(w + 0.4, 0.6, d + 0.4, at(x, h, z), col('#b8b4ac'));
     C.addBox(x - w / 2, z - d / 2, x + w / 2, z + d / 2, h);
     reserved.push(rect(x - w / 2 - 1, z - d / 2 - 1, x + w / 2 + 1, z + d / 2 + 1));
@@ -949,6 +959,23 @@ export function buildWorld(lowSpec: boolean, A: Assets): World {
     },
     minimap: drawMinimap(intersections),
     hydrants, parking,
+    setLook: (night: number, wet: number) => {
+      lampHead.color.set(night > 0.3 ? '#fff0c0' : '#d8d0b8');
+      (lampHead as THREE.MeshBasicMaterial & { toneMapped: boolean }).toneMapped = night <= 0.3;
+      poolMat.opacity = night * 0.2;
+      if (poolMesh) poolMesh.visible = night > 0.02;
+      M.sidingFront.emissiveIntensity = night * 0.85; M.sidingSide.emissiveIntensity = night * 0.7;
+      M.shopFront.emissiveIntensity = night * 0.5;
+      const win = extraMats.get('windows') as THREE.MeshStandardMaterial | undefined; if (win) win.emissiveIntensity = night * 0.6;
+      // wet streets: smoother (so they catch the sky and the lights) and a little darker
+      for (const [k, base, c] of [['asphalt', 1, '#b0b0b4'], ['patch', 1, '#ffffff'], ['lot', 1, '#c0c0c4'], ['walk', 1, '#d8d4cc']] as const) {
+        const mm = M[k] as THREE.MeshStandardMaterial;
+        mm.roughness = base - wet * 0.72; mm.color.set(c).multiplyScalar(1 - wet * 0.35);
+        mm.userData.rmap ??= mm.roughnessMap;
+        const want = wet > 0.5 ? null : mm.userData.rmap;
+        if (mm.roughnessMap !== want) { mm.roughnessMap = want; mm.needsUpdate = true; }
+      }
+    },
   };
 }
 
@@ -1036,6 +1063,22 @@ function clockTex() {
   });
 }
 
+// the lit-window versions (black everywhere but the glass), used as emissive maps at night
+function litFrontTex() {
+  return T.canvasTex(512, 512, (g, w) => {
+    g.fillStyle = '#000'; g.fillRect(0, 0, 512, 512);
+    g.fillStyle = '#ffcf80'; g.fillRect(40, 150, 110, 170);
+    g.fillStyle = '#7a5a30'; g.fillRect(w - 150, 150, 110, 170);
+    g.fillStyle = '#ffd890'; g.fillRect(w / 2 - 34, 190, 68, 70);
+    g.fillStyle = '#fff0c0'; g.fillRect(w / 2 + 83, 176, 10, 14);
+  });
+}
+function litSideTex() {
+  return T.canvasTex(256, 256, (g, w) => { g.fillStyle = '#000'; g.fillRect(0, 0, 256, 256); g.fillStyle = '#a07840'; g.fillRect(w / 2 - 40, 70, 80, 110); }, { repeat: true });
+}
+function litWindowsTex() {
+  return T.canvasTex(128, 128, (g, w) => { g.fillStyle = '#000'; g.fillRect(0, 0, 128, 128); g.fillStyle = '#ffcf80'; g.fillRect(14, 22, w - 28, 74); }, { repeat: true });
+}
 function windowsTex() {
   return T.canvasTex(128, 128, (g, w, h) => {
     g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
