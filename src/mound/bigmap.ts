@@ -4,7 +4,8 @@ import { BOUNDS, LANDMARKS, ROADS, RAIL_Z, roadRect } from './layout';
 import { MAP_SCALE } from './world';
 
 export interface MapIcon { x: number; z: number; color: string; letter: string; r?: number; ring?: string }
-export interface MapState { you: { x: number; z: number; yaw: number }; icons: MapIcon[]; waypoint: { x: number; z: number } | null }
+export interface MapNote { x: number; z: number; text: string }
+export interface MapState { you: { x: number; z: number; yaw: number }; icons: MapIcon[]; waypoint: { x: number; z: number } | null; notes?: MapNote[] }
 
 const ZONES: [string, number, number][] = [
   ['ORANGE MOUND', 330, 235], ['THE FAIRGROUNDS', -20, 70], ['COOPER-YOUNG', -320, 110], ['OVERTON SQUARE', -250, -250],
@@ -21,7 +22,8 @@ export class BigMap {
   private pinch: { d: number; z: number } | null = null;
   private pts = new Map<number, { x: number; y: number }>();
   state: MapState | null = null;
-  onTap: (x: number, z: number, hitWaypoint: boolean) => void = () => {};
+  // hitNote: the index of the pinned note you tapped, or -1
+  onTap: (x: number, z: number, hitWaypoint: boolean, hitNote: number) => void = () => {};
 
   constructor(private canvas: HTMLCanvasElement, private base: HTMLCanvasElement) {
     this.g = canvas.getContext('2d')!;
@@ -76,8 +78,10 @@ export class BigMap {
     const w = this.toWorld(px, py);
     const wp = this.state?.waypoint;
     const hit = !!wp && Math.hypot(wp.x - w.x, wp.z - w.z) * this.scale() < 22 * k;
+    let note = -1, nd = 20 * k;
+    (this.state?.notes ?? []).forEach((n, i) => { const d = Math.hypot(n.x - w.x, n.z - w.z) * this.scale(); if (d < nd) { nd = d; note = i; } });
     if (w.x < BOUNDS.x0 || w.x > BOUNDS.x1 || w.z < BOUNDS.z0 || w.z > BOUNDS.z1) return;
-    this.onTap(w.x, w.z, hit);
+    this.onTap(w.x, w.z, hit, note);
   }
 
   // size the canvas to its box (sharp on retina) and draw
@@ -132,6 +136,19 @@ export class BigMap {
       g.fillStyle = ic.color; g.strokeStyle = ic.ring ?? '#000'; g.lineWidth = 2 * dpr;
       g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.stroke();
       if (ic.letter) { g.fillStyle = '#070a1c'; g.font = font(r / dpr * 1.25); g.fillText(ic.letter, x, y + dpr * 0.5); }
+    }
+    // your own notes: a pink flag with what you wrote
+    for (const n of st.notes ?? []) {
+      const x = X(n.x), y = Z(n.z);
+      if (x < -200 || y < -40 || x > W + 200 || y > H + 40) continue;
+      g.strokeStyle = '#000'; g.lineWidth = 2 * dpr;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - 16 * dpr); g.stroke();
+      g.fillStyle = '#ff8ad8'; g.beginPath(); g.moveTo(x, y - 16 * dpr); g.lineTo(x + 11 * dpr, y - 12 * dpr); g.lineTo(x, y - 8 * dpr); g.closePath(); g.fill(); g.stroke();
+      if (n.text) {
+        g.font = font(10); const tw = g.measureText(n.text).width;
+        g.fillStyle = 'rgba(7,10,28,0.8)'; g.fillRect(x + 13 * dpr, y - 19 * dpr, tw + 8 * dpr, 14 * dpr);
+        g.fillStyle = '#ffd0f0'; g.textAlign = 'left'; g.fillText(n.text, x + 17 * dpr, y - 12 * dpr + dpr * 0.5); g.textAlign = 'center';
+      }
     }
     // waypoint: a gold pin
     if (st.waypoint) {

@@ -55,6 +55,13 @@
     #mapZoom { position: absolute; left: 8px; top: 8px; display: flex; flex-direction: column; gap: 6px; }
     #mapZoom button { min-width: 0; width: 36px; height: 36px; padding: 0; font-size: 18px; background: rgba(7,10,28,0.85); }
     #mapInfo { position: absolute; left: 52px; top: 10px; right: 50px; text-align: center; background: rgba(7,10,28,0.72); border-radius: 8px; padding: 3px 6px; width: fit-content; margin: 0 auto; color: var(--goldHi); font-size: 12px; text-shadow: 2px 2px 0 #000; pointer-events: none; }
+    #mapZoom button.on { background: #ff8ad8; color: #070a1c; }
+    #noteBox { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(300px, 86%); background: rgba(7,10,28,0.94); border: 2px solid #ff8ad8; border-radius: 10px; padding: 10px; display: none; flex-direction: column; gap: 8px; z-index: 2; }
+    #noteHead { color: #ffd0f0; font-size: 13px; text-align: center; }
+    #noteText { font: 800 16px ui-monospace, Menlo, monospace; text-transform: uppercase; padding: 7px 8px; border-radius: 6px; border: 2px solid #ff8ad8; background: #121628; color: #fff; outline: none; }
+    #noteChips { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; }
+    #noteChips button, #noteBtns button { min-width: 0; padding: 5px 8px; font-size: 11px; }
+    #noteBtns { display: flex; gap: 6px; justify-content: center; }
     #mapLegend { position: absolute; left: 6px; right: 6px; bottom: 6px; display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: center; font-size: 10px; color: var(--cream); background: rgba(7,10,28,0.72); border-radius: 8px; padding: 4px 6px; pointer-events: none; }
     #mapLegend span { display: inline-flex; align-items: center; gap: 4px; }
     #mapLegend b { display: inline-flex; width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid #000; color: #070a1c; font-size: 9px; align-items: center; justify-content: center; }
@@ -170,7 +177,7 @@
   </div>
   <div class="overlay" id="menu">
     <div id="statsBox"></div>
-    <div id="mapBox"><canvas id="bigmap"></canvas><div id="mapZoom"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">&minus;</button><button id="zMe" aria-label="Find me">&#9673;</button></div><div id="mapInfo"></div><div id="mapLegend"></div></div>
+    <div id="mapBox"><canvas id="bigmap"></canvas><div id="mapZoom"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">&minus;</button><button id="zMe" aria-label="Find me">&#9673;</button><button id="zPin" aria-label="Pin a note">&#9873;</button></div><div id="mapInfo"></div><div id="noteBox"><div id="noteHead">PIN A NOTE HERE</div><input id="noteText" maxlength="20" autocomplete="off" placeholder="WHAT'S HERE?"><div id="noteChips"></div><div id="noteBtns"><button id="noteSave">PIN IT</button><button id="noteDel">REMOVE</button><button id="noteCancel">CANCEL</button></div></div><div id="mapLegend"></div></div>
     <div id="mSide">
       <h1>PAUSED</h1>
       <button id="mResume">RESUME</button>

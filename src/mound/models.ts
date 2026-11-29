@@ -277,11 +277,14 @@ export function makeBeam(color = '#f5c542') {
   return g;
 }
 
+// there are 100 of these, so they all share one set of geometry and materials
+let goldParts: { can: THREE.BufferGeometry; canM: THREE.Material[]; halo: THREE.BufferGeometry; haloM: THREE.Material } | null = null;
 export function makeGoldCan() {
   const g = new THREE.Group();
-  const can = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.8, 14), [lam({ map: memphysCanTex(true), emissive: '#6a4a00' }), lam({ color: '#fff1a8', emissive: '#6a5a20' }), lam({ color: '#fff1a8' })]);
+  goldParts ??= { can: new THREE.CylinderGeometry(0.3, 0.3, 0.8, 14), canM: [lam({ map: memphysCanTex(true), emissive: '#6a4a00' }), lam({ color: '#fff1a8', emissive: '#6a5a20' }), lam({ color: '#fff1a8' })], halo: new THREE.SphereGeometry(0.75, 10, 8), haloM: new THREE.MeshBasicMaterial({ color: '#fff1a8', transparent: true, opacity: 0.25, depthWrite: false }) };
+  const can = new THREE.Mesh(goldParts.can, goldParts.canM);
   can.position.y = 1.1; can.castShadow = true; g.add(can);
-  const halo = new THREE.Mesh(new THREE.SphereGeometry(0.75, 10, 8), new THREE.MeshBasicMaterial({ color: '#fff1a8', transparent: true, opacity: 0.25, depthWrite: false }));
+  const halo = new THREE.Mesh(goldParts.halo, goldParts.haloM);
   halo.position.y = 1.1; g.add(halo);
   return g;
 }

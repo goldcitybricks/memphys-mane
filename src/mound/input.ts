@@ -23,6 +23,8 @@ class InputImpl {
   attach(surface: HTMLElement) {
     const map: Record<string, Btn> = { KeyE: 'action', Enter: 'action', KeyF: 'fire', KeyQ: 'swap', KeyB: 'board', Space: 'jump', KeyR: 'radio', KeyH: 'horn', ShiftLeft: 'sprint', ShiftRight: 'sprint', Escape: 'menu', KeyP: 'menu', KeyM: 'map' };
     window.addEventListener('keydown', (e) => {
+      // typing a map note: the keys are letters, not controls
+      if ((e.target as HTMLElement | null)?.tagName === 'INPUT') return;
       if (e.repeat) { if (map[e.code] || e.code.startsWith('Arrow')) e.preventDefault(); return; }
       this.keys.add(e.code);
       const b = map[e.code]; if (b) { this.press(b); e.preventDefault(); }

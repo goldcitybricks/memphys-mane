@@ -20,6 +20,7 @@ import { JAM_SPOT, Skater, heightAt, makeBoard } from './skate';
 import { HEAT_MAX, HEAT_TITLES, Heat, type Unit } from './heat';
 import { BigMap, type MapIcon } from './bigmap';
 import { ROADS, type Road } from './layout';
+import { RAMPS, makeRamp, rampAt, rampY } from './stunts';
 
 const $ = (id: string) => document.getElementById(id)!;
 const MOUND_SAVE = 'memphys-mane:v1:mound';
@@ -28,8 +29,9 @@ interface MoundSave {
   cans: number[]; bestRun: number; runs: number; bestJam: number; bestCombo: number; soaked: number; cash: number; carried: number[]; fit: string; maxHeat: number;
   owned: string[]; home: string; clock: number; garage: Record<string, { kind: string; body: string; dmg: number } | null>;
   played: number; walked: number; drove: number; rides: number; writeups: number; washes: number; earned: number;
+  stunts: number[]; bestAir: number; bestJump: number; jumps: number; notes: { x: number; z: number; text: string }[]; goldBlue: boolean;
 }
-const EMPTY: MoundSave = { cans: [], bestRun: 0, runs: 0, bestJam: 0, bestCombo: 0, soaked: 0, cash: 0, carried: [0], fit: '', maxHeat: 0, owned: ['pendleton'], home: '', clock: -1, garage: {}, played: 0, walked: 0, drove: 0, rides: 0, writeups: 0, washes: 0, earned: 0 };
+const EMPTY: MoundSave = { cans: [], bestRun: 0, runs: 0, bestJam: 0, bestCombo: 0, soaked: 0, cash: 0, carried: [0], fit: '', maxHeat: 0, owned: ['pendleton'], home: '', clock: -1, garage: {}, played: 0, walked: 0, drove: 0, rides: 0, writeups: 0, washes: 0, earned: 0, stunts: [], bestAir: 0, bestJump: 0, jumps: 0, notes: [], goldBlue: false };
 // places to live: the first one's yours; the others are for sale. door = where you rest, bay = the garage spot at the curb
 const HOMES = [
   { id: 'pendleton', name: 'THE SHOTGUN ON PENDLETON', price: 0, door: { x: 256.6, z: 228 }, bay: { x: 253.4, z: 238, alongX: false }, faceYaw: -Math.PI / 2 },
@@ -52,6 +54,8 @@ else void boot();
 interface Veh {
   model: CarModel; x: number; z: number; yaw: number; v: number; steer: number; roll: number; pitch: number; name: string; home: boolean; taken: number;
   lat: number; dmg: number; flat: number; door: THREE.Group; doorT: number; doorOpen: number; paint: THREE.MeshStandardMaterial | null; paintBase: THREE.Color; smokeT: number; dead: boolean;
+  // off a stunt ramp: height, climb speed, in the air, air time, where you took off
+  y: number; vy: number; air: boolean; airT: number; climb: number; launch: { x: number; z: number; ramp: number } | null;
 }
 // how each kind of car drives: turn (how quick it turns in), grip (how hard the tires hold; less = more slide), tough (how much a crash hurts it)
 const HANDLING: Record<string, { turn: number; grip: number; tough: number }> = {
@@ -72,7 +76,7 @@ async function boot() {
   renderer.toneMappingExposure = 1.0;
   $('view').appendChild(renderer.domElement);
 
-  let A;
+  let A: Awaited<ReturnType<typeof loadAssets>>;
   try { A = await loadAssets(renderer, (f) => { $('loadP').textContent = `LOADING THE NEIGHBORHOOD... ${Math.round(f * 100)}%`; }); }
   catch { $('loadP').textContent = "COULDN'T LOAD THE NEIGHBORHOOD. CHECK YOUR CONNECTION AND RELOAD."; return; }
   $('loadP').textContent = 'BUILDING THE BLOCK...';
@@ -119,6 +123,8 @@ async function boot() {
   const mane = makeMane(); scene.add(mane.root);
   const P = { x: world.playerSpawn.x, z: world.playerSpawn.z, y: 0, vy: 0, yaw: world.playerSpawn.yaw, phase: 0, grounded: true };
   let mode: 'foot' | 'car' | 'board' = 'foot';
+  // the ground: the skate plaza's ledges and the stunt ramps
+  const groundAt = (x: number, z: number) => Math.max(heightAt(x, z), rampY(x, z));
   let maneMode = 0; // seconds of the gold glow (faster on foot and in the car)
 
   // car washes: drive through with the patrol on you to shake them (and get a fresh coat of paint)
@@ -135,7 +141,7 @@ async function boot() {
     panel.position.set(0.03, 0, -0.52); panel.castShadow = true; door.add(panel);
     const win = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.38, 0.85), new THREE.MeshStandardMaterial({ color: '#1a2230', metalness: 0.9, roughness: 0.06 })); win.position.set(0.03, 0.48, -0.5); door.add(win);
     door.position.set(model.width / 2 - 0.04, 0.62, 0.85); door.visible = false; model.root.add(door);
-    const v: Veh = { model, x, z, yaw, v: 0, steer: 0, roll: 0, pitch: 0, name, home, taken: 0, lat: 0, dmg: 0, flat: -1, door, doorT: 0, doorOpen: 0, paint, paintBase: body.clone(), smokeT: 0, dead: false };
+    const v: Veh = { model, x, z, yaw, v: 0, steer: 0, roll: 0, pitch: 0, name, home, taken: 0, lat: 0, dmg: 0, flat: -1, door, doorT: 0, doorOpen: 0, paint, paintBase: body.clone(), smokeT: 0, dead: false, y: 0, vy: 0, air: false, airT: 0, climb: 0, launch: null };
     model.root.position.set(x, 0, z); model.root.rotation.y = yaw;
     if (!model.root.parent) scene.add(model.root);
     vehicles.push(v); return v;
@@ -144,7 +150,7 @@ async function boot() {
   let cur: Veh = blue; // the car you're in, or last drove
   // cars parked at the curbs (from the videos: Cooper-Young and the Square are lined with them)
   {
-    const avoid = [...world.deliveries, world.runStart, world.pitCounter, { x: 337, z: 145 }, ...WASH_SPOTS.map(([r, t]) => (r.axis === 'x' ? { x: t, z: r.c } : { x: r.c, z: t })), ...HOMES.flatMap((h) => [h.door, h.bay])];
+    const avoid = [...world.deliveries, world.runStart, world.pitCounter, { x: 337, z: 145 }, ...WASH_SPOTS.map(([r, t]) => (r.axis === 'x' ? { x: t, z: r.c } : { x: r.c, z: t })), ...HOMES.flatMap((h) => [h.door, h.bay]), ...RAMPS.flatMap((r) => [8, 20].map((d) => ({ x: r.x - r.dx * d, z: r.z - r.dz * d })))];
     const spots = world.parking.filter((p) => !avoid.some((a) => Math.hypot(a.x - p.x, a.z - p.z) < 12) && Math.hypot(p.x - 358, p.z - 140) > 40);
     const want = lowSpec ? 12 : 30;
     const step = Math.max(1, spots.length / want);
@@ -185,8 +191,9 @@ async function boot() {
   const dropBeam = makeBeam('#f5c542'); dropBeam.visible = false; scene.add(dropBeam);
   const cans = world.canSpots.map(([x, z], i) => {
     const p = { x, z }; C.resolve(p, 0.6);
-    const g = makeGoldCan(); g.position.set(p.x, 0, p.z); g.visible = !save.cans.includes(i); scene.add(g);
-    return { g, x: p.x, z: p.z, i };
+    const y = heightAt(p.x, p.z), got = save.cans.includes(i);
+    const g = makeGoldCan(); g.position.set(p.x, y, p.z); g.visible = !got; scene.add(g);
+    return { g, x: p.x, z: p.z, y, i, got };
   });
 
   // smoke from Uncle T's smoker
@@ -328,7 +335,7 @@ async function boot() {
   }
 
   // ---------- talk lines
-  const UNCLE_T = ['Smoker been goin\' since four this morning.', 'You find all them gold cans yet? Malik say there\'s twelve.', 'Orange Mound been here since 1890. Built it ourselves.', 'Bring Big Blue back without a scratch. I mean it.', 'Hydrants on every corner if your blaster run dry. Don\'t tell the city.'];
+  const UNCLE_T = ['Smoker been goin\' since four this morning.', 'You find all them gold cans yet? Malik say there\'s a hundred.', 'Orange Mound been here since 1890. Built it ourselves.', 'Bring Big Blue back without a scratch. I mean it.', 'Hydrants on every corner if your blaster run dry. Don\'t tell the city.'];
   const MALIK = ['There\'s a can under the water tower. I\'m just sayin\'.', 'Somebody left a can on the fifty-yard line at Mound High.', 'Check the trestle on Cooper. Look UP, then look DOWN.', 'The Square got a can by the 901 wall, mane.', 'Pothole found one on the train tracks. He won\'t share.', 'Skate plaza at the Fairgrounds. Hold left in the air to spin.'];
   const DODGE = ['AYE, WATCH IT!', 'MANE!', 'SLOW DOWN, CAN!', 'I SAW THAT!', 'IS THAT BIG BLUE?!', 'NOT TODAY!', 'BOY!'];
   const SOAKED = ['AYE! I JUST GOT MY HAIR DID!', 'IT\'S A HUNDRED DEGREES. THANK YOU!', 'NOT THE NEW SHOES, MANE!', 'OK... THAT FELT GOOD.', 'I\'M TELLING YOUR UNCLE!', 'STAY HYDRATED, I GUESS!', 'COLD! COLD! COLD!', 'YOU GOT JOKES, HUH?'];
@@ -449,8 +456,8 @@ async function boot() {
       hyd -= dt * (run_ && mag > 0.1 ? 0.3 : 0.1) * (maneMode > 0 ? 0 : 1);
       P.vy -= 20 * dt; P.y += P.vy * dt;
       // the skate plaza's ledges and ramps are ground you can stand on
-      let h = heightAt(P.x, P.z);
-      if (h > (P.grounded ? P.y + 0.45 : P.y + 0.1)) { P.x = ox; P.z = oz; h = heightAt(ox, oz); }
+      let h = groundAt(P.x, P.z);
+      if (h > (P.grounded ? P.y + 0.45 : P.y + 0.1)) { P.x = ox; P.z = oz; h = groundAt(ox, oz); }
       if (P.y <= h) { if (!P.grounded && P.vy < -4) Sound.sfx('land', 0.3); P.y = h; P.vy = 0; P.grounded = true; }
       else if (P.grounded && P.y > h + 0.05 && P.vy <= 0) P.grounded = P.y - h < 0.5 ? (P.y = h, true) : false;
       C.resolve(P, 0.42, P.y);
@@ -470,7 +477,7 @@ async function boot() {
       if (car && 'home' in car.c) prompt = car.c.home ? 'GET IN BIG BLUE' : 'GET IN';
       else if (car) prompt = (car.c as Car).aether ? 'HAIL THE AETHERCAR' : 'ASK FOR A RIDE';
       const stand = picks.find((k) => k.kind === 'stand' && near(k.x, k.z, 2.4));
-      if (stand) prompt = `BUY MEMPHYS WATER $${STAND_COST}`;
+      if (stand) prompt = stand.free ? 'FREE MEMPHYS WATER' : `BUY MEMPHYS WATER $${STAND_COST}`;
       const hm = homeAt();
       if (hm) prompt = save.owned.includes(hm.id) ? 'REST AND SAVE' : `BUY ${hm.name.replace('THE ', '')} $${hm.price}`;
       if (near(uncleT.root.position.x, uncleT.root.position.z, 3.2)) prompt = 'TALK TO UNCLE T';
@@ -479,7 +486,7 @@ async function boot() {
         if (prompt === 'TALK TO UNCLE T') say('UNCLE T', UNCLE_T[tIdx++ % UNCLE_T.length], () => headPos(uncleT.root, 2.4));
         else if (prompt === 'TALK TO MALIK') say('MALIK', MALIK[mIdx++ % MALIK.length], () => headPos(malik.root, 2.1));
         else if (hm) useHome(hm);
-        else if (stand) buyWater();
+        else if (stand) buyWater(stand.free);
         else if (car && 'home' in car.c) enterCar(car.c as Veh);
         else if (car) takeRide(car.c as Car);
       }
@@ -517,8 +524,8 @@ async function boot() {
       Sound.engine(false);
     } else {
       driveCar(dt);
-      prompt = Math.abs(cur.v) < 6 ? 'GET OUT' : '';
-      if (Input.consume('action') && Math.abs(cur.v) < 6) exitCar();
+      prompt = Math.abs(cur.v) < 6 && !cur.air ? 'GET OUT' : '';
+      if (Input.consume('action') && Math.abs(cur.v) < 6 && !cur.air) exitCar();
       if (Input.consume('radio')) tune(station + 1);
       if (Input.consume('horn')) Sound.sfx('horn', 0.5);
       P.x = cur.x; P.z = cur.z;
@@ -526,7 +533,7 @@ async function boot() {
     Input.consume('jump'); Input.consume('radio'); Input.consume('horn'); Input.consume('swap'); Input.consume('board');
     if (mode !== 'board') { $('trick').innerHTML = ''; $('bal').style.display = 'none'; }
     // cars sit where they were left
-    for (const v of vehicles) { v.model.root.position.set(v.x, 0, v.z); v.model.root.rotation.set(v.pitch, v.yaw, v.roll, 'YXZ'); }
+    for (const v of vehicles) { v.model.root.position.set(v.x, v.y, v.z); v.model.root.rotation.set(v.pitch, v.yaw, v.roll, 'YXZ'); }
 
     const actor = actorPos();
     // Rib Run: step (or drive) into the red ring to start; you have to leave it before it'll start again
@@ -555,13 +562,19 @@ async function boot() {
 
     // gold cans
     for (const c of cans) {
-      if (!c.g.visible) continue;
-      c.g.rotation.y += dt * 2.4; c.g.position.y = Math.sin(now / 300 + c.i) * 0.15;
-      if (Math.hypot(c.x - actor.x, c.z - actor.z) < (mode === 'car' ? 3 : 1.4)) {
-        c.g.visible = false; save.cans.push(c.i); writeSave(save); stats();
+      if (c.got) continue;
+      const d = Math.hypot(c.x - actor.x, c.z - actor.z);
+      c.g.visible = d < 170;
+      if (d > 120) continue;
+      c.g.rotation.y += dt * 2.4; c.g.position.y = c.y + Math.sin(now / 300 + c.i) * 0.15;
+      if (d < (mode === 'car' ? 3 : 1.4) && Math.abs((mode === 'car' ? cur.y : P.y) - c.y) < 2) {
+        c.got = true; c.g.visible = false; save.cans.push(c.i); writeSave(save); stats();
         maneMode = 10; hyd = 100; Sound.sfx('sip', 0.7); Sound.sfx('maneMode', 0.4);
-        const n = save.cans.length;
-        toast(n === cans.length ? 'ALL 12 GOLD CANS!' : `GOLD CAN ${n}/${cans.length}`, n === cans.length ? 'THE WATER REMEMBERS. ROYAL BY NATURE.' : 'MANE MODE: 10 SECONDS OF EXTRA SPEED');
+        const n = save.cans.length, tier = CAN_REWARDS.find((r) => r.at === n);
+        if (n === cans.length) toast(`ALL ${cans.length} GOLD CANS!`, 'THE WATER REMEMBERS. ROYAL BY NATURE. +$1000 AND A GOLD BIG BLUE', 4200);
+        else if (tier) toast(`${n} GOLD CANS!`, `NEW AT YOUR PLACE: ${tier.text}`, 3600);
+        else toast(`GOLD CAN ${n}/${cans.length}`, `MANE MODE: 10 SECONDS OF EXTRA SPEED · ${10 - (n % 10)} MORE FOR THE NEXT REWARD`);
+        if (tier) { Sound.sfx('ding', 0.7); canReward(tier, true); }
       }
     }
 
@@ -753,7 +766,7 @@ async function boot() {
   }
 
   // ---------- pickups: MEMPHYS Water cans (ammo), blasters out in the city, sno-balls (ice), MEMPHYS machines (buy)
-  type Pick = { kind: 'ammo' | 'blaster' | 'ice' | 'stand'; t?: AmmoType; b?: number; x: number; z: number; obj: THREE.Object3D; back: number };
+  type Pick = { kind: 'ammo' | 'blaster' | 'ice' | 'stand' | 'mane' | 'fit'; t?: AmmoType; b?: number; free?: boolean; x: number; z: number; obj: THREE.Object3D; back: number };
   const picks: Pick[] = [];
   const STAND_COST = 25;
   const addPick = (k: Omit<Pick, 'obj' | 'back'>, obj: THREE.Object3D, nudge = true) => {
@@ -803,6 +816,11 @@ async function boot() {
         hyd = Math.min(100, hyd + 10);
         toast(AMMO[t].name, fed.length ? `+WATER FOR ${fed.map((i) => BLASTERS[i].name).join(', ')}` : `NOTHING YOU CARRY TAKES ${AMMO[t].label}. +10 HYDRATION`, 1600);
         Sound.sfx('sip', 0.5); k.back = now + 45000; showWeapon();
+      } else if (k.kind === 'mane') {
+        maneMode = 10; hyd = 100; toast('MANE MODE', 'A GOLD CAN FROM THE STASH AT HOME: 10 SECONDS OF EXTRA SPEED', 1600); Sound.sfx('maneMode', 0.5); k.back = now + 90000;
+      } else if (k.kind === 'fit') {
+        if (mode === 'car') continue;
+        wearFit(); k.back = now + 120000;
       } else if (k.kind === 'ice') {
         ice = 100; toast('SNO-BALL!', 'ICE SHIELD: CRASHES AND BAILS COST LESS', 1600); Sound.sfx('hydrate', 0.5); k.back = now + 60000;
       } else if (k.kind === 'blaster') {
@@ -820,7 +838,8 @@ async function boot() {
       }
     }
   }
-  function buyWater() {
+  function buyWater(free = false) {
+    if (free) { for (const i of carried) ammo[i] = BLASTERS[i].max; hyd = 100; showWeapon(); toast('MEMPHYS WATER, ON THE HOUSE', 'YOUR OWN MACHINE. EVERY TANK FULL. HYDRATION FULL.', 1800); Sound.sfx('capPop', 0.6); Sound.sfx('pour', 0.4); return; }
     if (save.cash < STAND_COST) { toast(`NEED $${STAND_COST}`, 'RUN RIBS FOR UNCLE T OR WIN A SKATE JAM FOR CASH', 2000); Sound.sfx('whiff', 0.4); return; }
     save.cash -= STAND_COST; writeSave(save);
     for (const i of carried) ammo[i] = BLASTERS[i].max;
@@ -995,20 +1014,26 @@ async function boot() {
       f.g.rotation.y += dt * 1.5;
       if (mode === 'car' || Math.hypot(a.x - f.x, a.z - f.z) > 1.5) continue;
       f.back = now + 120000;
-      const c = FITS[Math.floor(Math.random() * FITS.length)];
-      hatM.color.set(c); hat.visible = true; save.fit = c; writeSave(save);
-      const had = heat.level;
-      if (had) heat.drop(2);
-      toast('FRESH FIT', had ? `NEW BUCKET HAT. THE PATROL DOESN'T RECOGNIZE YOU · HEAT ${had} → ${heat.level}` : 'NEW BUCKET HAT. LOOKING LIKE A MILLION DROPS.', 2200);
-      Sound.sfx('pickup', 0.6);
+      wearFit();
     }
+  }
+  function wearFit() {
+    const c = FITS[Math.floor(Math.random() * FITS.length)];
+    hatM.color.set(c); hat.visible = true; save.fit = c; writeSave(save);
+    const had = heat.level;
+    if (had) heat.drop(2);
+    toast('FRESH FIT', had ? `NEW BUCKET HAT. THE PATROL DOESN'T RECOGNIZE YOU · HEAT ${had} → ${heat.level}` : 'NEW BUCKET HAT. LOOKING LIKE A MILLION DROPS.', 2200);
+    Sound.sfx('pickup', 0.6);
   }
 
   // ---------- the full-city map (pause menu) and the waypoint
   let waypoint: { x: number; z: number } | null = null;
   const wpBeam = makeBeam('#fff1a8'); wpBeam.visible = false; scene.add(wpBeam);
   const bigmap = new BigMap($('bigmap') as HTMLCanvasElement, world.minimap);
-  bigmap.onTap = (x, z, hit) => {
+  bigmap.onTap = (x, z, hit, note) => {
+    if ($('noteBox').style.display === 'flex') return;
+    if (note >= 0 && !hit) { openNote(save.notes[note].x, save.notes[note].z, note); return; }
+    if (pinMode) { openNote(x, z, -1); return; }
     if (hit) { waypoint = null; Sound.sfx('whiff', 0.3); }
     else { waypoint = { x, z }; Sound.sfx('blip', 0.4); }
     wpBeam.visible = !!waypoint; if (waypoint) wpBeam.position.set(waypoint.x, 0, waypoint.z);
@@ -1017,7 +1042,7 @@ async function boot() {
   $('zIn').addEventListener('click', () => bigmap.setZoom(bigmap.zoom * 1.5));
   $('zOut').addEventListener('click', () => bigmap.setZoom(bigmap.zoom / 1.5));
   $('zMe').addEventListener('click', () => { const a = actorPos(); if (bigmap.zoom < 2) bigmap.zoom = 2.5; bigmap.center(a.x, a.z); bigmap.draw(); });
-  const LEGEND: [string, string, string][] = [['#fff1a8', '', 'YOU'], ['#d43a3a', 'T', "UNCLE T'S PIT"], ['#b07cff', 'S', 'SKATE JAM'], ['#5ca0ff', 'B', 'BIG BLUE'], ['#5ce1ff', 'M', 'MEMPHYS MACHINE'], ['#ffffff', '+', 'BLASTER'], ['#3a7ae0', 'W', 'CAR WASH'], ['#ff8ad8', 'F', 'FRESH FIT'], ['#3ae07a', 'H', 'HOME'], ['#9fe0ff', '$', 'FOR SALE'], ['#ff2a2a', '', 'PATROL']];
+  const LEGEND: [string, string, string][] = [['#fff1a8', '', 'YOU'], ['#d43a3a', 'T', "UNCLE T'S PIT"], ['#b07cff', 'S', 'SKATE JAM'], ['#5ca0ff', 'B', 'BIG BLUE'], ['#5ce1ff', 'M', 'MEMPHYS MACHINE'], ['#ffffff', '+', 'BLASTER'], ['#3a7ae0', 'W', 'CAR WASH'], ['#ff8ad8', 'F', 'FRESH FIT'], ['#3ae07a', 'H', 'HOME'], ['#9fe0ff', '$', 'FOR SALE'], ['#ff7a1a', '^', 'STUNT SPOT'], ['#ff2a2a', '', 'PATROL']];
   $('mapLegend').innerHTML = LEGEND.map(([c, l, n]) => `<span><b style="background:${c}">${l}</b>${n}</span>`).join('');
   function mapIcons(): MapIcon[] {
     const out: MapIcon[] = [];
@@ -1027,6 +1052,7 @@ async function boot() {
     for (const h of homes) out.push({ x: h.door.x, z: h.door.z, color: save.owned.includes(h.id) ? '#3ae07a' : '#9fe0ff', letter: save.owned.includes(h.id) ? 'H' : '$', r: 8 });
     for (const f of fits) out.push({ x: f.x, z: f.z, color: '#ff8ad8', letter: 'F', r: 6 });
     for (const k of picks) if (k.kind === 'stand') out.push({ x: k.x, z: k.z, color: '#5ce1ff', letter: 'M', r: 6 }); else if (k.kind === 'blaster' && !carried.includes(k.b!)) out.push({ x: k.x, z: k.z, color: '#ffffff', letter: '+', r: 5 });
+    for (const r of RAMPS) out.push({ x: r.x, z: r.z, color: save.stunts.includes(r.id) ? '#8a8a90' : '#ff7a1a', letter: '^', r: 6 });
     if (mode !== 'car' || cur !== blue) out.push({ x: blue.x, z: blue.z, color: '#5ca0ff', letter: 'B', r: 6 });
     if (run.on) { const s = run.stops[run.i]; out.push({ x: s.x, z: s.z, color: '#f5c542', letter: '$', r: 8 }); }
     for (const u of heat.units) out.push({ x: u.x, z: u.z, color: u.parked ? '#ff8a8a' : '#ff2a2a', letter: '', r: 4.5, ring: '#2a6aff' });
@@ -1034,8 +1060,8 @@ async function boot() {
   }
   function refreshMap() {
     const a = actorPos();
-    bigmap.state = { you: { x: a.x, z: a.z, yaw: mode === 'car' ? cur.yaw : mode === 'board' ? sk.yaw : P.yaw }, icons: mapIcons(), waypoint };
-    $('mapInfo').textContent = `${zoneAt(a.x, a.z)}${waypoint ? ` · WAYPOINT ${Math.round(Math.hypot(waypoint.x - a.x, waypoint.z - a.z))} M` : ' · TAP THE MAP TO DROP A WAYPOINT'}`;
+    bigmap.state = { you: { x: a.x, z: a.z, yaw: mode === 'car' ? cur.yaw : mode === 'board' ? sk.yaw : P.yaw }, icons: mapIcons(), waypoint, notes: save.notes };
+    $('mapInfo').textContent = `${zoneAt(a.x, a.z)}${waypoint ? ` · WAYPOINT ${Math.round(Math.hypot(waypoint.x - a.x, waypoint.z - a.z))} M` : ` · ${pinMode ? 'TAP WHERE THE NOTE GOES' : 'TAP THE MAP TO DROP A WAYPOINT'}`}`;
     bigmap.draw();
   }
   function showBigMap() {
@@ -1072,6 +1098,124 @@ async function boot() {
     const t = makeTag(own ? `HOME · ${h.name}` : `FOR SALE · $${h.price}`, own ? '#9ff0b8' : '#bff4ff'); t.position.set(h.door.x, 2.6, h.door.z); scene.add(t); homeTags.set(h.id, t);
   }
   homes.forEach(tagHome);
+
+  // ---------- gold can rewards: every 10 you find puts something new outside each place you own
+  type CanReward = { at: number; text: string; kind?: Pick['kind']; t?: AmmoType; b?: number; cash?: number };
+  const CAN_REWARDS: CanReward[] = [
+    { at: 10, text: 'A CAN OF MEMPHYS STILL', kind: 'ammo', t: 'still' },
+    { at: 20, text: 'A CAN OF MEMPHYS SPARKLING', kind: 'ammo', t: 'sparkling' },
+    { at: 30, text: 'A CAN OF MEMPHYS ICED', kind: 'ammo', t: 'iced' },
+    { at: 40, text: 'A SNO-BALL (ICE SHIELD)', kind: 'ice' },
+    { at: 50, text: 'A RIVER PACK BLASTER', kind: 'blaster', b: 4 },
+    { at: 60, text: 'A GOLD CAN FOR MANE MODE', kind: 'mane' },
+    { at: 70, text: 'A FRESH FIT RACK', kind: 'fit' },
+    { at: 80, text: '$500 UNDER THE MATTRESS', cash: 500 },
+    { at: 90, text: 'YOUR OWN FREE MEMPHYS MACHINE', kind: 'stand' },
+    { at: 100, text: '$1000 AND A GOLD BIG BLUE', cash: 1000 },
+  ];
+  const homePicks = new Set<string>();
+  function rewardObj(r: CanReward): THREE.Object3D {
+    const g = new THREE.Group();
+    if (r.kind === 'ammo') return makeAmmoCan(r.t!, A.label);
+    if (r.kind === 'blaster') { const m = makeBlaster(BLASTERS[r.b!].kind); m.scale.setScalar(2.4); m.position.y = 1.2; g.add(m); const beam = makeBeam('#5ce1ff'); beam.scale.set(0.35, 0.12, 0.35); g.add(beam); return g; }
+    if (r.kind === 'mane') { const c = makeGoldCan(); c.scale.setScalar(0.8); return c; }
+    if (r.kind === 'ice') {
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.15, 0.36, 14), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6 })); cup.position.y = 0.95; g.add(cup);
+      const top = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), new THREE.MeshStandardMaterial({ color: '#dff4ff', emissive: '#9fe0ff', emissiveIntensity: 0.4, roughness: 0.3 })); top.position.y = 1.18; g.add(top);
+      return g;
+    }
+    if (r.kind === 'fit') {
+      const m = new THREE.MeshStandardMaterial({ color: '#ff8ad8', roughness: 0.8 });
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.7, 0.1), m); torso.position.y = 1.1; g.add(torso);
+      for (const sx of [-1, 1]) { const sl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.1), m); sl.position.set(sx * 0.4, 1.33, 0); sl.rotation.z = sx * -0.5; g.add(sl); }
+      return g;
+    }
+    // your own MEMPHYS machine, in gold
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.8, 0.8), [new THREE.MeshStandardMaterial({ color: '#c8901e', roughness: 0.35, metalness: 0.4 }), new THREE.MeshStandardMaterial({ color: '#c8901e', roughness: 0.35, metalness: 0.4 }), new THREE.MeshStandardMaterial({ color: '#1c3f84' }), new THREE.MeshStandardMaterial({ color: '#c8901e' }), new THREE.MeshStandardMaterial({ map: A.label, emissive: '#ffffff', emissiveMap: A.label, emissiveIntensity: 0.25, roughness: 0.3 }), new THREE.MeshStandardMaterial({ color: '#c8901e' })]);
+    body.position.y = 0.9; body.castShadow = true; g.add(body);
+    return g;
+  }
+  // the rewards line up along the sidewalk in front of the door, walking away from the garage bay
+  function homeSpot(h: (typeof HOMES)[number], k: number) {
+    const fx = Math.sin(h.faceYaw), fz = Math.cos(h.faceYaw), sx = Math.cos(h.faceYaw), sz = -Math.sin(h.faceYaw);
+    const away = -Math.sign((h.bay.x - h.door.x) * sx + (h.bay.z - h.door.z) * sz) || 1;
+    const o = away * (1.8 + 1.5 * k);
+    return { x: h.door.x + fx * 1.1 + sx * o, z: h.door.z + fz * 1.1 + sz * o };
+  }
+  function canReward(r: CanReward, fresh: boolean) {
+    if (r.cash) {
+      if (fresh) { save.cash += r.cash; save.earned += r.cash; }
+      if (r.at === 100 && !save.goldBlue) { save.goldBlue = true; paintGold(); }
+      writeSave(save); return;
+    }
+    const k = CAN_REWARDS.filter((q) => q.kind && q.at <= r.at).length - 1;
+    for (const h of HOMES) {
+      const key = `${h.id}:${r.at}`;
+      if (!save.owned.includes(h.id) || homePicks.has(key)) continue;
+      homePicks.add(key);
+      const q = homeSpot(h, k), obj = rewardObj(r);
+      if (r.kind === 'stand') { obj.rotation.y = h.faceYaw; C.addBox(q.x - 0.6, q.z - 0.6, q.x + 0.6, q.z + 0.6, 1.8); }
+      addPick({ kind: r.kind!, t: r.t, b: r.b, free: r.kind === 'stand', x: q.x, z: q.z }, obj, r.kind !== 'stand');
+    }
+  }
+  function paintGold() {
+    const c = '#e8b830';
+    if (blue.paint) { blue.paint.color.set(c); blue.paint.metalness = 0.7; blue.paint.roughness = 0.25; }
+    blue.paintBase.set(c);
+  }
+  const homeRewards = () => { for (const r of CAN_REWARDS) if (save.cans.length >= r.at) canReward(r, false); };
+  homeRewards();
+  if (save.goldBlue) paintGold();
+
+  // ---------- stunt ramps: hit one fast, fly, land it. Each spot pays once more the first time you clear it.
+  for (const r of RAMPS) scene.add(makeRamp(r));
+  function stuntLand(car: Veh, hardness: number) {
+    const L = car.launch; car.launch = null;
+    if (!L) return;
+    const dist = Math.hypot(car.x - L.x, car.z - L.z), air = car.airT;
+    if (air < 0.5 || dist < 8) return;
+    const clean = hardness < 13 && Math.abs(car.lat) < 4;
+    let bonus = Math.round(dist * 1.5 + air * 30);
+    if (clean) bonus = Math.round(bonus * 1.5);
+    save.jumps++; save.bestAir = Math.max(save.bestAir, +air.toFixed(1)); save.bestJump = Math.max(save.bestJump, Math.round(dist));
+    const ramp = RAMPS[L.ramp];
+    let first = '';
+    if (ramp && dist >= ramp.need && !save.stunts.includes(ramp.id)) {
+      save.stunts.push(ramp.id); bonus += 100;
+      first = ` · STUNT SPOT ${save.stunts.length}/${RAMPS.length}: ${ramp.name} +$100`;
+    }
+    save.cash += bonus; save.earned += bonus; writeSave(save);
+    toast(save.stunts.length === RAMPS.length && first ? 'EVERY STUNT SPOT CLEARED!' : clean ? 'BIG AIR, CLEAN LANDING!' : 'BIG AIR!', `${air.toFixed(1)} S IN THE AIR · ${Math.round(dist)} M · +$${bonus}${first}`, first ? 3600 : 2400);
+    Sound.sfx(first ? 'ding' : 'pickup', 0.6);
+  }
+
+  // ---------- your own notes on the map: pick the flag, tap a spot, write a few words
+  let pinMode = false, noteAt: { x: number; z: number; i: number } | null = null;
+  const NOTE_CHIPS = ['GOLD CAN?', 'JUMP', 'COME BACK', 'GOOD FOOD', 'SECRET', 'PARK HERE'];
+  $('noteChips').innerHTML = NOTE_CHIPS.map((c) => `<button data-chip="${c}">${c}</button>`).join('');
+  $('noteChips').addEventListener('click', (e) => { const c = (e.target as HTMLElement).dataset.chip; if (c) (($('noteText') as HTMLInputElement).value = c); });
+  const closeNote = () => { $('noteBox').style.display = 'none'; noteAt = null; ($('noteText') as HTMLInputElement).blur(); };
+  function openNote(x: number, z: number, i: number) {
+    noteAt = { x, z, i };
+    $('noteHead').textContent = i >= 0 ? 'YOUR NOTE' : 'PIN A NOTE HERE';
+    ($('noteText') as HTMLInputElement).value = i >= 0 ? save.notes[i].text : '';
+    $('noteDel').style.display = i >= 0 ? '' : 'none';
+    $('noteSave').textContent = i >= 0 ? 'SAVE' : 'PIN IT';
+    $('noteBox').style.display = 'flex';
+    if (!Input.touch) ($('noteText') as HTMLInputElement).focus();
+  }
+  $('zPin').addEventListener('click', () => { pinMode = !pinMode; $('zPin').classList.toggle('on', pinMode); refreshMap(); });
+  $('noteSave').addEventListener('click', () => {
+    if (!noteAt) return;
+    const text = (($('noteText') as HTMLInputElement).value || 'NOTE').toUpperCase().slice(0, 20);
+    if (noteAt.i >= 0) save.notes[noteAt.i].text = text;
+    else save.notes.push({ x: Math.round(noteAt.x), z: Math.round(noteAt.z), text });
+    if (save.notes.length > 30) save.notes.shift();
+    writeSave(save); closeNote(); pinMode = false; $('zPin').classList.remove('on'); Sound.sfx('blip', 0.4); refreshMap();
+  });
+  $('noteDel').addEventListener('click', () => { if (noteAt && noteAt.i >= 0) { save.notes.splice(noteAt.i, 1); writeSave(save); } closeNote(); Sound.sfx('whiff', 0.3); refreshMap(); });
+  $('noteCancel').addEventListener('click', closeNote);
+  ($('noteText') as HTMLInputElement).addEventListener('keydown', (e) => { if (e.key === 'Enter') $('noteSave').click(); if (e.key === 'Escape') closeNote(); });
   // cars you left in your garages come back where you left them
   for (const h of homes) {
     const g = save.garage[h.id];
@@ -1099,7 +1243,7 @@ async function boot() {
     if (!save.owned.includes(h.id)) {
       if (save.cash < h.price) { toast(`$${h.price} TO MOVE IN`, 'RUN RIBS, WIN SKATE JAMS, SAVE UP', 2000); Sound.sfx('whiff', 0.4); return; }
       save.cash -= h.price; save.owned.push(h.id); writeSave(save);
-      h.bayObj.visible = true; tagHome(h);
+      h.bayObj.visible = true; tagHome(h); homeRewards();
       h.ring.children.forEach((c) => ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).color.set('#3ae07a'));
       toast(`WELCOME HOME: ${h.name}`, 'REST HERE TO SAVE. PARK A CAR IN THE GARAGE BAY TO KEEP IT.', 3000); Sound.sfx('ding', 0.7);
       return;
@@ -1130,7 +1274,7 @@ async function boot() {
     const t = Math.floor(save.played), hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60);
     const rows: [string, string][] = [
       ['TIME IN THE CITY', `${hh}H ${String(mm).padStart(2, '0')}M`], ['WALKED', `${(save.walked / 1609).toFixed(1)} MI`], ['DROVE', `${(save.drove / 1609).toFixed(1)} MI`],
-      ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['GOLD CANS', `${save.cans.length}/${cans.length}`],
+      ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['GOLD CANS', `${save.cans.length}/${cans.length}`], ['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`], ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`],
       ['RIB RUNS', String(save.runs)], ['BEST RIB RUN', `$${save.bestRun}`], ['BEST SKATE JAM', save.bestJam.toLocaleString()], ['BEST COMBO', save.bestCombo.toLocaleString()],
       ['HIGHEST HEAT', String(save.maxHeat)], ['TIMES WRITTEN UP', String(save.writeups)], ['CAR WASHES', String(save.washes)],
       ['PLACES OWNED', `${save.owned.length}/${HOMES.length}`], ['CASH EARNED', `$${save.earned}`], ['CASH ON HAND', `$${save.cash}`],
@@ -1353,17 +1497,18 @@ async function boot() {
     // damage: a smoking engine is slower, a flat pulls to one side, a dead engine doesn't go at all
     const hurtK = car.dead ? 0 : car.dmg >= 70 ? 0.7 : car.dmg >= 40 ? 0.9 : 1;
     const top = car.model.top * (maneMode > 0 ? 1.3 : 1) * hurtK * (car.flat >= 0 ? 0.8 : 1), acc = car.model.accel * hurtK;
-    const thr = Input.y, hand = Input.isDown('brake');
+    // in the air the wheels have nothing to push on
+    const thr = car.air ? 0 : Input.y, hand = !car.air && Input.isDown('brake');
     const pull = car.flat >= 0 ? (car.model.wheels[car.flat].position.x > 0 ? -0.18 : 0.18) * Math.min(1, Math.abs(car.v) / 8) : 0;
     const steer = Math.max(-1, Math.min(1, Input.x + pull));
     if (car.dead) { if (thr > 0.3 && Math.random() < dt * 2) { Sound.sfx('whiff', 0.3, 0.6); toast('ENGINE\'S DONE', 'THIS ONE ISN\'T GOING ANYWHERE. GRAB ANOTHER RIDE.', 1500); } }
     else if (thr > 0.05) car.v += (car.v < 0 ? 22 : acc * (1 - Math.max(0, car.v) / (top * 1.05))) * thr * dt;
     if (thr < -0.05) car.v += (car.v > 0.5 ? -24 : -7) * -thr * dt * (car.v > -8 ? 1 : 0) * (car.dead && car.v <= 0.5 ? 0 : 1);
-    else if (thr <= 0.05 || car.dead) car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), (car.dead ? 6 : 3.5) * dt);
+    else if ((thr <= 0.05 || car.dead) && !car.air) car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), (car.dead ? 6 : 3.5) * dt);
     if (hand) car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), 16 * dt);
     car.v = Math.max(-8, Math.min(Math.max(top, 0.01), car.v));
     car.steer += (steer - car.steer) * Math.min(1, dt * 8);
-    const grip = Math.min(1, Math.abs(car.v) / 5);
+    const grip = car.air ? 0 : Math.min(1, Math.abs(car.v) / 5);
     const rate = car.steer * (hand ? 2.7 : 1.9) * H.turn * grip / (1 + Math.abs(car.v) / 40) * Math.sign(car.v || 1);
     car.yaw -= rate * dt;
     // the tires only hold so much: turning hands some of the speed to a sideways slide that the grip pulls back in.
@@ -1376,20 +1521,22 @@ async function boot() {
     const ox = car.x, oz = car.z;
     car.x += (Math.sin(car.yaw) * car.v + Math.cos(car.yaw) * car.lat) * dt; car.z += (Math.cos(car.yaw) * car.v - Math.sin(car.yaw) * car.lat) * dt;
     car.roll += ((car.steer * car.v) / 60 + car.lat * 0.01 - car.roll) * Math.min(1, dt * 6);
-    car.pitch += ((thr > 0 && !car.dead ? -0.015 : hand || thr < 0 ? 0.03 : 0) * Math.min(1, Math.abs(car.v) / 10) - car.pitch) * Math.min(1, dt * 5);
     const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
+    // nose up on a ramp, nose following the arc in the air
+    const slope = car.air ? Math.max(-0.5, Math.min(0.5, car.vy / Math.max(6, Math.abs(car.v)))) * 0.8 : (groundAt(car.x + fx, car.z + fz) - groundAt(car.x - fx, car.z - fz)) / 2;
+    car.pitch += ((thr > 0 && !car.dead ? -0.015 : hand || thr < 0 ? 0.03 : 0) * Math.min(1, Math.abs(car.v) / 10) - Math.atan(slope) - car.pitch) * Math.min(1, dt * (car.air ? 3 : 10));
     const half = car.model.length / 2 - 0.95;
     let hit = false, side = 0;
     for (const s of [half, -half]) {
       const p = { x: car.x + fx * s, z: car.z + fz * s };
-      const r = C.resolve(p, 1.05);
+      const r = C.resolve(p, 1.05, car.y);
       if (r.hit) { car.x += p.x - (car.x + fx * s); car.z += p.z - (car.z + fz * s); hit = true; side = Math.max(side, 1 - Math.abs(r.nx * fx + r.nz * fz)); }
     }
     // other cars: two circles each, front and back
     const circles = (x: number, z: number, yaw: number) => [[x + Math.sin(yaw) * 1.4, z + Math.cos(yaw) * 1.4], [x - Math.sin(yaw) * 1.4, z - Math.cos(yaw) * 1.4]];
     const mine = () => circles(car.x, car.z, car.yaw);
     const bump = (ox2: number, oz2: number, oyaw: number, onHit: () => void) => {
-      if (Math.hypot(car.x - ox2, car.z - oz2) > 7) return;
+      if (car.y > 1.4 || Math.hypot(car.x - ox2, car.z - oz2) > 7) return;
       for (const [ax, az] of mine()) for (const [bx, bz] of circles(ox2, oz2, oyaw)) {
         const dx = ax - bx, dz = az - bz, d = Math.hypot(dx, dz);
         if (d < 2.05 && d > 0.01) { car.x += (dx / d) * (2.05 - d); car.z += (dz / d) * (2.05 - d); hit = true; onHit(); }
@@ -1400,6 +1547,28 @@ async function boot() {
     for (const u of heat.units) bump(u.x, u.z, u.yaw, () => { if (hard && !u.leave && performance.now() > rammed) { rammed = performance.now() + 1500; addHeat(3); say('OFFICER', 'THAT\'S A CITY VEHICLE!', () => new THREE.Vector3(u.x, 2.6, u.z), 1600); } u.v *= 0.3; });
     for (const v of vehicles) if (v !== car) bump(v.x, v.z, v.yaw, () => { v.roll = 0.04; });
     car.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, car.x)); car.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, car.z));
+    // ramps: drive up the slope; the side or the back of one is a wall
+    let g = groundAt(car.x, car.z);
+    if (!car.air && g > car.y + 0.6) { car.x = ox; car.z = oz; hit = true; side = 1; g = groundAt(ox, oz); }
+    if (car.air) {
+      car.vy -= 15 * dt; car.y += car.vy * dt; car.airT += dt;
+      if (car.y <= g) {
+        const hard = -car.vy;
+        car.y = g; car.air = false; car.vy = 0;
+        if (hard > 13) { Sound.sfx('crash', Math.min(0.6, hard / 25)); shake = Math.min(1, hard / 18); damage(car, (hard - 13) * 2.2 / H.tough); car.v *= 0.85; }
+        else Sound.sfx('land', 0.5);
+        stuntLand(car, hard);
+      }
+    } else if (car.y - g > 0.35) {
+      // off the top of a ramp: keep the climb as lift, with a little extra for the fun of it
+      car.air = true; car.vy = Math.max(0, car.climb) * 1.3; car.airT = 0;
+      const a = rampAt(car.x - fx * 1.5, car.z - fz * 1.5);
+      car.launch = { x: car.x, z: car.z, ramp: a ? a.r.id : -1 };
+      Sound.sfx('boost', 0.4);
+    } else {
+      car.climb = car.climb * 0.5 + ((g - car.y) / Math.max(dt, 1e-3)) * 0.5;
+      car.y = g;
+    }
     if (hit) {
       const moved = Math.hypot(car.x - ox, car.z - oz) / Math.max(dt, 1e-3);
       const impact = Math.hypot(car.v, car.lat);
@@ -1505,7 +1674,7 @@ async function boot() {
   function exitCar() {
     const v = cur;
     mode = 'foot'; mane.root.visible = true;
-    const d = doorPos(v); P.x = d.x; P.z = d.z; P.yaw = v.yaw - Math.PI / 2; P.y = 0;
+    const d = doorPos(v); P.x = d.x; P.z = d.z; P.yaw = v.yaw - Math.PI / 2; P.y = groundAt(d.x, d.z);
     C.resolve(P, 0.42);
     $('speedo').style.display = 'none';
     Sound.engine(false);
@@ -1529,7 +1698,7 @@ async function boot() {
   function camera_(dt: number) {
     const a = actorPos();
     const tx = a.x, tz = a.z;
-    const ty = mode === 'car' ? 1.4 : 1.1 + P.y * (mode === 'board' ? 0.8 : 0.6);
+    const ty = mode === 'car' ? 1.4 + cur.y * 0.8 : 1.1 + P.y * (mode === 'board' ? 0.8 : 0.6);
     const dist = mode === 'car' ? 7.5 + cur.model.length * 0.3 + Math.abs(cur.v) * 0.08 : mode === 'board' ? 6.2 : 5.5;
     const yaw = mode === 'car' ? cur.yaw : mode === 'board' ? sk.yaw : P.yaw;
     const vel = mode === 'car' ? cur.v : mode === 'board' ? sk.v : 1;
@@ -1630,7 +1799,7 @@ async function boot() {
     P, get car() { return cur; }, run, jam, cans, sk, vehicles, traffic, ammo, picks, save, get carried() { return carried; }, get wpn() { return wpn; }, get hyd() { return hyd; }, set hyd(v: number) { hyd = v; }, get wheelOpen() { return wheelOpen; }, get mode() { return mode; },
     enterCar: () => enterCar(blue), exitCar, startRun, startJam, boardOn, boardOff, takeRide, camera, renderer, scene,
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },
-    heat, addHeat, washes, fits, homes, useHome, statsHtml, openMenu, closeMenu, get waypoint() { return waypoint; },
+    heat, addHeat, washes, fits, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, openMenu, closeMenu, get waypoint() { return waypoint; },
     damage, flatTire, repair, blue,
     setTime: (h: number) => { gameMin = h * 60; }, setWeather: (w: Weather) => { weather = w; weatherT = 9999; }, get wet() { return wet; }, set wet(v: number) { wet = v; }, get rainK() { return rainK; }, set rainK(v: number) { rainK = v; cloudK = v; },
     simDrive: (n: number, thr: number, steer: number, hand = false) => { if (hand) Input.press('brake'); for (let i = 0; i < n; i++) { Input.y = thr; Input.x = steer; driveCar(1 / 60); } if (hand) Input.release('brake'); Input.x = 0; Input.y = 0; const c = cur; return { x: +c.x.toFixed(1), z: +c.z.toFixed(1), v: +c.v.toFixed(1), lat: +c.lat.toFixed(2), yaw: +c.yaw.toFixed(2), dmg: Math.round(c.dmg), flat: c.flat, door: +c.doorOpen.toFixed(2), dead: c.dead }; },
