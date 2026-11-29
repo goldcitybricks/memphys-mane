@@ -1,5 +1,6 @@
 // Low-poly characters and cars, built from primitives. Everything faces +z.
 import * as THREE from 'three';
+import { makeClassic, type Arch } from './classic';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { memphysCanTex, signTex } from './textures';
 import { makeSkinned, walkSkinned, type PersonOpts, type SkinState } from './people';
@@ -7,6 +8,18 @@ import { makeSkinned, walkSkinned, type PersonOpts, type SkinState } from './peo
 const lam = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0, ...o });
 const shade = <T extends THREE.Object3D>(o: T) => { o.traverse((c) => { if ((c as THREE.Mesh).isMesh) { c.castShadow = true; c.receiveShadow = true; } }); return o; };
 
+// the classic-style Memphis people (classic.ts), on with ?classic while Jack signs off on the look
+let classicPeople = false;
+export function useClassicPeople(on: boolean) { classicPeople = on; }
+const STREET: Arch[] = ['churchLady', 'bluesFan', 'tigersFan', 'porchElder', 'jookin', 'student', 'skater', 'cruiser', 'jogger', 'office', 'bealePlayer', 'deacon', 'utility', 'nurse', 'mechanic', 'student', 'bluesFan', 'office'];
+function classicArch(seed: number, o: PersonOpts): Arch {
+  if (o.look === 'chef' || o.apron) return 'pitmaster';
+  if (o.look === 'doctor') return 'nurse';
+  if (o.look === 'worker') return seed % 2 ? 'mechanic' : 'utility';
+  if (o.look === 'suit') return 'deacon';
+  if (o.look === 'elder') return seed % 3 === 0 ? 'churchLady' : 'porchElder';
+  return STREET[((seed * 7919) >>> 0) % STREET.length];
+}
 export interface Rig { root: THREE.Group; body: THREE.Group; armL: THREE.Object3D; armR: THREE.Object3D; legL: THREE.Object3D; legR: THREE.Object3D; glow?: THREE.Mesh; skin?: SkinState }
 
 // MEMPHYS Mane, after Jack's mascot art: a cream MEMPHYS can with the face printed on it (the label is baked from
@@ -100,6 +113,7 @@ export function makeMane(): Rig {
 // people on the sidewalks: rounded limbs, a hoodie or tee, a head with hair or a cap
 // (once the rigged people have loaded, those are used instead: see people.ts)
 export function makePerson(seed: number, opts: PersonOpts = {}): Rig {
+  if (classicPeople) return makeClassic(classicArch(seed, opts), seed, opts.skin);
   const sk = makeSkinned(seed, opts);
   if (sk) return sk;
   const r = (n: number) => { seed = (seed * 9301 + 49297) % 233280; return Math.floor((seed / 233280) * n); };

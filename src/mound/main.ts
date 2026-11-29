@@ -17,6 +17,7 @@ import { animateWalk, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, make
 import { loadAssets, SUN_DIR } from './assets';
 import { attachHand, loadPeople, setPose, updatePeople } from './people';
 import { makeClassic, ARCHES } from './classic';
+import { useClassicPeople } from './models';
 import { setupGraphics } from './graphics';
 import { AMMO, BLASTERS, CARRY, Water, blasterIcons, makeAmmoCan, makeBlaster, makePack, type AmmoType, type WetHit } from './blasters';
 import { JAM_SPOT, Skater, heightAt, makeBoard } from './skate';
@@ -88,6 +89,7 @@ async function boot() {
 
   let A: Awaited<ReturnType<typeof loadAssets>>;
   // the rigged people load alongside; if they can't, the simple ones fill in
+  useClassicPeople(new URLSearchParams(location.search).has('classic'));
   const peopleP = new URLSearchParams(location.search).has('simple') ? Promise.resolve() : loadPeople(lowSpec).catch((e) => console.warn('people', e));
   try { A = await loadAssets(renderer, (f) => { $('loadP').textContent = `LOADING THE NEIGHBORHOOD... ${Math.round(f * 100)}%`; }); await peopleP; }
   catch { $('loadP').textContent = "COULDN'T LOAD THE NEIGHBORHOOD. CHECK YOUR CONNECTION AND RELOAD."; return; }
@@ -293,6 +295,12 @@ async function boot() {
     Sound.sfx('blip', 0.3);
   }
   let toastTimer = 0;
+  // RESPECT +: a chunky green pop when you do right by the neighborhood
+  let respectTimer = 0;
+  function respectPop() {
+    const el = $('respect'); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+    clearTimeout(respectTimer); respectTimer = window.setTimeout(() => el.classList.remove('pop'), 2400);
+  }
   function toast(big: string, small = '', ms = 2600) {
     $('toast').innerHTML = `${big}${small ? `<small>${small}</small>` : ''}`;
     $('toast').style.opacity = '1';
@@ -1441,6 +1449,7 @@ async function boot() {
     say('', 'OK, OK! I\'LL PICK IT UP!', () => new THREE.Vector3(p.x, 2.4, p.z), 2200);
     save.cash += 50; save.earned += 50; save.litter++; writeSave(save);
     toast('NEIGHBORHOOD HERO', 'LITTERBUG CAUGHT. KEEP ORANGE MOUND CLEAN · +$50', 2600); Sound.sfx('ding', 0.7); Sound.sfx('splash', 0.5);
+    respectPop();
     endLitter();
   }
 
@@ -1487,14 +1496,24 @@ async function boot() {
   // dollar bills on the sidewalk: walk (or drive) over them to grab them; they blow away after half a minute
   const billM = new THREE.MeshStandardMaterial({ color: '#5fae5a', roughness: 0.7, side: THREE.DoubleSide });
   const billG = new THREE.BoxGeometry(0.42, 0.015, 0.2);
-  const bills: { obj: THREE.Mesh; x: number; z: number; amt: number; until: number; vy: number; y: number }[] = [];
+  const bills: { obj: THREE.Mesh; glow: THREE.Sprite; x: number; z: number; amt: number; until: number; vy: number; y: number }[] = [];
+  // a soft green halo around dropped money, so you can spot it on the pavement
+  const cashGlowM = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!;
+    const gr = g.createRadialGradient(64, 64, 8, 64, 64, 62);
+    gr.addColorStop(0, 'rgba(120,255,120,0.04)'); gr.addColorStop(0.55, 'rgba(110,255,110,0.12)'); gr.addColorStop(0.74, 'rgba(140,255,140,0.32)'); gr.addColorStop(0.88, 'rgba(90,230,90,0.10)'); gr.addColorStop(1, 'rgba(60,200,60,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    return new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: true });
+  })();
   function dropCash(x: number, z: number, amt: number) {
     const n = Math.min(4, Math.max(1, Math.round(amt / 2)));
     for (let i = 0; i < n; i++) {
       const obj = new THREE.Mesh(billG, billM); obj.castShadow = true;
       const bx = x + (Math.random() - 0.5) * 1.6, bz = z + (Math.random() - 0.5) * 1.6;
       obj.position.set(bx, 1.2, bz); obj.rotation.y = Math.random() * 6; scene.add(obj);
-      bills.push({ obj, x: bx, z: bz, amt: i === 0 ? amt - (n - 1) : 1, until: performance.now() + 30000, vy: 1.5, y: 1.2 });
+      const glow = new THREE.Sprite(cashGlowM); glow.scale.setScalar(0.9); glow.position.set(bx, 1.2, bz); glow.renderOrder = 2; scene.add(glow);
+      bills.push({ obj, glow, x: bx, z: bz, amt: i === 0 ? amt - (n - 1) : 1, until: performance.now() + 30000, vy: 1.5, y: 1.2 });
     }
     Sound.sfx('pickup', 0.3, 1.4);
   }
@@ -1504,9 +1523,11 @@ async function boot() {
       if (b.y > 0.03) { b.vy -= 6 * dt; b.y = Math.max(0.03, b.y + b.vy * dt); b.obj.rotation.x = Math.sin(now / 120 + i) * 0.6; }
       else b.obj.rotation.x = 0;
       b.obj.position.y = b.y + (b.y <= 0.03 ? Math.abs(Math.sin(now / 400 + i)) * 0.05 : 0);
+      b.glow.position.y = b.obj.position.y + 0.12; b.glow.scale.setScalar(0.9 + Math.sin(now / 260 + i) * 0.06);
+      b.glow.material.opacity = b.until - now < 5000 ? 0.5 + 0.5 * Math.sin(now / 90) : 1; // blinks before it blows away
       const got = Math.hypot(b.x - a.x, b.z - a.z) < (mode === 'car' ? 3 : 1.5);
       if (got || now > b.until) {
-        b.obj.removeFromParent(); bills.splice(i, 1);
+        b.obj.removeFromParent(); b.glow.removeFromParent(); bills.splice(i, 1);
         if (got) {
           save.cash += b.amt; save.earned += b.amt; save.tips += b.amt;
           if (b.amt > 1 || !bills.length) toast(`+$${b.amt}`, 'A TIP FOR THE COOL-OFF', 900);
@@ -2331,7 +2352,7 @@ async function boot() {
     P, get car() { return cur; }, run, jam, cans, sk, vehicles, traffic, ammo, picks, save, get carried() { return carried; }, get wpn() { return wpn; }, get hyd() { return hyd; }, set hyd(v: number) { hyd = v; }, get wheelOpen() { return wheelOpen; }, get mode() { return mode; },
     enterCar: () => enterCar(blue), enterVeh: (v: Veh) => enterCar(v), exitCar, startRun, startJam, boardOn, boardOff, takeRide, camera, renderer, scene,
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },
-    heat, addHeat, washes, fits, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; },
+    heat, addHeat, washes, fits, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; },
     get idleT() { return idleT; }, set idleT(v: number) { idleT = v; },
     makeClassic, ARCHES, wetHit: (h: WetHit) => wetHit(h), get spills() { return spills.length; }, ffSpills: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { updateSpills(0.05); for (const c of traffic.cars) if (c.spill) c.spill = Math.max(0, c.spill - 0.05); } },
     damage, flatTire, repair, blue, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),

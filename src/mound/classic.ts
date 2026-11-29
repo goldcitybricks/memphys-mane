@@ -23,7 +23,8 @@ interface Spec {
   hair: Hair; hairC?: string; hat: Hat; hatC?: string; extras: Extra[];
 }
 
-const SKINS = ['#3b2416', '#4e2f1b', '#5e3a22', '#6b4226', '#7a4a2a', '#8d5a35', '#a86a40', '#c89070', '#e0b48e'];
+// mostly Black Memphis, deep to light brown, with some lighter folks in the mix
+const SKINS = ['#2e1b10', '#3b2416', '#4e2f1b', '#4e2f1b', '#5e3a22', '#5e3a22', '#6b4226', '#6b4226', '#7a4a2a', '#8d5a35', '#8d5a35', '#a86a40', '#c89070', '#e0b48e'];
 const pick = <T>(r: () => number, a: T[]) => a[Math.floor(r() * a.length)];
 
 // each type, with a little variety drawn from the seed
@@ -208,6 +209,7 @@ function hang(rTop: number, rBot: number, h: number, m: THREE.Material, sides = 
 export function makeClassic(arch: Arch, seed: number, skinOverride?: string): Rig {
   let st = (seed * 2654435761) >>> 0 || 1;
   const r = () => { st ^= st << 13; st >>>= 0; st ^= st >> 17; st ^= st << 5; st >>>= 0; return st / 4294967296; };
+  for (let i = 0; i < 6; i++) r(); // nearby seeds start out alike: stir first
   const s = spec(arch, r);
   const skin = skinOverride ?? pick(r, SKINS);
   const fat = s.build === 'heavy' ? 1.28 : s.build === 'thin' ? 0.88 : 1;
@@ -245,10 +247,11 @@ export function makeClassic(arch: Arch, seed: number, skinOverride?: string): Ri
     sk.scale.z = 0.8; sk.position.y = HIP - 0.22; body.add(sk);
   }
   // neck and head
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.05 * (fat > 1 ? 1.25 : 1), 0.06 * (fat > 1 ? 1.3 : 1), 0.1, 6), skinM); neck.position.y = SH + 0.07; body.add(neck);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06 * (fat > 1 ? 1.25 : 1), 0.07 * (fat > 1 ? 1.3 : 1), 0.12, 6), skinM); neck.position.y = SH + 0.08; body.add(neck);
   const headG = new THREE.SphereGeometry(0.112, 10, 8, -Math.PI / 2);
   const head = new THREE.Mesh(headG, mat({ map: paintFace(s, skin, r), roughness: 0.6 }));
-  head.scale.set(0.9, 1.12, 1); head.position.y = SH + 0.21; body.add(head);
+  head.scale.set(0.9, 1.12, 1); head.position.y = SH + 0.225;
+  const headFrom = body.children.length; body.add(head);
   const hairC = s.hairC ?? (s.extras.includes('gray') ? '#a8a49c' : '#14100c');
   const hairM = mat({ color: hairC, roughness: 1 });
   const hy = head.position.y;
@@ -286,8 +289,10 @@ export function makeClassic(arch: Arch, seed: number, skinOverride?: string): Ri
     const br = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.005, 0.005), gm); br.position.set(0, hy + 0.018, 0.11); body.add(br);
   }
 
+  // the head and everything on it a size up (the classic look has slightly big heads)
+  for (let i = headFrom; i < body.children.length; i++) { const o = body.children[i]; o.position.y = hy + (o.position.y - hy) * 1.12; o.position.x *= 1.12; o.position.z *= 1.12; o.scale.multiplyScalar(1.12); }
   // legs: one tapered piece from the hip, a shoe at the bottom
-  const legLen = HIP - 0.06, lr = 0.085 * fat * (s.bottom === 'sweats' || s.bottom === 'jeans' ? 1.06 : s.bottom === 'leggings' ? 0.85 : 1);
+  const legLen = HIP - 0.06, lr = 0.1 * fat * (s.bottom === 'sweats' || s.bottom === 'jeans' ? 1.06 : s.bottom === 'leggings' ? 0.85 : 1);
   const legM = s.top === 'coverall' ? pantsM : s.bottom === 'shorts' ? skinM : pantsM;
   const leg = () => {
     const g = new THREE.Group();
