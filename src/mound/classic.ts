@@ -9,16 +9,19 @@ import type { Rig } from './models';
 
 export type Arch =
   | 'churchLady' | 'deacon' | 'bluesFan' | 'tigersFan' | 'bealePlayer' | 'pitmaster' | 'porchElder' | 'jookin'
-  | 'mechanic' | 'utility' | 'nurse' | 'student' | 'skater' | 'cruiser' | 'jogger' | 'office';
-export const ARCHES: Arch[] = ['churchLady', 'deacon', 'bluesFan', 'tigersFan', 'bealePlayer', 'pitmaster', 'porchElder', 'jookin', 'mechanic', 'utility', 'nurse', 'student', 'skater', 'cruiser', 'jogger', 'office'];
+  | 'mechanic' | 'utility' | 'nurse' | 'student' | 'skater' | 'cruiser' | 'jogger' | 'office'
+  | 'barber' | 'mailCarrier' | 'busDriver' | 'gardener' | 'fisher' | 'choir' | 'bandMember' | 'guard'
+  | 'tourist' | 'artist' | 'courier' | 'hooper' | 'producer' | 'auntie' | 'uncle' | 'kid';
+export const ARCHES: Arch[] = ['churchLady', 'deacon', 'bluesFan', 'tigersFan', 'bealePlayer', 'pitmaster', 'porchElder', 'jookin', 'mechanic', 'utility', 'nurse', 'student', 'skater', 'cruiser', 'jogger', 'office',
+  'barber', 'mailCarrier', 'busDriver', 'gardener', 'fisher', 'choir', 'bandMember', 'guard', 'tourist', 'artist', 'courier', 'hooper', 'producer', 'auntie', 'uncle', 'kid'];
 
-type Top = 'tee' | 'hoodie' | 'jersey' | 'button' | 'coverall' | 'scrubs' | 'dress' | 'tank' | 'cardigan' | 'suit' | 'vest' | 'blouse';
+type Top = 'bandcoat' | 'tee' | 'hoodie' | 'jersey' | 'button' | 'coverall' | 'scrubs' | 'dress' | 'tank' | 'cardigan' | 'suit' | 'vest' | 'blouse';
 type Bottom = 'jeans' | 'slacks' | 'shorts' | 'sweats' | 'scrubs' | 'leggings' | 'skirt' | 'none';
 type Hair = 'fade' | 'afro' | 'braids' | 'bun' | 'bald' | 'locs' | 'waves' | 'puff' | 'short';
-type Hat = 'sunday' | 'fedora' | 'cap' | 'flatcap' | 'hard' | 'beanie' | 'durag' | 'band' | null;
-type Extra = 'apron' | 'backpack' | 'guitar' | 'cane' | 'glasses' | 'shades' | 'beard' | 'mustache' | 'goatee' | 'board' | 'chain' | 'hivis' | 'purse' | 'gray';
+type Hat = 'straw' | 'bucket' | 'shako' | 'bonnet' | 'sunday' | 'fedora' | 'cap' | 'flatcap' | 'hard' | 'beanie' | 'durag' | 'band' | null;
+type Extra = 'satchel' | 'rod' | 'camera' | 'box' | 'ball' | 'stole' | 'paint' | 'smock' | 'badge' | 'apron' | 'backpack' | 'guitar' | 'cane' | 'glasses' | 'shades' | 'beard' | 'mustache' | 'goatee' | 'board' | 'chain' | 'hivis' | 'purse' | 'gray';
 interface Spec {
-  fem: boolean; build: 'thin' | 'avg' | 'heavy'; age: 'young' | 'adult' | 'elder';
+  fem: boolean; build: 'thin' | 'avg' | 'heavy'; age: 'kid' | 'young' | 'adult' | 'elder';
   top: Top; topC: string; print?: string; printC?: string; bottom: Bottom; botC: string; shoeC: string;
   hair: Hair; hairC?: string; hat: Hat; hatC?: string; extras: Extra[];
 }
@@ -47,6 +50,22 @@ function spec(a: Arch, r: () => number): Spec {
     case 'cruiser': return { fem: false, build: v('avg', 'heavy'), age: v('adult', 'elder'), top: 'button', topC: v('#6a1a2a', '#e8e2d0', '#2a4a7a', '#c8a050'), bottom: 'slacks', botC: v('#e8e2d0', '#1a1a1a'), shoeC: v('#f0f0f0', '#5a2a1a'), hair: 'waves', hat: v('fedora', null), hatC: '#e8e2d0', extras: ['shades', 'chain', v<Extra>('mustache', 'goatee')] };
     case 'jogger': return { fem: r() < 0.6, build: 'thin', age: v('young', 'adult'), top: 'tank', topC: v('#f5c542', '#e04080', '#30b0e0'), bottom: v('leggings', 'shorts'), botC: '#1a1a1a', shoeC: v('#f0f0f0', '#e04040'), hair: v('bun', 'fade', 'braids'), hat: 'band', hatC: '#f0f0f0', extras: [] };
     case 'office': return { fem: r() < 0.6, build: v('avg', 'thin'), age: 'adult', top: v('blouse', 'button'), topC: v('#e8e2d0', '#a8c8e8', '#e8b8c8'), bottom: v('skirt', 'slacks'), botC: v('#2a2a32', '#5a4a3a'), shoeC: '#1a1a1a', hair: v('braids', 'bun', 'short', 'fade'), hat: null, extras: v<Extra[]>(['glasses'], []) };
+    case 'barber': return { fem: r() < 0.3, build: v('avg', 'heavy'), age: 'adult', top: 'button', topC: '#ecece6', bottom: 'slacks', botC: '#1a1a1a', shoeC: '#141414', hair: v('fade', 'waves', 'bald'), hat: null, extras: ['smock', v<Extra>('goatee', 'beard', 'mustache')] };
+    case 'mailCarrier': return { fem: r() < 0.5, build: v('avg', 'thin', 'heavy'), age: v('adult', 'elder'), top: 'button', topC: '#9ab4cc', bottom: v('shorts', 'slacks'), botC: '#2a3550', shoeC: '#141414', hair: v('short', 'braids', 'fade'), hat: v('straw', 'cap'), hatC: v('#d8c890', '#2a3550'), extras: ['satchel'] };
+    case 'busDriver': return { fem: r() < 0.4, build: v('avg', 'heavy'), age: v('adult', 'elder'), top: 'button', topC: '#5a6a80', bottom: 'slacks', botC: '#2a2a32', shoeC: '#141414', hair: v('short', 'fade', 'bun'), hat: v('cap', null), hatC: '#2a2a32', extras: ['badge', v<Extra>('glasses', 'mustache')] };
+    case 'gardener': return { fem: r() < 0.6, build: v('avg', 'heavy'), age: 'elder', top: v('tee', 'button'), topC: v('#c87878', '#e8d8a0', '#7a9a6a'), bottom: 'jeans', botC: '#4a5a7a', shoeC: '#3a2a1a', hair: 'short', hat: 'straw', hatC: '#d8c48a', extras: ['gray', 'apron'] };
+    case 'fisher': return { fem: r() < 0.2, build: v('avg', 'heavy'), age: v('adult', 'elder'), top: 'vest', topC: v('#6a6a3a', '#5a4a2a'), bottom: 'jeans', botC: '#3a4c6e', shoeC: '#3a2a1a', hair: 'short', hat: 'bucket', hatC: v('#8a8a5a', '#d8c890'), extras: ['rod', v<Extra>('beard', 'gray', 'mustache')] };
+    case 'choir': { const c = v('#6a1a2a', '#2a1a5a', '#1a4a3a'); return { fem: r() < 0.6, build: v('avg', 'heavy'), age: v('young', 'adult', 'elder'), top: 'dress', topC: c, bottom: 'none', botC: c, shoeC: '#141414', hair: v('short', 'bun', 'fade'), hat: null, extras: ['stole'] }; }
+    case 'bandMember': { const c = v('#1a2a6a', '#6a1a2a', '#1a5a3a'); return { fem: r() < 0.4, build: v('thin', 'avg'), age: 'young', top: 'bandcoat', topC: c, bottom: 'slacks', botC: c, shoeC: '#f0f0f0', hair: v('fade', 'braids'), hat: 'shako', hatC: c, extras: [] }; }
+    case 'guard': return { fem: r() < 0.3, build: v('avg', 'heavy'), age: 'adult', top: 'button', topC: '#1e1e24', print: 'SECURITY', printC: '#e8e8e8', bottom: 'slacks', botC: '#1a1a20', shoeC: '#0e0e0e', hair: v('fade', 'bald', 'short'), hat: v('cap', null), hatC: '#1a1a20', extras: ['badge'] };
+    case 'tourist': return { fem: r() < 0.5, build: v('avg', 'heavy'), age: v('adult', 'elder'), top: 'tee', topC: v('#e85a8a', '#4ac0c0', '#f5c542', '#ffffff'), print: v('I ♥ 901', 'BLUES', 'RIVER CITY'), printC: '#1a1a1a', bottom: 'shorts', botC: v('#c8b890', '#5a7a9a'), shoeC: '#f0f0f0', hair: v('short', 'bun'), hat: v('straw', 'bucket', 'cap'), hatC: v('#d8c48a', '#f0f0f0'), extras: ['camera', 'shades'] };
+    case 'artist': return { fem: r() < 0.5, build: 'thin', age: v('young', 'adult'), top: v('tee', 'coverall'), topC: v('#e8e2d0', '#3a4a5a', '#a87a4a'), bottom: v('jeans', 'none'), botC: '#3a4c6e', shoeC: v('#2a2a2a', '#e8e2d0'), hair: v('locs', 'afro', 'puff', 'bun'), hat: v('beanie', null), hatC: v('#c8a030', '#2a6a5a'), extras: ['paint', v<Extra>('glasses', 'goatee')] };
+    case 'courier': return { fem: r() < 0.3, build: v('avg', 'thin'), age: v('young', 'adult'), top: 'tee', topC: v('#6a4a2a', '#3a3a3a'), print: v('HAUL-IT', 'BLUFF BOX', ''), printC: '#f5c542', bottom: 'shorts', botC: '#4a3a2a', shoeC: '#1a1a1a', hair: v('fade', 'locs'), hat: v('cap', null), hatC: '#6a4a2a', extras: ['box'] };
+    case 'hooper': return { fem: r() < 0.25, build: v('thin', 'avg'), age: 'young', top: 'jersey', topC: v('#f0f0f0', '#c02020', '#1a1a1a'), print: String(v(0, 2, 3, 11, 23, 35)), printC: v('#1a1a1a', '#f5c542', '#f0f0f0'), bottom: 'shorts', botC: v('#1a1a1a', '#c02020', '#f0f0f0'), shoeC: v('#f0f0f0', '#e03030', '#1a1a1a'), hair: v('fade', 'braids', 'locs'), hat: v('band', null), hatC: '#f0f0f0', extras: ['ball'] };
+    case 'producer': return { fem: r() < 0.3, build: v('avg', 'heavy'), age: v('young', 'adult'), top: 'hoodie', topC: v('#1a1a1a', '#5a2a6a', '#2a2a3a'), print: v('NORTH MEM', 'SOUTH MEM', '38114', ''), printC: v('#e8c040', '#f0f0f0'), bottom: 'jeans', botC: '#1a1a22', shoeC: v('#f0f0f0', '#1a1a1a'), hair: v('locs', 'fade', 'waves'), hat: v('cap', 'durag', null), hatC: '#1a1a1a', extras: ['chain', 'shades'] };
+    case 'auntie': return { fem: true, build: v('avg', 'heavy'), age: 'adult', top: v('tee', 'tank'), topC: v('#e85a8a', '#8a5ac8', '#f0f0f0', '#e8a040'), bottom: v('leggings', 'sweats'), botC: v('#1a1a1a', '#5a5a62', '#8a2a4a'), shoeC: v('#e8b8c8', '#f0f0f0'), hair: v('braids', 'short'), hat: v('bonnet', null), hatC: v('#c83a8a', '#5a3ac8', '#e8c040'), extras: v<Extra[]>(['purse'], []) };
+    case 'uncle': return { fem: false, build: 'heavy', age: v('adult', 'elder'), top: v('tank', 'button'), topC: v('#f0f0f0', '#c8a050', '#5a8a5a'), bottom: 'shorts', botC: v('#6a5a3a', '#3a4c6e', '#2a2a2a'), shoeC: v('#f0f0f0', '#2a1a12'), hair: v('bald', 'short'), hat: v('flatcap', 'bucket', null), hatC: v('#f0f0f0', '#5a4a3a'), extras: [v<Extra>('mustache', 'beard', 'goatee'), v<Extra>('gray', 'shades')] };
+    case 'kid': return { fem: r() < 0.5, build: v('thin', 'avg'), age: 'kid', top: v('tee', 'hoodie', 'jersey'), topC: v('#e04040', '#30b0e0', '#f5c542', '#5ac85a', '#e85a8a'), print: v('901', '7', '1', ''), printC: '#f0f0f0', bottom: v('shorts', 'jeans', 'sweats'), botC: v('#2a3a5a', '#1a1a1a', '#5a5a62'), shoeC: v('#f0f0f0', '#e03030', '#30b0e0'), hair: v('puff', 'braids', 'fade', 'afro'), hat: null, extras: v<Extra[]>(['backpack'], [], ['ball']) };
   }
 }
 
@@ -115,6 +134,17 @@ function paintTop(s: Spec, skin: string, r: () => number) {
     g.fillStyle = shadeHex(s.topC, 0.75); g.beginPath(); g.ellipse(cx, 0, 18, 10, 0, 0, Math.PI * 2); g.fill();
     g.fillStyle = skin; g.beginPath(); g.ellipse(cx, 0, 14, 7, 0, 0, Math.PI * 2); g.fill();
   }
+  if (s.top === 'bandcoat') {
+    // marching band coat: gold braid across the chest, white cross belts, a stand-up collar
+    g.fillStyle = '#e8c040'; for (let y = 22; y < 90; y += 14) g.fillRect(cx - 26, y, 52, 3);
+    g.fillRect(cx - 2, 0, 4, H); g.fillRect(0, H - 10, W, 4);
+    g.fillStyle = '#f0f0f0'; g.save(); g.translate(cx, H / 2); g.rotate(0.6); g.fillRect(-4, -70, 8, 140); g.rotate(-1.2); g.fillRect(-4, -70, 8, 140); g.restore();
+    g.fillStyle = shadeHex(s.topC, 0.6); g.fillRect(0, 0, W, 7);
+  }
+  if (s.extras.includes('stole')) { g.fillStyle = '#e8c040'; g.fillRect(cx - 22, 0, 12, H); g.fillRect(cx + 10, 0, 12, H); }
+  if (s.extras.includes('smock')) { g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(0, 0, W, 6); g.fillStyle = '#2a2a2a'; g.font = 'bold 9px sans-serif'; g.textAlign = 'left'; g.fillText(pick(r, ['FRESH CUTS', 'CLEAN LINES', 'SHARP']), cx + 10, 30); }
+  if (s.extras.includes('badge')) { g.fillStyle = '#d8b040'; g.beginPath(); g.moveTo(cx - 30, 22); g.lineTo(cx - 20, 22); g.lineTo(cx - 20, 32); g.lineTo(cx - 25, 37); g.lineTo(cx - 30, 32); g.fill(); }
+  if (s.extras.includes('paint')) { for (let i = 0; i < 26; i++) { g.fillStyle = pick(r, ['#e04040', '#30b0e0', '#f5c542', '#5ac85a', '#e85a8a', '#f0f0f0']); g.beginPath(); g.arc(r() * W, r() * H, 1.5 + r() * 4, 0, Math.PI * 2); g.fill(); } }
   if (s.print) {
     g.fillStyle = s.printC ?? '#f0f0f0'; g.textAlign = 'center'; g.textBaseline = 'middle';
     const big = s.top === 'jersey';
@@ -283,6 +313,21 @@ export function makeClassic(arch: Arch, seed: number, skinOverride?: string): Ri
   } else if (s.hat === 'band') {
     const b = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.105, 0.03, 10, 1, true), mat({ color: s.hatC, side: THREE.DoubleSide })); b.position.y = hy + 0.04; body.add(b);
   }
+  if (s.hat === 'straw') {
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.25, 0.014, 14), hatM); brim.position.y = hy + 0.07; body.add(brim);
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.115, 0.08, 12), hatM); crown.position.y = hy + 0.11; body.add(crown);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.117, 0.117, 0.02, 12), mat({ color: pick(r, ['#8a2a2a', '#2a3a6a', '#1a1a1a']) })); band.position.y = hy + 0.085; body.add(band);
+  } else if (s.hat === 'bucket') {
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.125, 0.1, 10), hatM); crown.position.y = hy + 0.1; body.add(crown);
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.19, 0.05, 12, 1, true), mat({ color: s.hatC, side: THREE.DoubleSide })); brim.position.y = hy + 0.04; body.add(brim);
+  } else if (s.hat === 'shako') {
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.115, 0.22, 10), hatM); crown.position.y = hy + 0.15; body.add(crown);
+    const trim = new THREE.Mesh(new THREE.CylinderGeometry(0.127, 0.127, 0.025, 10), mat({ color: '#e8c040', metalness: 0.4, roughness: 0.4 })); trim.position.y = hy + 0.25; body.add(trim);
+    const bill = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.012, 0.08), mat({ color: '#0a0a0a', roughness: 0.3 })); bill.position.set(0, hy + 0.05, 0.13); body.add(bill);
+    const plume = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.2, 6), mat({ color: pick(r, ['#f0f0f0', '#e8c040', '#e04040']) })); plume.position.set(0, hy + 0.35, 0.02); plume.rotation.x = Math.PI; body.add(plume);
+  } else if (s.hat === 'bonnet') {
+    const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.14, 1), mat({ color: s.hatC, roughness: 0.35 })); b.scale.set(1, 0.85, 1.05); b.position.set(0, hy + 0.06, -0.03); body.add(b);
+  }
   if (s.extras.includes('glasses') || s.extras.includes('shades')) {
     const gm = mat({ color: s.extras.includes('shades') ? '#0a0a0a' : '#3a2a1a', roughness: 0.3, metalness: 0.2 });
     for (const d of [-1, 1]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.04, s.extras.includes('shades') ? 0.025 : 0.022, 0.006), gm); l.position.set(d * 0.032, hy + 0.012, 0.108); body.add(l); }
@@ -290,7 +335,8 @@ export function makeClassic(arch: Arch, seed: number, skinOverride?: string): Ri
   }
 
   // the head and everything on it a size up (the classic look has slightly big heads)
-  for (let i = headFrom; i < body.children.length; i++) { const o = body.children[i]; o.position.y = hy + (o.position.y - hy) * 1.12; o.position.x *= 1.12; o.position.z *= 1.12; o.scale.multiplyScalar(1.12); }
+  const hk = s.age === 'kid' ? 1.32 : 1.12;
+  for (let i = headFrom; i < body.children.length; i++) { const o = body.children[i]; o.position.y = hy + (o.position.y - hy) * hk; o.position.x *= hk; o.position.z *= hk; o.scale.multiplyScalar(hk); }
   // legs: one tapered piece from the hip, a shoe at the bottom
   const legLen = HIP - 0.06, lr = 0.1 * fat * (s.bottom === 'sweats' || s.bottom === 'jeans' ? 1.06 : s.bottom === 'leggings' ? 0.85 : 1);
   const legM = s.top === 'coverall' ? pantsM : s.bottom === 'shorts' ? skinM : pantsM;
@@ -336,9 +382,18 @@ export function makeClassic(arch: Arch, seed: number, skinOverride?: string): Ri
   }
   if (s.extras.includes('purse')) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.07), mat({ color: pick(r, ['#1a1a1a', '#e8e2d0', '#8a3a2a']), roughness: 0.4 })); p.position.set(0.02, -armLen + 0.1, 0.05); armL.add(p); }
   if (s.extras.includes('cane')) { const c = hang(0.012, 0.012, 0.85, mat({ color: '#3a2412' }), 5); c.position.set(0, -armLen - 0.05, 0.05); armR.add(c); }
+  if (s.extras.includes('satchel')) {
+    const bag = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.26, 0.32), mat({ color: '#3a2a1a', roughness: 0.6 })); bag.position.set(-shR - 0.06, HIP + 0.02, 0); body.add(bag);
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.72, 0.01), mat({ color: '#2a1a10' })); strap.position.set(0, (SH + HIP) / 2 + 0.05, 0.13 * fat); strap.rotation.z = 0.7; body.add(strap);
+  }
+  if (s.extras.includes('rod')) { const rod = hang(0.006, 0.012, 1.7, mat({ color: '#2a2a2a', roughness: 0.4 }), 4); rod.rotation.x = Math.PI - 0.5; rod.position.set(0, -armLen - 0.02, 0.04); armR.add(rod); }
+  if (s.extras.includes('camera')) { const cam = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.08, 0.06), mat({ color: '#1a1a1a', roughness: 0.3 })); cam.position.set(0, SH - 0.22, 0.15 * fat); body.add(cam); const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.04, 8), mat({ color: '#3a3a3a' })); lens.rotation.x = Math.PI / 2; lens.position.set(0, SH - 0.22, 0.19 * fat); body.add(lens); }
+  if (s.extras.includes('box')) { const bx = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.26, 0.28), mat({ color: '#b08a5a', roughness: 0.9 })); bx.position.set(0, HIP + 0.18, 0.3 * fat); body.add(bx); armL.rotation.x = armR.rotation.x = -0.9; }
+  if (s.extras.includes('ball')) { const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(0.12, 1), mat({ color: '#d86a20', roughness: 0.8 })); ball.position.set(0, -armLen - 0.12, 0.05); armR.add(ball); }
   if (s.extras.includes('board')) {
     const deck = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.78, 0.02), mat({ color: pick(r, ['#c03030', '#f5c542', '#1a1a1a', '#2a8a5a']) })); deck.position.set(0.02, -armLen + 0.12, -0.08); armR.add(deck);
   }
+  if (s.age === 'kid') body.scale.setScalar(0.64 + r() * 0.08);
   body.traverse((c) => { if ((c as THREE.Mesh).isMesh) { c.castShadow = true; c.receiveShadow = true; } });
   return { root, body, armL, armR, legL, legR };
 }

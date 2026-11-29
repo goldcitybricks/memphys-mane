@@ -89,8 +89,10 @@ async function boot() {
 
   let A: Awaited<ReturnType<typeof loadAssets>>;
   // the rigged people load alongside; if they can't, the simple ones fill in
-  useClassicPeople(new URLSearchParams(location.search).has('classic'));
-  const peopleP = new URLSearchParams(location.search).has('simple') ? Promise.resolve() : loadPeople(lowSpec).catch((e) => console.warn('people', e));
+  // the classic-style Memphis people are everyone now; ?oldpeople brings back the rigged models from before
+  const oldPeople = new URLSearchParams(location.search).has('oldpeople');
+  useClassicPeople(!oldPeople);
+  const peopleP = !oldPeople || new URLSearchParams(location.search).has('simple') ? Promise.resolve() : loadPeople(lowSpec).catch((e) => console.warn('people', e));
   try { A = await loadAssets(renderer, (f) => { $('loadP').textContent = `LOADING THE NEIGHBORHOOD... ${Math.round(f * 100)}%`; }); await peopleP; }
   catch { $('loadP').textContent = "COULDN'T LOAD THE NEIGHBORHOOD. CHECK YOUR CONNECTION AND RELOAD."; return; }
   $('loadP').textContent = 'BUILDING THE BLOCK...';

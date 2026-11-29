@@ -9,9 +9,10 @@ const lam = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardM
 const shade = <T extends THREE.Object3D>(o: T) => { o.traverse((c) => { if ((c as THREE.Mesh).isMesh) { c.castShadow = true; c.receiveShadow = true; } }); return o; };
 
 // the classic-style Memphis people (classic.ts), on with ?classic while Jack signs off on the look
-let classicPeople = false;
+let classicPeople = true;
 export function useClassicPeople(on: boolean) { classicPeople = on; }
-const STREET: Arch[] = ['churchLady', 'bluesFan', 'tigersFan', 'porchElder', 'jookin', 'student', 'skater', 'cruiser', 'jogger', 'office', 'bealePlayer', 'deacon', 'utility', 'nurse', 'mechanic', 'student', 'bluesFan', 'office'];
+const STREET: Arch[] = ['churchLady', 'bluesFan', 'tigersFan', 'porchElder', 'jookin', 'student', 'skater', 'cruiser', 'jogger', 'office', 'bealePlayer', 'deacon', 'utility', 'nurse', 'mechanic', 'student', 'bluesFan', 'office',
+  'barber', 'mailCarrier', 'busDriver', 'gardener', 'fisher', 'choir', 'bandMember', 'guard', 'tourist', 'artist', 'courier', 'hooper', 'producer', 'auntie', 'uncle', 'kid', 'auntie', 'hooper', 'producer', 'uncle', 'kid'];
 function classicArch(seed: number, o: PersonOpts): Arch {
   if (o.look === 'chef' || o.apron) return 'pitmaster';
   if (o.look === 'doctor') return 'nurse';

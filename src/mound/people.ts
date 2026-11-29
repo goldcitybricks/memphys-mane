@@ -178,7 +178,9 @@ export function setPose(r: Rig, p: Pose) {
   if (!s) {
     // the old primitive people: sitting is legs forward and the body lowered
     if (p === 'sit') { r.body.position.y = -0.45; r.legL.rotation.x = r.legR.rotation.x = -1.4; }
-    else if (p === 'walk') { r.body.position.y = 0; r.legL.rotation.x = r.legR.rotation.x = 0; }
+    else if (p === 'walk') { r.body.position.y = 0; r.body.rotation.x = 0; r.legL.rotation.x = r.legR.rotation.x = 0; r.armL.rotation.x = r.armR.rotation.x = 0; }
+    else if (p === 'flinch' || p === 'cheer') { r.armL.rotation.x = r.armR.rotation.x = p === 'cheer' ? -2.8 : -2.2; }
+    else if (p === 'pickup' || p === 'slump') { r.body.rotation.x = p === 'pickup' ? 0.6 : 0.3; }
     return;
   }
   if (s.pose !== p) { s.pose = p; s.poseT = 0; }
