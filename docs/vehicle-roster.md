@@ -9,40 +9,40 @@ Status: **in game** = built and on the streets, **planned** = in the roster data
 
 | Name | Status | What it does |
 |---|---|---|
-| BLUFF V8 | planned | Loud, long hood, loose rear. Feel every stab of throttle |
-| VELARI | planned | Low, wide, sharp. Mind the garage ramps |
-| FURNACE GT | planned | The fastest thing on four wheels. Brake early |
-| SUNLINER | planned | Light open roadster. Rotates quick, places easy |
+| BLUFF V8 | in game | Loud, long hood, loose rear. Feel every stab of throttle |
+| VELARI | in game | Low, wide, sharp. Mind the garage ramps |
+| FURNACE GT | in game | The fastest thing on four wheels. Brake early |
+| SUNLINER | in game | Light open roadster. Rotates quick, places easy |
 
 ## SUV & OFF-ROAD
 
 | Name | Status | What it does |
 |---|---|---|
 | YARDHAND | in game | Old work pickup. Boards, cones and tools in the bed |
-| PARKWAY XL | planned | Big family suv. Sits high, leans in the turns |
-| DELTA RESERVE | planned | Chunky tires, big clearance. Grass and rough lots are fine |
+| PARKWAY XL | in game | Big family suv. Sits high, leans in the turns |
+| DELTA RESERVE | in game | Chunky tires, big clearance. Grass and rough lots are fine |
 
 ## VAN
 
 | Name | Status | What it does |
 |---|---|---|
-| CARPOOL | planned | Front-drive minivan. Light steering, sliding doors |
-| WEEKENDER | planned | Old passenger van. Soft, floaty, lots of glass |
-| FREEZER BELL | planned | Ice-cream truck. Stop and ring the chime |
-| BLUFFWORKS | planned | Contractor van. Ladders up top, a crew at the job site |
-| PARCEL COMPACT | planned | Short cargo van. Fits the alleys |
+| CARPOOL | in game | Front-drive minivan. Light steering, sliding doors |
+| WEEKENDER | in game | Old passenger van. Soft, floaty, lots of glass |
+| FREEZER BELL | in game | Ice-cream truck. Stop and ring the chime |
+| BLUFFWORKS | in game | Contractor van. Ladders up top, a crew at the job site |
+| PARCEL COMPACT | in game | Short cargo van. Fits the alleys |
 | HAULWELL | in game | Full-size panel van. Wide turns, heavy stops |
-| LOCKBOX | planned | Armored cash truck. Heavy doors, slow off the line |
-| POCKET CIRCUIT VAN | planned | Hobby van. Park it at the lot to run the RC car |
+| LOCKBOX | in game | Armored cash truck. Heavy doors, slow off the line |
+| POCKET CIRCUIT VAN | in game | Hobby van. Park it at the lot to run the RC car |
 
 ## COUPE & COMPACT
 
 | Name | Status | What it does |
 |---|---|---|
-| SUNDAY CLASSIC | planned | Long personal-luxury coupe. Soft, slow and satisfying |
-| LEVEE COUPE | planned | Boxy cheap two-door. Somebody's favorite first car |
+| SUNDAY CLASSIC | in game | Long personal-luxury coupe. Soft, slow and satisfying |
+| LEVEE COUPE | in game | Boxy cheap two-door. Somebody's favorite first car |
 | TURNKEY | in game | Cheap little economy car. Easy to park, easy to replace |
-| TURNKEY AFTERHOURS | planned | Drives like a turnkey. The trunk is full of MEMPHYS water cases |
+| TURNKEY AFTERHOURS | in game | Drives like a turnkey. The trunk is full of MEMPHYS water cases |
 | BACKBEAT | in game | Rear-drive muscle. Push it and the tail comes around |
 
 ## SEDAN, WAGON & LIMO
@@ -50,30 +50,30 @@ Status: **in game** = built and on the streets, **planned** = in the roster data
 | Name | Status | What it does |
 |---|---|---|
 | GATEWAY | in game | The everyday sedan. Predictable, everywhere |
-| LONGROOF | planned | Old station wagon. Easygoing, room in the back |
-| EXECUTIVE | planned | Upscale four-door. Composed and quick |
-| MARQUEE | planned | Stretch limo. Plan your turns |
+| LONGROOF | in game | Old station wagon. Easygoing, room in the back |
+| EXECUTIVE | in game | Upscale four-door. Composed and quick |
+| MARQUEE | in game | Stretch limo. Plan your turns |
 
 ## INDUSTRIAL
 
 | Name | Status | What it does |
 |---|---|---|
-| IRON DECK | planned | Open-deck rig for the big stuff |
-| HUBRUNNER | planned | Highway tractor. Strong pull, huge turning circle |
-| DOCKHAND | planned | Medium box truck. Think before the driveway |
-| CROSSDOCK | planned | Big box truck. Tall, long stops |
+| IRON DECK | in game | Open-deck rig for the big stuff |
+| HUBRUNNER | in game | Highway tractor. Strong pull, huge turning circle |
+| DOCKHAND | in game | Medium box truck. Think before the driveway |
+| CROSSDOCK | in game | Big box truck. Tall, long stops |
 
 ## PUBLIC SERVICE
 
 | Name | Status | What it does |
 |---|---|---|
-| METER KING | planned | The reward cab. Tougher, quicker, gold roof light |
+| METER KING | in game | The reward cab. Tougher, quicker, gold roof light |
 | CITY LOOP | in game | Local bus. Run the loop: pull up at each stop and let them on |
-| CORNER CAB | planned | Old bulky taxi. Slow steering, soft ride |
-| GATE SHUTTLE | planned | Event coach. Pick up a group, drop them at the gate |
-| YELLOW FARE | planned | Taxi. Switch on the meter, take a fare |
+| CORNER CAB | in game | Old bulky taxi. Slow steering, soft ride |
+| GATE SHUTTLE | in game | Event coach. Pick up a group, drop them at the gate |
+| YELLOW FARE | in game | Taxi. Switch on the meter, take a fare |
 | MAIN LINE TROLLEY | planned | The main street trolley. It drives itself |
-| CLEAN SWEEP | planned | Garbage truck. Stops at every curb |
+| CLEAN SWEEP | in game | Garbage truck. Stops at every curb |
 
 ## MISCELLANEOUS
 
@@ -108,13 +108,13 @@ Status: **in game** = built and on the streets, **planned** = in the roster data
 
 | Name | Status | What it does |
 |---|---|---|
-| SWITCHYARD CREW CAB | planned | Lifted four-door pickup for a work crew |
-| BACKBEAT SIX | planned | The meet-night backbeat. Lower, louder, quicker |
-| HAULWELL LONG | planned | Extended crew van |
-| EXECUTIVE BLACKLINE | planned | Fleet-trim executive. Better brakes, firmer ride |
-| PRESS & FOLD | planned | Laundry delivery van. Stop and go |
-| DELTA COLD CHAIN | planned | Refrigerated seafood van. Hear the hum |
-| SUNLINER CLUB | planned | The club sunliner. Firmer, two-tone, special wheels |
+| SWITCHYARD CREW CAB | in game | Lifted four-door pickup for a work crew |
+| BACKBEAT SIX | in game | The meet-night backbeat. Lower, louder, quicker |
+| HAULWELL LONG | in game | Extended crew van |
+| EXECUTIVE BLACKLINE | in game | Fleet-trim executive. Better brakes, firmer ride |
+| PRESS & FOLD | in game | Laundry delivery van. Stop and go |
+| DELTA COLD CHAIN | in game | Refrigerated seafood van. Hear the hum |
+| SUNLINER CLUB | in game | The club sunliner. Firmer, two-tone, special wheels |
 | PORCHLIGHT | in game | Lowrider. Hold fire to lift the front, swap to lift the back, both to hop |
 
 ## AIRCRAFT
@@ -127,5 +127,5 @@ Status: **in game** = built and on the streets, **planned** = in the roster data
 | CHANNEL SEVEN | planned | News helicopter overhead |
 | METRO AIR | planned | Police helicopter |
 
-10 of 62 built.
+45 of 62 built.
 

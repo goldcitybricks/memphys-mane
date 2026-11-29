@@ -212,59 +212,385 @@ function makeMudlark(style: CarStyle): CarModel {
   return { root, wheels: [], front: [hl], brake, length: L, width: W, style, top: 13, accel: 5 };
 }
 
+// ---------- stage 3: the rest of the road roster
+
+// a painted name down both sides (fleet vans, contractors, the cold-chain truck)
+const signs = new Map<string, THREE.Texture>();
+function sideSign(c: CarModel, text: string, bg: string, fg: string, y: number, z: number, len: number, h = 0.42, x = c.width / 2 + 0.015) {
+  const key = text + bg + fg;
+  if (!signs.has(key)) signs.set(key, signTex(text, bg, fg, { w: 512, h: Math.round(512 * h / len) }));
+  const m = new THREE.MeshStandardMaterial({ map: signs.get(key)!, roughness: 0.6 });
+  for (const sx of [-1, 1]) { const pl = new THREE.Mesh(new THREE.PlaneGeometry(len, h), m); pl.rotation.y = sx * Math.PI / 2; pl.position.set(sx * x, y, z); c.root.add(pl); }
+}
+const steelM = () => lam('#3a3a40', { metalness: 0.7, roughness: 0.4 });
+const chromeM = () => lam('#e8e8f0', { metalness: 1, roughness: 0.15 });
+// side pipes, a wing, a roof light bar: small parts several of them share
+function wing(c: CarModel, y: number, color: string, w = 1.7) { const m = lam(color, { metalness: 0.3, roughness: 0.35 }); c.root.add(box(w, 0.05, 0.36, m, 0, y + 0.3, -c.length / 2 + 0.25)); for (const sx of [-0.6, 0.6]) c.root.add(box(0.06, 0.3, 0.18, m, sx * w / 1.7, y + 0.15, -c.length / 2 + 0.25)); }
+function sidePipes(c: CarModel) { for (const sx of [-1, 1]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.6, 8).rotateX(Math.PI / 2), chromeM()); p.position.set(sx * (c.width / 2 + 0.06), 0.32, -0.1); c.root.add(p); } }
+function roofBar(c: CarModel, y: number, color = '#ffb020') { c.root.add(box(1.2, 0.1, 0.22, lam(color, { emissive: color, emissiveIntensity: 0.5 }), 0, y + 0.06, 0.2)); }
+
+// BLUFF V8: front-engine sports car. Long hood, short tail, a big stripe and side exhausts
+function makeBluffV8(style: CarStyle, seed: number) {
+  const c = makeCar({ ...style, kind: 'coupe', prof: { L: 4.6, W: 1.92, base: 0.26, belt: 0.82, hood: [0.8, 0.78], cabin: [-1.45, -1.1, -0.35, 0.45], roof: 1.2, trunk: 0.86 }, wheel: 0.37 });
+  const st = lam(seed % 2 ? '#f4f4f0' : '#141418', { roughness: 0.4 });
+  c.root.add(box(0.5, 0.02, 1.85, st, 0, 0.815, 1.35), box(0.5, 0.02, 0.75, st, 0, 1.215, -0.72), box(0.5, 0.02, 0.8, st, 0, 0.87, -1.9));
+  sidePipes(c);
+  return optimizeCar(c);
+}
+// VELARI: the low, wide wedge. Pop-up-headlight nose, side intakes, a lip spoiler
+function makeVelari(style: CarStyle) {
+  const c = makeCar({ ...style, kind: 'coupe', prof: { L: 4.5, W: 2.0, base: 0.22, belt: 0.72, hood: [0.62, 0.58], cabin: [-1.25, -0.65, 0.35, 1.1], roof: 1.12, trunk: 0.8 }, wheel: 0.34 });
+  for (const sx of [-1, 1]) c.root.add(box(0.04, 0.22, 0.7, lam('#111114'), sx * (c.width / 2 - 0.02), 0.55, -0.9));
+  wing(c, 0.62, style.body, 1.6);
+  return optimizeCar(c);
+}
+// FURNACE GT: mid-engine, cab forward, engine vents behind the seats and a tall wing
+function makeFurnace(style: CarStyle) {
+  const c = makeCar({ ...style, kind: 'coupe', prof: { L: 4.65, W: 2.02, base: 0.2, belt: 0.7, hood: [0.55, 0.52], cabin: [-0.85, -0.4, 0.55, 1.3], roof: 1.1, trunk: 0.86 }, wheel: 0.35 });
+  for (let i = 0; i < 4; i++) c.root.add(box(1.3, 0.03, 0.08, lam('#111114'), 0, 0.875, -1.2 - i * 0.22));
+  wing(c, 0.95, '#141418', 1.9);
+  for (const w of c.wheels) if (w.position.z < 0) w.scale.x = 1.3;
+  return optimizeCar(c);
+}
+// SUNLINER: the light open roadster with round lamps; the CLUB one is two-tone with gold wheels and a light bar of chrome
+function makeSunliner(style: CarStyle, _seed: number, club = false) {
+  const c = makeCar({ ...style, kind: 'coupe', open: true, prof: { L: 4.0, W: 1.74, base: 0.26, belt: 0.8, hood: [0.76, 0.74], cabin: [-0.95, -0.6, -0.15, 0.45], roof: 1.18, trunk: 0.8 }, wheel: 0.33 });
+  for (const sx of [-1, 1]) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), new THREE.MeshStandardMaterial({ color: '#fff8e0', emissive: '#fff3c8', emissiveIntensity: 0.6 })); l.position.set(sx * 0.6, 0.72, 1.9); c.root.add(l); c.front.push(l); }
+  if (club) {
+    c.root.add(box(c.width + 0.02, 0.24, c.length - 0.5, lam('#141418', { metalness: 0.4, roughness: 0.3 }), 0, 0.42, 0)); // the lower tone
+    for (const w of c.wheels) w.add(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.29, 10).rotateZ(Math.PI / 2), lam('#f5c542', { metalness: 0.9, roughness: 0.2 })));
+    c.root.add(box(1.0, 0.04, 0.05, chromeM(), 0, 0.92, -1.0)); // a chrome roll hoop
+  }
+  return optimizeCar(c);
+}
+// PARKWAY XL: the big family SUV. Roof rails, a chrome grille, a third row of glass
+function makeParkway(style: CarStyle) {
+  const c = makeCar({ ...style, kind: 'suv', prof: { L: 5.25, W: 2.0, roof: 1.9, cabin: [-2.45, -2.4, 0.55, 1.1] }, wheel: 0.42 });
+  for (const sx of [-0.75, 0.75]) c.root.add(box(0.06, 0.06, 3.0, steelM(), sx, 1.98, -0.9));
+  c.root.add(box(1.0, 0.32, 0.04, chromeM(), 0, 0.88, c.length / 2 + 0.11));
+  return optimizeCar(c);
+}
+// DELTA RESERVE: the heavy civilian off-roader. Flat panels, huge tires, a grille guard, a spare on the back
+function makeDelta(style: CarStyle) {
+  const c = makeCar({ ...style, kind: 'suv', prof: { L: 4.9, W: 2.2, base: 0.62, belt: 1.3, hood: [1.27, 1.26], cabin: [-2.25, -2.2, 0.15, 0.6], roof: 1.98, trunk: 1.28 }, wheel: 0.5 });
+  for (const w of c.wheels) w.scale.x = 1.4;
+  const st = steelM();
+  for (const x of [-0.7, -0.25, 0.25, 0.7]) c.root.add(box(0.06, 0.7, 0.06, st, x, 1.0, c.length / 2 + 0.28));
+  c.root.add(box(1.6, 0.06, 0.06, st, 0, 1.33, c.length / 2 + 0.28), box(1.6, 0.06, 0.06, st, 0, 0.7, c.length / 2 + 0.28));
+  const spare = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.3, 16).rotateX(Math.PI / 2), lam('#141416', { roughness: 0.9 })); spare.position.set(0, 1.2, -c.length / 2 - 0.25); c.root.add(spare);
+  return optimizeCar(c);
+}
+// CARPOOL: the front-drive minivan. A sloped nose, a sliding-door track
+function makeCarpool(style: CarStyle) {
+  const c = makeCar({ ...style, kind: 'van', prof: { L: 4.9, W: 1.92, base: 0.35, belt: 1.0, hood: [0.95, 0.88], cabin: [-2.3, -2.2, 0.85, 1.75], roof: 1.78, trunk: 1.0 }, wheel: 0.36 });
+  for (const sx of [-1, 1]) c.root.add(box(0.02, 0.04, 1.6, lam('#141418'), sx * (c.width / 2 + 0.01), 1.05, -0.5));
+  return optimizeCar(c);
+}
+// WEEKENDER: the older passenger van. Two-tone, chrome bumpers, glass all round
+function makeWeekender(style: CarStyle) {
+  const c = makeCar({ ...style, roof: '#f2ead8', kind: 'van', prof: { L: 5.0, W: 2.0, cabin: [-2.4, -2.35, 1.2, 1.8], roof: 2.05 } });
+  for (const sx of [-1, 1]) c.root.add(box(0.02, 0.14, 4.6, lam('#f2ead8'), sx * (c.width / 2 + 0.01), 0.9, -0.1));
+  for (const sz of [-1, 1]) c.root.add(box(c.width + 0.06, 0.16, 0.12, chromeM(), 0, 0.5, sz * (c.length / 2 + 0.12)));
+  return optimizeCar(c);
+}
+// FREEZER BELL: the ice-cream truck. A tall box with a service window, a big cone up top, pastel bands
+function makeFreezerBell(style: CarStyle) {
+  const c = makeCar({ ...style, kind: 'van', prof: { L: 5.6, W: 2.1, cabin: [0.6, 0.7, 1.6, 2.1], roof: 2.1 } });
+  const body = lam(style.body, { roughness: 0.45 });
+  c.root.add(box(c.width - 0.04, 1.4, 3.3, body, 0, 1.75, -1.0));
+  for (const [y, col] of [[1.2, '#ff8ad8'], [1.35, '#5ce1ff'], [1.5, '#fff1a8']] as const) for (const sx of [-1, 1]) c.root.add(box(0.02, 0.12, 3.3, lam(col), sx * (c.width / 2 + 0.0), y, -1.0));
+  c.root.add(box(0.03, 0.75, 1.5, lam('#1a1a22'), -c.width / 2 - 0.005, 1.95, -0.9)); // the service window (curb side)
+  c.root.add(box(0.3, 0.05, 1.6, lam('#ff8ad8'), -c.width / 2 - 0.15, 2.4, -0.9)); // its awning
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.75, 12), lam('#d8a860')); cone.rotation.x = Math.PI; cone.position.set(0, 2.85, -1.2); c.root.add(cone);
+  const scoop = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), lam('#ffb8d8')); scoop.position.set(0, 3.3, -1.2); c.root.add(scoop);
+  sideSign(c, 'FREEZER BELL', '#f4f4f0', '#2a5bb8', 2.15, -1.0, 2.4, 0.4);
+  return optimizeCar(c);
+}
+// BLUFFWORKS: the contractor van. Orange stripe, ladders on the roof rack, the company name on the side
+function makeBluffworks(style: CarStyle) {
+  const c = makeCar({ ...style, kind: 'van', prof: { L: 5.4, W: 2.02, cabin: [-2.6, -2.55, 1.4, 1.95], roof: 2.15 } });
+  for (const sx of [-1, 1]) c.root.add(box(0.04, 0.95, 3.5, lam(style.body), sx * (c.width / 2 - 0.14), 1.6, -0.75));
+  sideSign(c, 'BLUFFWORKS · CONTRACTORS', '#ff7a1a', '#141418', 1.25, -0.6, 3.6, 0.34);
+  const al = lam('#c8ccd4', { metalness: 0.7, roughness: 0.3 }), st = steelM();
+  for (const z of [-2.0, 0.6]) c.root.add(box(1.8, 0.06, 0.06, st, 0, 2.27, z));
+  for (const x of [-0.45, 0.45]) { c.root.add(box(0.06, 0.06, 3.6, al, x - 0.15, 2.36, -0.7), box(0.06, 0.06, 3.6, al, x + 0.15, 2.36, -0.7)); for (let k = 0; k < 9; k++) c.root.add(box(0.3, 0.03, 0.03, al, x, 2.36, -2.4 + k * 0.42)); }
+  return optimizeCar(c);
+}
+// PARCEL COMPACT: the short cargo van. Blind sides, a high roof, a sliding door
+function makeParcelCompact(style: CarStyle, seed: number) {
+  const c = makeCar({ ...style, kind: 'van', prof: { L: 4.45, W: 1.88, base: 0.36, belt: 1.05, hood: [1.0, 0.92], cabin: [-2.1, -2.05, 0.75, 1.55], roof: 2.05, trunk: 1.05 }, wheel: 0.35 });
+  for (const sx of [-1, 1]) c.root.add(box(0.04, 0.9, 2.5, lam(style.body), sx * (c.width / 2 - 0.13), 1.55, -0.85));
+  if (seed % 2 === 0) sideSign(c, 'PARCEL · SAME DAY', '#f5c542', '#141418', 1.3, -0.8, 2.2, 0.3);
+  return optimizeCar(c);
+}
+// LOCKBOX: the armored cash truck. Thick plate, tiny windows, rivets, a gun-slot-free door (it's a water town)
+function makeLockbox(style: CarStyle) {
+  const c = makeCar({ ...style, kind: 'van', prof: { L: 5.8, W: 2.25, base: 0.5, belt: 1.35, hood: [1.25, 1.2], cabin: [1.1, 1.2, 2.0, 2.35], roof: 2.35, trunk: 1.35 }, wheel: 0.46 });
+  const plate = lam(style.body, { metalness: 0.5, roughness: 0.45 });
+  c.root.add(box(c.width - 0.02, 1.05, 4.0, plate, 0, 1.85, -0.95));
+  for (const sx of [-1, 1]) { for (let k = 0; k < 8; k++) c.root.add(box(0.03, 0.04, 0.04, chromeM(), sx * (c.width / 2 + 0.0), 2.3, -2.8 + k * 0.5)); c.root.add(box(0.03, 0.22, 0.4, lam('#1a2230', { metalness: 0.9, roughness: 0.1 }), sx * (c.width / 2), 1.95, -1.0)); }
+  sideSign(c, 'LOCKBOX SECURE', '#2a2a30', '#f5c542', 1.25, -1.0, 2.6, 0.3);
+  return optimizeCar(c);
+}
+// POCKET CIRCUIT VAN: the hobby shop's van. Checkered band, a little RC car on a roof sign
+function makePocketVan(style: CarStyle) {
+  const c = makeCar({ ...style, kind: 'van', prof: { L: 5.2, W: 2.0, cabin: [-2.5, -2.45, 1.35, 1.95], roof: 2.1 } });
+  for (const sx of [-1, 1]) c.root.add(box(0.04, 0.9, 3.3, lam(style.body), sx * (c.width / 2 - 0.14), 1.6, -0.7));
+  sideSign(c, 'POCKET CIRCUIT · RC RACING', '#141418', '#f5c542', 1.3, -0.6, 3.4, 0.36);
+  c.root.add(box(1.1, 0.18, 0.6, lam('#d42a2a'), 0, 2.3, -0.5), box(0.7, 0.12, 0.3, lam('#141418'), 0, 2.45, -0.55));
+  return optimizeCar(c);
+}
+// SUNDAY CLASSIC: the long personal-luxury coupe. Vinyl roof, opera windows, chrome everywhere
+function makeSundayClassic(style: CarStyle) {
+  const c = makeCar({ ...style, roof: '#f2ead8', kind: 'boxy', prof: { L: 5.5, W: 1.98, base: 0.32, belt: 0.96, hood: [0.94, 0.93], cabin: [-1.35, -0.95, 0.2, 0.95], roof: 1.4, trunk: 0.96 } });
+  for (const sx of [-1, 1]) c.root.add(box(0.02, 0.05, 5.0, chromeM(), sx * (c.width / 2 + 0.005), 0.7, 0));
+  c.root.add(box(0.9, 0.3, 0.06, chromeM(), 0, 0.72, c.length / 2 + 0.1));
+  return optimizeCar(c);
+}
+// LEVEE COUPE: the boxy, cheap two-door. Square everything, black bumpers
+function makeLeveeCoupe(style: CarStyle) {
+  const c = makeCar({ ...style, kind: 'coupe', prof: { L: 4.35, W: 1.74, base: 0.3, belt: 0.92, hood: [0.88, 0.87], cabin: [-1.3, -0.98, 0.18, 0.85], roof: 1.38, trunk: 0.9 }, wheel: 0.33 });
+  return optimizeCar(c);
+}
+// a MEMPHYS Water can as it really is: white, dark teal lettering, the bridge arch on top, waves and a little gold pyramid
+let waterCan: THREE.Texture | null = null;
+function waterCanTex() {
+  if (waterCan) return waterCan;
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 64; const g = cv.getContext('2d')!;
+  g.fillStyle = '#f4f4f0'; g.fillRect(0, 0, 128, 64);
+  g.strokeStyle = '#1e4a52'; g.lineWidth = 1.5;
+  for (const x0 of [0, 64]) {
+    g.beginPath(); g.moveTo(x0 + 6, 16); g.quadraticCurveTo(x0 + 20, 2, x0 + 32, 12); g.quadraticCurveTo(x0 + 44, 2, x0 + 58, 16); g.stroke();
+    g.fillStyle = '#1e4a52'; g.font = '900 11px Georgia, serif'; g.textAlign = 'center'; g.fillText('MEMPHYS', x0 + 32, 31);
+    g.font = '700 6px Georgia, serif'; g.fillText('PURE ARTESIAN', x0 + 32, 40); g.fillText('WATER', x0 + 32, 47);
+    g.beginPath(); for (let k = 0; k < 3; k++) { g.moveTo(x0 + 6, 52 + k * 3); g.quadraticCurveTo(x0 + 12, 50 + k * 3, x0 + 18, 52 + k * 3); } g.stroke();
+    g.fillStyle = '#c8a040'; g.beginPath(); g.moveTo(x0 + 40, 60); g.lineTo(x0 + 46, 50); g.lineTo(x0 + 52, 60); g.fill();
+  }
+  waterCan = new THREE.CanvasTexture(cv); waterCan.colorSpace = THREE.SRGBColorSpace;
+  return waterCan;
+}
+// an open cardboard tray of 24 cans (6 x 4), instanced-ish: one merged can geometry
+function waterCase() {
+  const g = new THREE.Group();
+  g.add(box(0.62, 0.08, 0.42, lam('#b88a5a', { roughness: 0.95 }), 0, 0.04, 0));
+  const canM = [lam('#f4f4f0', { map: waterCanTex(), roughness: 0.45, metalness: 0.2 }), lam('#d8d8dc', { metalness: 0.8, roughness: 0.3 }), lam('#d8d8dc', { metalness: 0.8, roughness: 0.3 })];
+  const cg = new THREE.CylinderGeometry(0.048, 0.048, 0.17, 10);
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) { const m = new THREE.Mesh(cg, canM); m.position.set(-0.25 + i * 0.1, 0.13, -0.15 + j * 0.1); g.add(m); }
+  return g;
+}
+// TURNKEY AFTERHOURS: a Turnkey with the trunk lid up and the trunk packed with cases of MEMPHYS Water
+function makeAfterhours(style: CarStyle, seed: number) {
+  const c = makeCar({ ...style, kind: 'sedan', prof: { L: 3.95, W: 1.7, base: 0.3, belt: 0.9, hood: [0.84, 0.82], cabin: [-1.55, -1.25, 0.25, 0.95], roof: 1.46, trunk: 0.88 }, wheel: 0.31 });
+  mismatchedCaps(c, seed); driveOutTag(c, 0.62);
+  // the open trunk: a dark well, the lid swung up, the cases stacked two high (and a few loose cans)
+  const z0 = -c.length / 2 + 0.2;
+  c.root.add(box(1.4, 0.04, 0.55, lam('#141418'), 0, 0.89, z0 + 0.25));
+  const lid = box(1.45, 0.05, 0.6, lam(style.body, { metalness: 0.35, roughness: 0.3 }), 0, 0, -0.3); const hinge = new THREE.Group(); hinge.add(lid); hinge.position.set(0, 0.92, z0 + 0.55); hinge.rotation.x = 1.25; c.root.add(hinge);
+  for (const [x, y] of [[-0.33, 0.9], [0.33, 0.9], [0, 1.08]]) { const k = waterCase(); k.position.set(x, y, z0 + 0.25); k.scale.setScalar(0.95); c.root.add(k); }
+  return optimizeCar(c);
+}
+// LONGROOF: the old station wagon, the roof run all the way back, wood on the sides of some
+function makeLongroof(style: CarStyle, seed: number) {
+  const c = makeCar({ ...style, kind: 'boxy', prof: { L: 5.35, W: 1.96, cabin: [-2.5, -2.4, 0.45, 1.2], roof: 1.48 } });
+  if (seed % 2 === 0) for (const sx of [-1, 1]) c.root.add(box(0.02, 0.36, 4.4, lam('#7a5232', { roughness: 0.8 }), sx * (c.width / 2 + 0.005), 0.66, -0.2));
+  c.root.add(box(0.06, 0.06, 2.4, steelM(), 0.7, 1.55, -1.0), box(0.06, 0.06, 2.4, steelM(), -0.7, 1.55, -1.0));
+  return optimizeCar(c);
+}
+// EXECUTIVE: the upscale four-door. Long, composed, a chrome grille and window trim; BLACKLINE is the fleet trim
+function makeExecutive(style: CarStyle, _seed: number, black = false) {
+  const c = makeCar({ ...style, kind: 'sedan', prof: { L: 4.95, W: 1.88, belt: 1.0, roof: 1.46, cabin: [-1.5, -1.0, 0.4, 1.35] }, wheel: 0.37 });
+  c.root.add(box(0.85, 0.24, 0.04, black ? lam('#0a0a0c', { metalness: 0.8, roughness: 0.2 }) : chromeM(), 0, 0.72, c.length / 2 + 0.11));
+  for (const sx of [-1, 1]) c.root.add(box(0.02, 0.03, 2.8, chromeM(), sx * (c.width / 2 - 0.14), 1.0, -0.05));
+  if (black) {
+    for (const w of c.wheels) w.add(new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.29, 12).rotateZ(Math.PI / 2), lam('#0a0a0c', { metalness: 0.6, roughness: 0.3 })));
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.6), lam('#111114')); ant.position.set(0, 1.75, -1.2); c.root.add(ant);
+  }
+  return optimizeCar(c);
+}
+// MARQUEE: the stretch limo. A long middle with extra windows and an extra pillar per side
+function makeMarquee(style: CarStyle) {
+  const c = makeCar({ ...style, kind: 'boxy', prof: { L: 8.2, W: 2.0, cabin: [-2.7, -2.35, 1.3, 2.0], roof: 1.46 } });
+  const paint = lam(style.body, { metalness: 0.4, roughness: 0.25 });
+  for (const sx of [-1, 1]) for (const z of [-1.2, -0.1, 0.9]) c.root.add(box(0.07, 0.48, 0.12, paint, sx * (c.width / 2 - 0.15), 1.22, z));
+  for (const sx of [-1, 1]) c.root.add(box(0.02, 0.04, 7.6, chromeM(), sx * (c.width / 2 + 0.005), 0.75, 0));
+  return optimizeCar(c);
+}
+// the industrial cab: a boxy cab-over, then whatever's behind it
+function cabOver(style: CarStyle, L: number, W: number, cabColor: string) {
+  const half = L / 2;
+  const c = makeCar({ ...style, body: cabColor, kind: 'van', prof: { L, W, base: 0.5, belt: 1.35, hood: [1.3, 1.25], cabin: [half - 2.1, half - 2.0, half - 0.35, half - 0.12], roof: 2.6, trunk: 1.3 }, wheel: 0.5 });
+  c.style = style;
+  return c;
+}
+// IRON DECK: the open-deck rig. A flat steel deck, a stack of beams and a little yellow loader chained down
+function makeIronDeck(style: CarStyle) {
+  const c = cabOver(style, 8.4, 2.4, style.body);
+  const st = steelM(), y = 1.35;
+  c.root.add(box(2.4, 0.12, 6.0, lam('#2a2a30', { metalness: 0.6 }), 0, y, -1.15));
+  for (let k = 0; k < 3; k++) c.root.add(box(0.3, 0.3, 4.2, lam('#8a3a2a', { metalness: 0.5 }), -0.7 + k * 0.35, y + 0.21 + (k % 2) * 0.05, -2.2));
+  c.root.add(box(1.0, 0.7, 1.3, lam('#f5c542'), 0.55, y + 0.41, -0.6), box(0.9, 0.5, 0.2, lam('#f5c542'), 0.55, y + 0.3, 0.2));
+  c.root.add(box(2.4, 0.9, 0.08, st, 0, y + 0.45, 1.9)); // headache rack
+  return optimizeCar(c);
+}
+// HUBRUNNER: the highway tractor, no trailer. Long nose, a sleeper, twin stacks, the fifth wheel
+function makeHubrunner(style: CarStyle) {
+  const c = makeCar({ ...style, kind: 'van', prof: { L: 7.0, W: 2.45, base: 0.6, belt: 1.55, hood: [1.5, 1.45], cabin: [-0.2, -0.1, 1.15, 1.55], roof: 2.85, trunk: 1.4 }, wheel: 0.52 });
+  c.root.add(box(2.3, 1.4, 1.4, lam(style.body), 0, 2.2, -0.95)); // the sleeper
+  for (const sx of [-1, 1]) { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 2.2, 10), chromeM()); st.position.set(sx * 1.1, 2.7, -0.15); c.root.add(st); }
+  c.root.add(new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.12, 16), steelM()).translateY(1.25).translateZ(-2.6));
+  c.root.add(box(1.2, 0.6, 0.05, chromeM(), 0, 1.0, c.length / 2 + 0.11));
+  return optimizeCar(c);
+}
+// DOCKHAND / CROSSDOCK: medium and big box trucks. The big one is taller and longer, with a roll door and a lift gate
+function makeBoxTruck(style: CarStyle, big: boolean, signText = '') {
+  const L = big ? 9.6 : 7.2, W = big ? 2.5 : 2.3;
+  const c = cabOver(style, L, W, '#e8e8ee');
+  const bh = big ? 2.9 : 2.3, bl = L - 2.4;
+  c.root.add(box(W, bh, bl, lam(style.body, { roughness: 0.55 }), 0, 1.0 + bh / 2, -L / 2 + bl / 2 + 0.05));
+  for (let k = 0; k < 6; k++) c.root.add(box(W - 0.3, 0.02, 0.03, lam('#a8a8b0'), 0, 1.2 + k * bh / 6.5, -L / 2 - 0.0));
+  if (big) c.root.add(box(W - 0.2, 0.08, 0.8, steelM(), 0, 0.6, -L / 2 - 0.4));
+  if (signText) sideSign(c, signText, '#f4f4f0', '#2a5bb8', 1.0 + bh * 0.62, -L / 2 + bl / 2, bl * 0.8, 0.5, W / 2 + 0.02);
+  return optimizeCar(c);
+}
+// CLEAN SWEEP: the garbage truck. A tall green body that tapers back, the packer at the rear
+function makeCleanSweep(style: CarStyle) {
+  const c = cabOver(style, 8.6, 2.45, '#f2f2f0');
+  c.root.add(box(2.45, 2.4, 4.6, lam(style.body), 0, 2.2, -1.2));
+  c.root.add(box(2.3, 2.0, 1.5, lam('#3a3a40', { metalness: 0.5 }), 0, 1.9, -4.0));
+  sideSign(c, 'CLEAN SWEEP · CITY SANITATION', '#f2f2f0', '#2a6a3a', 2.4, -1.2, 4.0, 0.42, 1.24);
+  return optimizeCar(c);
+}
+// the city's cabs: CORNER CAB (old and bulky), YELLOW FARE (the standard sedan), METER KING (gold, the reward cab)
+let taxiSign: THREE.Texture | null = null;
+function cabRoof(c: CarModel, y: number, gold = false) {
+  taxiSign ??= signTex('TAXI', '#141418', '#f5c542', { w: 128, h: 40 });
+  const m = new THREE.MeshStandardMaterial({ map: taxiSign, emissive: gold ? '#ffcc33' : '#ffffff', emissiveMap: taxiSign, emissiveIntensity: gold ? 1.2 : 0.6 });
+  const sgn = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.22, 0.28), [lam('#141418'), lam('#141418'), lam(gold ? '#f5c542' : '#f4f4f0'), lam('#141418'), m, m]); sgn.position.set(0, y + 0.14, -0.1); c.root.add(sgn);
+}
+function makeCornerCab(style: CarStyle) {
+  const c = makeCar({ ...style, kind: 'boxy', prof: { L: 5.3, W: 1.98 } });
+  cabRoof(c, 1.48);
+  // a checkered band down each side
+  for (const sx of [-1, 1]) for (let k = 0; k < 20; k++) for (const row of [0, 1]) if ((k + row) % 2 === 0) c.root.add(box(0.02, 0.09, 0.23, lam('#141418'), sx * (c.width / 2 + 0.01), 0.68 + row * 0.09, -2.2 + k * 0.23));
+  return optimizeCar(c);
+}
+function makeYellowFare(style: CarStyle) {
+  const c = makeCar({ ...style, kind: 'sedan', prof: { L: 4.75, W: 1.84 } });
+  cabRoof(c, 1.45);
+  sideSign(c, 'YELLOW FARE · 901', style.body, '#141418', 0.72, -0.1, 2.2, 0.22, c.width / 2 + 0.0);
+  return optimizeCar(c);
+}
+function makeMeterKing(style: CarStyle) {
+  const c = makeCar({ ...style, roof: '#141418', kind: 'sedan', prof: { L: 4.9, W: 1.9, belt: 1.0, roof: 1.46 }, wheel: 0.38 });
+  cabRoof(c, 1.46, true);
+  for (const sx of [-1, 1]) c.root.add(box(0.02, 0.1, 4.4, lam('#141418'), sx * (c.width / 2 + 0.01), 0.72, 0), box(0.025, 0.04, 4.4, lam('#fff1a8', { metalness: 0.8 }), sx * (c.width / 2 + 0.012), 0.82, 0));
+  for (const w of c.wheels) w.add(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.29, 12).rotateZ(Math.PI / 2), lam('#f5c542', { metalness: 0.9, roughness: 0.2 })));
+  return optimizeCar(c);
+}
+// GATE SHUTTLE: the event coach. Taller than the City Loop, a high glass band, luggage bays, an event sign up front
+function makeGateShuttle(style: CarStyle) {
+  const c = makeCar({ ...style, kind: 'van', roof: '#f2f2f0', prof: { L: 12.2, W: 2.55, base: 0.6, belt: 1.75, hood: [1.7, 1.65], cabin: [-5.9, -5.95, 5.7, 5.8], roof: 3.4, trunk: 1.75 }, wheel: 0.52 });
+  const paint = lam(style.body);
+  for (const sx of [-1, 1]) {
+    for (let z = -5.0; z < 5.2; z += 1.7) c.root.add(box(0.06, 1.6, 0.14, paint, sx * (c.width / 2 - 0.14), 2.58, z));
+    for (let z = -3.5; z < 3; z += 2.2) c.root.add(box(0.02, 0.9, 1.9, lam('#c8ccd4', { metalness: 0.6 }), sx * (c.width / 2 + 0.01), 1.1, z));
+  }
+  sideSign(c, 'GATE SHUTTLE · EVENT DAY', '#f5c542', '#141418', 1.78, 0, 5.0, 0.3);
+  return optimizeCar(c);
+}
+// SWITCHYARD CREW CAB: the lifted four-door crew pickup (a fictional rail-yard crew): tall, a roof light bar, the crew's orange
+function makeSwitchyard(style: CarStyle) {
+  const c = makeCar({ ...style, kind: 'pickup', prof: { L: 6.0, W: 2.1, base: 0.8, belt: 1.5, hood: [1.45, 1.42], cabin: [-0.75, -0.65, 0.75, 1.3], roof: 2.18, trunk: 1.5 }, wheel: 0.52 });
+  for (const w of c.wheels) w.scale.x = 1.3;
+  roofBar(c, 2.2);
+  sideSign(c, 'SWITCHYARD CREW', '#ff7a1a', '#141418', 1.2, 0.3, 1.9, 0.26);
+  for (const sx of [-1, 1]) c.root.add(box(0.18, 0.05, 2.0, steelM(), sx * (c.width / 2 + 0.06), 0.72, 0.25)); // running boards
+  return optimizeCar(c);
+}
+// BACKBEAT SIX: the meet-night Backbeat. Slammed on smaller wheels, a hood blower, side pipes
+function makeBackbeatSix(style: CarStyle, seed: number) {
+  const c = makeCar({ ...style, kind: 'coupe', prof: { L: 4.95, W: 1.92, base: 0.2, belt: 0.8, hood: [0.78, 0.77], cabin: [-1.45, -1.0, -0.15, 0.75], roof: 1.2, trunk: 0.82 }, wheel: 0.34 });
+  c.root.add(box(0.55, 0.28, 0.6, chromeM(), 0, 0.92, 1.3), box(0.6, 0.12, 0.3, lam('#141418'), 0, 1.1, 1.35));
+  sidePipes(c);
+  for (const w of c.wheels) if (w.position.z < 0) w.scale.x = 1.35;
+  if (seed % 2) c.root.add(box(1.8, 0.05, 0.25, lam('#141418'), 0, 0.88, -c.length / 2 + 0.15));
+  return optimizeCar(c);
+}
+// HAULWELL LONG: the extended, high-roof crew van with windows down the side and a painted band
+function makeHaulwellLong(style: CarStyle) {
+  const c = makeCar({ ...style, kind: 'van', prof: { L: 6.7, W: 2.05, cabin: [-3.25, -3.2, 2.0, 2.55], roof: 2.55 } });
+  for (const sx of [-1, 1]) c.root.add(box(0.02, 0.3, 6.2, lam('#141418'), sx * (c.width / 2 + 0.01), 0.95, -0.2));
+  return optimizeCar(c);
+}
+// PRESS & FOLD: the little laundry delivery van. Light blue, a hanger on the sign
+function makePressFold(style: CarStyle) {
+  const c = makeCar({ ...style, kind: 'van', prof: { L: 4.45, W: 1.86, base: 0.36, belt: 1.05, hood: [1.0, 0.92], cabin: [-2.1, -2.05, 0.75, 1.55], roof: 2.0, trunk: 1.05 }, wheel: 0.35 });
+  for (const sx of [-1, 1]) c.root.add(box(0.04, 0.9, 2.5, lam(style.body), sx * (c.width / 2 - 0.13), 1.55, -0.85));
+  sideSign(c, 'PRESS & FOLD · CLEANERS', '#f4f4f0', '#2a5bb8', 1.5, -0.8, 2.3, 0.34);
+  return optimizeCar(c);
+}
+// DELTA COLD CHAIN: the refrigerated seafood van. The reefer unit sits over the cab; a fish on the sign
+function makeColdChain(style: CarStyle) {
+  const c = cabOver(style, 6.4, 2.2, '#f4f4f6');
+  c.root.add(box(2.2, 2.1, 4.1, lam(style.body), 0, 2.05, -1.1));
+  c.root.add(box(1.5, 0.6, 0.35, lam('#c8ccd4', { metalness: 0.6 }), 0, 2.85, 1.1)); // the reefer unit
+  sideSign(c, 'DELTA COLD CHAIN · FRESH CATCH', '#2a5bb8', '#f4f4f6', 2.1, -1.1, 3.8, 0.45, 1.12);
+  return optimizeCar(c);
+}
+
 // ---------- the roster: 62 slots, in the order of Jack's list
 
 const S = (id: string, name: string, cat: Cat, base: CarStyle['kind'], paints: string[], tip: string, h: Handling, more: Partial<Spec> = {}): Spec => ({ id, name, cat, base, paints, tip, h, built: false, ...more });
 const BIG = { zones: { 'THE FAIRGROUNDS': 2 } };
 export const ROSTER: Spec[] = [
   // Sports cars · 4
-  S('bluff-v8', 'BLUFF V8', 'SPORTS', 'coupe', ['#c8202a', '#f5c542', '#1a1a22'], 'LOUD, LONG HOOD, LOOSE REAR. FEEL EVERY STAB OF THROTTLE', { top: 34, accel: 14, turn: 1.12, grip: 0.78, tough: 0.9, loose: 0.45 }, { where: { traffic: 0.4, roads: [[/Riverside/, 4]], night: 1.5 } }),
-  S('velari', 'VELARI', 'SPORTS', 'coupe', ['#e8e8ee', '#ff7a1a', '#2a2a30'], 'LOW, WIDE, SHARP. MIND THE GARAGE RAMPS', { top: 36, accel: 15, turn: 1.3, grip: 1.25, tough: 0.7 }, { where: { traffic: 0.25, zones: { DOWNTOWN: 4, RIVERFRONT: 3 } } }),
-  S('furnace-gt', 'FURNACE GT', 'SPORTS', 'coupe', ['#f5c542', '#8a1a1a'], 'THE FASTEST THING ON FOUR WHEELS. BRAKE EARLY', { top: 42, accel: 17, turn: 1.15, grip: 1.1, tough: 0.7, brake: 0.7 }, { where: { traffic: 0.05, night: 3 } }),
-  S('sunliner', 'SUNLINER', 'SPORTS', 'coupe', ['#3a8ad4', '#e8d7a0', '#2a8a4a'], 'LIGHT OPEN ROADSTER. ROTATES QUICK, PLACES EASY', { top: 31, accel: 13, turn: 1.4, grip: 1.05, tough: 0.65 }, { where: { traffic: 0.4, zones: { 'OVERTON PARK': 3, MIDTOWN: 1.5 }, day: 1.5 } }),
+  S('bluff-v8', 'BLUFF V8', 'SPORTS', 'coupe', ['#c8202a', '#f5c542', '#1a1a22'], 'LOUD, LONG HOOD, LOOSE REAR. FEEL EVERY STAB OF THROTTLE', { top: 34, accel: 14, turn: 1.12, grip: 0.78, tough: 0.9, loose: 0.45 }, { built: true, make: makeBluffV8, where: { traffic: 0.4, roads: [[/Riverside/, 4]], night: 1.5 } }),
+  S('velari', 'VELARI', 'SPORTS', 'coupe', ['#e8e8ee', '#ff7a1a', '#2a2a30'], 'LOW, WIDE, SHARP. MIND THE GARAGE RAMPS', { top: 36, accel: 15, turn: 1.3, grip: 1.25, tough: 0.7 }, { built: true, make: makeVelari, where: { traffic: 0.25, zones: { DOWNTOWN: 4, RIVERFRONT: 3 } } }),
+  S('furnace-gt', 'FURNACE GT', 'SPORTS', 'coupe', ['#f5c542', '#8a1a1a'], 'THE FASTEST THING ON FOUR WHEELS. BRAKE EARLY', { top: 42, accel: 17, turn: 1.15, grip: 1.1, tough: 0.7, brake: 0.7 }, { built: true, make: makeFurnace, where: { traffic: 0.05, night: 3 } }),
+  S('sunliner', 'SUNLINER', 'SPORTS', 'coupe', ['#3a8ad4', '#e8d7a0', '#2a8a4a'], 'LIGHT OPEN ROADSTER. ROTATES QUICK, PLACES EASY', { top: 31, accel: 13, turn: 1.4, grip: 1.05, tough: 0.65 }, { built: true, make: (st: CarStyle, sd: number) => makeSunliner(st, sd), where: { traffic: 0.4, zones: { 'OVERTON PARK': 3, MIDTOWN: 1.5 }, day: 1.5 } }),
   // SUVs and off-road · 3
   S('yardhand', 'YARDHAND', 'SUV', 'pickup', ['#e8e4d8', '#5a7a5a', '#8a3a2a', '#c8b088', '#4a5a7a', '#6a6a6e'], 'OLD WORK PICKUP. BOARDS, CONES AND TOOLS IN THE BED', { top: 23, accel: 8.5, turn: 0.95, grip: 0.9, tough: 1.3 },
     { built: true, make: makeYardhand, where: { traffic: 2, parked: 2, zones: { MIDTOWN: 2, 'THE FAIRGROUNDS': 2.5, 'COOPER-YOUNG': 2, 'ORANGE MOUND': 1.5 }, roads: [[/^Union Avenue/, 2]], day: 1.6, night: 0.4 } }),
-  S('parkway-xl', 'PARKWAY XL', 'SUV', 'suv', ['#1a1a22', '#d8d8dc', '#5a2a2a'], 'BIG FAMILY SUV. SITS HIGH, LEANS IN THE TURNS', { top: 25, accel: 9, turn: 0.85, grip: 0.9, tough: 1.35 }, { where: { traffic: 1, parked: 1, ...BIG, zones: { 'OVERTON PARK': 2, 'THE FAIRGROUNDS': 2 } } }),
-  S('delta-reserve', 'DELTA RESERVE', 'SUV', 'suv', ['#3a4a2a', '#c8b088'], 'CHUNKY TIRES, BIG CLEARANCE. GRASS AND ROUGH LOTS ARE FINE', { top: 24, accel: 9.5, turn: 0.9, grip: 0.95, tough: 1.6 }, { where: { traffic: 0.3 } }),
+  S('parkway-xl', 'PARKWAY XL', 'SUV', 'suv', ['#1a1a22', '#d8d8dc', '#5a2a2a'], 'BIG FAMILY SUV. SITS HIGH, LEANS IN THE TURNS', { top: 25, accel: 9, turn: 0.85, grip: 0.9, tough: 1.35 }, { built: true, make: makeParkway, where: { traffic: 1, parked: 1, ...BIG, zones: { 'OVERTON PARK': 2, 'THE FAIRGROUNDS': 2 } } }),
+  S('delta-reserve', 'DELTA RESERVE', 'SUV', 'suv', ['#3a4a2a', '#c8b088'], 'CHUNKY TIRES, BIG CLEARANCE. GRASS AND ROUGH LOTS ARE FINE', { top: 24, accel: 9.5, turn: 0.9, grip: 0.95, tough: 1.6 }, { built: true, make: makeDelta, where: { traffic: 0.3 } }),
   // Vans · 8
-  S('carpool', 'CARPOOL', 'VAN', 'van', ['#c8c8d0', '#5a2a2a', '#2a4a6a'], 'FRONT-DRIVE MINIVAN. LIGHT STEERING, SLIDING DOORS', { top: 24, accel: 8.5, turn: 0.95, grip: 1.0, tough: 1.1 }, { where: { traffic: 0.8, zones: { 'OVERTON PARK': 2.5 } } }),
-  S('weekender', 'WEEKENDER', 'VAN', 'van', ['#e8d7a0', '#7a5a3a'], 'OLD PASSENGER VAN. SOFT, FLOATY, LOTS OF GLASS', { top: 21, accel: 7, turn: 0.75, grip: 0.8, tough: 1.3 }, { where: { traffic: 0.4, night: 2 } }),
-  S('freezer-bell', 'FREEZER BELL', 'VAN', 'van', ['#f4f4f0'], 'ICE-CREAM TRUCK. STOP AND RING THE CHIME', { top: 19, accel: 6, turn: 0.75, grip: 0.9, tough: 1.2 }, { where: { traffic: 0.15, day: 2, night: 0 } }),
-  S('bluffworks', 'BLUFFWORKS', 'VAN', 'van', ['#f4f4f0'], 'CONTRACTOR VAN. LADDERS UP TOP, A CREW AT THE JOB SITE', { top: 22, accel: 7.5, turn: 0.75, grip: 0.85, tough: 1.4 }, { where: { traffic: 0.5, day: 2, night: 0.2 } }),
-  S('parcel-compact', 'PARCEL COMPACT', 'VAN', 'van', ['#f4f4f0', '#3a3a44'], 'SHORT CARGO VAN. FITS THE ALLEYS', { top: 23, accel: 8, turn: 0.95, grip: 0.95, tough: 1.15 }, { where: { traffic: 0.6 } }),
+  S('carpool', 'CARPOOL', 'VAN', 'van', ['#c8c8d0', '#5a2a2a', '#2a4a6a'], 'FRONT-DRIVE MINIVAN. LIGHT STEERING, SLIDING DOORS', { top: 24, accel: 8.5, turn: 0.95, grip: 1.0, tough: 1.1 }, { built: true, make: makeCarpool, where: { traffic: 0.8, zones: { 'OVERTON PARK': 2.5 } } }),
+  S('weekender', 'WEEKENDER', 'VAN', 'van', ['#e8d7a0', '#7a5a3a'], 'OLD PASSENGER VAN. SOFT, FLOATY, LOTS OF GLASS', { top: 21, accel: 7, turn: 0.75, grip: 0.8, tough: 1.3 }, { built: true, make: makeWeekender, where: { traffic: 0.4, night: 2 } }),
+  S('freezer-bell', 'FREEZER BELL', 'VAN', 'van', ['#f4f4f0'], 'ICE-CREAM TRUCK. STOP AND RING THE CHIME', { top: 19, accel: 6, turn: 0.75, grip: 0.9, tough: 1.2 }, { built: true, make: makeFreezerBell, where: { traffic: 0.15, day: 2, night: 0 } }),
+  S('bluffworks', 'BLUFFWORKS', 'VAN', 'van', ['#f4f4f0'], 'CONTRACTOR VAN. LADDERS UP TOP, A CREW AT THE JOB SITE', { top: 22, accel: 7.5, turn: 0.75, grip: 0.85, tough: 1.4 }, { built: true, make: makeBluffworks, where: { traffic: 0.5, day: 2, night: 0.2 } }),
+  S('parcel-compact', 'PARCEL COMPACT', 'VAN', 'van', ['#f4f4f0', '#3a3a44'], 'SHORT CARGO VAN. FITS THE ALLEYS', { top: 23, accel: 8, turn: 0.95, grip: 0.95, tough: 1.15 }, { built: true, make: makeParcelCompact, where: { traffic: 0.6 } }),
   S('haulwell', 'HAULWELL', 'VAN', 'van', ['#f2f2f0', '#f2f2f0', '#d8d0b8', '#8a8a90', '#2a3a5a', '#3a3a3e'], 'FULL-SIZE PANEL VAN. WIDE TURNS, HEAVY STOPS', { top: 22, accel: 7.5, turn: 0.72, grip: 0.85, tough: 1.45, brake: 0.75 },
     { built: true, make: makeHaulwell, where: { traffic: 1.5, parked: 1, zones: { 'SOUTH MAIN': 3, DOWNTOWN: 2, 'BEALE STREET': 1.5, MIDTOWN: 1.3 }, roads: [[/^Union Avenue/, 1.5]], day: 1.4, night: 0.5 } }),
-  S('lockbox', 'LOCKBOX', 'VAN', 'van', ['#5a6a5a'], 'ARMORED CASH TRUCK. HEAVY DOORS, SLOW OFF THE LINE', { top: 21, accel: 5, turn: 0.7, grip: 0.9, tough: 2.4 }, { where: { traffic: 0.15, zones: { DOWNTOWN: 3 }, day: 2, night: 0 } }),
-  S('pocket-circuit-van', 'POCKET CIRCUIT VAN', 'VAN', 'van', ['#7a3ab8'], 'HOBBY VAN. PARK IT AT THE LOT TO RUN THE RC CAR', { top: 22, accel: 7.5, turn: 0.8, grip: 0.9, tough: 1.2 }, { where: { traffic: 0.1 } }),
+  S('lockbox', 'LOCKBOX', 'VAN', 'van', ['#5a6a5a'], 'ARMORED CASH TRUCK. HEAVY DOORS, SLOW OFF THE LINE', { top: 21, accel: 5, turn: 0.7, grip: 0.9, tough: 2.4 }, { built: true, make: makeLockbox, where: { traffic: 0.15, zones: { DOWNTOWN: 3 }, day: 2, night: 0 } }),
+  S('pocket-circuit-van', 'POCKET CIRCUIT VAN', 'VAN', 'van', ['#7a3ab8'], 'HOBBY VAN. PARK IT AT THE LOT TO RUN THE RC CAR', { top: 22, accel: 7.5, turn: 0.8, grip: 0.9, tough: 1.2 }, { built: true, make: makePocketVan, where: { traffic: 0.1 } }),
   // Coupes and compacts · 5
-  S('sunday-classic', 'SUNDAY CLASSIC', 'COMPACT', 'boxy', ['#e8d7a0', '#5a2a4a', '#2a4a3a'], 'LONG PERSONAL-LUXURY COUPE. SOFT, SLOW AND SATISFYING', { top: 26, accel: 9, turn: 0.85, grip: 0.8, tough: 1.4 }, { where: { traffic: 0.6, parked: 1 } }),
-  S('levee-coupe', 'LEVEE COUPE', 'COMPACT', 'coupe', ['#8a8a6a', '#3a5a8a', '#a83a2a'], 'BOXY CHEAP TWO-DOOR. SOMEBODY\'S FAVORITE FIRST CAR', { top: 26, accel: 9.5, turn: 1.1, grip: 0.95, tough: 0.95, brake: 0.8 }, { where: { traffic: 0.8, parked: 1 } }),
+  S('sunday-classic', 'SUNDAY CLASSIC', 'COMPACT', 'boxy', ['#e8d7a0', '#5a2a4a', '#2a4a3a'], 'LONG PERSONAL-LUXURY COUPE. SOFT, SLOW AND SATISFYING', { top: 26, accel: 9, turn: 0.85, grip: 0.8, tough: 1.4 }, { built: true, make: makeSundayClassic, where: { traffic: 0.6, parked: 1 } }),
+  S('levee-coupe', 'LEVEE COUPE', 'COMPACT', 'coupe', ['#8a8a6a', '#3a5a8a', '#a83a2a'], 'BOXY CHEAP TWO-DOOR. SOMEBODY\'S FAVORITE FIRST CAR', { top: 26, accel: 9.5, turn: 1.1, grip: 0.95, tough: 0.95, brake: 0.8 }, { built: true, make: makeLeveeCoupe, where: { traffic: 0.8, parked: 1 } }),
   S('turnkey', 'TURNKEY', 'COMPACT', 'sedan', ['#b8a888', '#8a2a2a', '#5a6a5a', '#c8c0a8', '#4a5a7a', '#9a9aa0', '#6a4a3a'], 'CHEAP LITTLE ECONOMY CAR. EASY TO PARK, EASY TO REPLACE', { top: 24, accel: 9, turn: 1.15, grip: 1.0, tough: 0.8 },
     { built: true, make: makeTurnkey, where: { traffic: 3, parked: 3, zones: { 'ORANGE MOUND': 2, MIDTOWN: 1.5, 'MEDICAL DISTRICT': 1.4 }, roads: [[/^Union Avenue/, 2.5], [/Lamar|Airways|Park Avenue/, 1.6]] } }),
   // the rare staged Turnkey: pop the trunk and it's packed with open 24-can trays of MEMPHYS Water (Jack's call)
-  S('turnkey-afterhours', 'TURNKEY AFTERHOURS', 'COMPACT', 'sedan', ['#4a4a50'], 'DRIVES LIKE A TURNKEY. THE TRUNK IS FULL OF MEMPHYS WATER CASES', { top: 24, accel: 9, turn: 1.15, grip: 1.0, tough: 0.8 }, { where: { traffic: 0 } }),
+  S('turnkey-afterhours', 'TURNKEY AFTERHOURS', 'COMPACT', 'sedan', ['#4a4a50'], 'DRIVES LIKE A TURNKEY. THE TRUNK IS FULL OF MEMPHYS WATER CASES', { top: 24, accel: 9, turn: 1.15, grip: 1.0, tough: 0.8 }, { built: true, make: makeAfterhours, where: { traffic: 0 } }),
   S('backbeat', 'BACKBEAT', 'COMPACT', 'coupe', ['#7a3a1a', '#1a3a2a', '#c8a020', '#26262c', '#8a1a1a', '#2a3a6a'], 'REAR-DRIVE MUSCLE. PUSH IT AND THE TAIL COMES AROUND', { top: 32, accel: 13, turn: 1.1, grip: 0.74, tough: 1.1, loose: 0.55 },
     { built: true, make: makeBackbeat, where: { traffic: 1.3, parked: 1.2, zones: { 'OVERTON SQUARE': 1.6, 'BEALE STREET': 1.4 }, night: 2.6, late: 3.2 } }),
   // Sedans, wagons and limos · 4
   S('gateway', 'GATEWAY', 'SEDAN', 'sedan', ['#b8b8c0', '#f0f0ee', '#2a3a5a', '#c8b898', '#5a5a62', '#6a2a2a', '#2a2a30'], 'THE EVERYDAY SEDAN. PREDICTABLE, EVERYWHERE', { top: 27, accel: 10, turn: 1.0, grip: 1.05, tough: 1.0 },
     { built: true, make: makeGateway, where: { traffic: 4, parked: 3, zones: { DOWNTOWN: 1.3, 'MEDICAL DISTRICT': 1.5, CROSSTOWN: 1.3 } } }),
-  S('longroof', 'LONGROOF', 'SEDAN', 'boxy', ['#8a6a4a', '#5a7a8a', '#e8e0c8'], 'OLD STATION WAGON. EASYGOING, ROOM IN THE BACK', { top: 25, accel: 8.5, turn: 0.9, grip: 0.9, tough: 1.2 }, { where: { traffic: 0.6, parked: 1 } }),
-  S('executive', 'EXECUTIVE', 'SEDAN', 'sedan', ['#1a1a22', '#5a5a62', '#e8e8ee'], 'UPSCALE FOUR-DOOR. COMPOSED AND QUICK', { top: 30, accel: 12, turn: 1.05, grip: 1.1, tough: 1.1 }, { where: { traffic: 0.6, zones: { DOWNTOWN: 3, RIVERFRONT: 2 } } }),
-  S('marquee', 'MARQUEE', 'SEDAN', 'boxy', ['#1a1a22', '#f4f4f0'], 'STRETCH LIMO. PLAN YOUR TURNS', { top: 25, accel: 8, turn: 0.55, grip: 0.9, tough: 1.4 }, { where: { traffic: 0.1, zones: { 'BEALE STREET': 4, DOWNTOWN: 3 }, night: 3 } }),
+  S('longroof', 'LONGROOF', 'SEDAN', 'boxy', ['#8a6a4a', '#5a7a8a', '#e8e0c8'], 'OLD STATION WAGON. EASYGOING, ROOM IN THE BACK', { top: 25, accel: 8.5, turn: 0.9, grip: 0.9, tough: 1.2 }, { built: true, make: makeLongroof, where: { traffic: 0.6, parked: 1 } }),
+  S('executive', 'EXECUTIVE', 'SEDAN', 'sedan', ['#1a1a22', '#5a5a62', '#e8e8ee'], 'UPSCALE FOUR-DOOR. COMPOSED AND QUICK', { top: 30, accel: 12, turn: 1.05, grip: 1.1, tough: 1.1 }, { built: true, make: (st: CarStyle, sd: number) => makeExecutive(st, sd), where: { traffic: 0.6, zones: { DOWNTOWN: 3, RIVERFRONT: 2 } } }),
+  S('marquee', 'MARQUEE', 'SEDAN', 'boxy', ['#1a1a22', '#f4f4f0'], 'STRETCH LIMO. PLAN YOUR TURNS', { top: 25, accel: 8, turn: 0.55, grip: 0.9, tough: 1.4 }, { built: true, make: makeMarquee, where: { traffic: 0.1, zones: { 'BEALE STREET': 4, DOWNTOWN: 3 }, night: 3 } }),
   // Industrial · 4
-  S('iron-deck', 'IRON DECK', 'INDUSTRIAL', 'truck', ['#2a5bb8', '#c8202a'], 'OPEN-DECK RIG FOR THE BIG STUFF', { top: 20, accel: 5.5, turn: 0.6, grip: 0.8, tough: 2.0 }, { where: { traffic: 0.3, zones: { 'THE FAIRGROUNDS': 2 }, day: 2, night: 0.1 } }),
-  S('hubrunner', 'HUBRUNNER', 'INDUSTRIAL', 'truck', ['#e8e8ee', '#2a2a30'], 'HIGHWAY TRACTOR. STRONG PULL, HUGE TURNING CIRCLE', { top: 24, accel: 6, turn: 0.5, grip: 0.8, tough: 2.2 }, { where: { traffic: 0.2, roads: [[/Interstate|Crump|Lamar/, 4]] } }),
-  S('dockhand', 'DOCKHAND', 'INDUSTRIAL', 'truck', ['#e8e8ee'], 'MEDIUM BOX TRUCK. THINK BEFORE THE DRIVEWAY', { top: 21, accel: 6.5, turn: 0.62, grip: 0.8, tough: 1.9 }, { where: { traffic: 0.6, day: 1.5 } }),
-  S('crossdock', 'CROSSDOCK', 'INDUSTRIAL', 'truck', ['#e8e8ee'], 'BIG BOX TRUCK. TALL, LONG STOPS', { top: 20, accel: 5.5, turn: 0.55, grip: 0.8, tough: 2.1, brake: 0.7 }, { where: { traffic: 0.3, day: 1.5 } }),
+  S('iron-deck', 'IRON DECK', 'INDUSTRIAL', 'truck', ['#2a5bb8', '#c8202a'], 'OPEN-DECK RIG FOR THE BIG STUFF', { top: 20, accel: 5.5, turn: 0.6, grip: 0.8, tough: 2.0 }, { built: true, make: makeIronDeck, where: { traffic: 0.3, zones: { 'THE FAIRGROUNDS': 2 }, day: 2, night: 0.1 } }),
+  S('hubrunner', 'HUBRUNNER', 'INDUSTRIAL', 'truck', ['#e8e8ee', '#2a2a30'], 'HIGHWAY TRACTOR. STRONG PULL, HUGE TURNING CIRCLE', { top: 24, accel: 6, turn: 0.5, grip: 0.8, tough: 2.2 }, { built: true, make: makeHubrunner, where: { traffic: 0.2, roads: [[/Interstate|Crump|Lamar/, 4]] } }),
+  S('dockhand', 'DOCKHAND', 'INDUSTRIAL', 'truck', ['#e8e8ee'], 'MEDIUM BOX TRUCK. THINK BEFORE THE DRIVEWAY', { top: 21, accel: 6.5, turn: 0.62, grip: 0.8, tough: 1.9 }, { built: true, make: (st: CarStyle) => makeBoxTruck(st, false, 'DOCKHAND DELIVERY'), where: { traffic: 0.6, day: 1.5 } }),
+  S('crossdock', 'CROSSDOCK', 'INDUSTRIAL', 'truck', ['#e8e8ee'], 'BIG BOX TRUCK. TALL, LONG STOPS', { top: 20, accel: 5.5, turn: 0.55, grip: 0.8, tough: 2.1, brake: 0.7 }, { built: true, make: (st: CarStyle) => makeBoxTruck(st, true, 'CROSSDOCK FREIGHT'), where: { traffic: 0.3, day: 1.5 } }),
   // Public service · 7
-  S('meter-king', 'METER KING', 'SERVICE', 'sedan', ['#f5c542'], 'THE REWARD CAB. TOUGHER, QUICKER, GOLD ROOF LIGHT', { top: 31, accel: 12, turn: 1.05, grip: 1.05, tough: 1.6 }, { where: { traffic: 0 } }),
+  S('meter-king', 'METER KING', 'SERVICE', 'sedan', ['#f5c542'], 'THE REWARD CAB. TOUGHER, QUICKER, GOLD ROOF LIGHT', { top: 31, accel: 12, turn: 1.05, grip: 1.05, tough: 1.6 }, { built: true, make: makeMeterKing, where: { traffic: 0 } }),
   S('city-loop', 'CITY LOOP', 'SERVICE', 'truck', ['#f2f2f0'], 'LOCAL BUS. RUN THE LOOP: PULL UP AT EACH STOP AND LET THEM ON', { top: 18, accel: 4.5, turn: 0.5, grip: 0.85, tough: 2.2, brake: 0.8 }, { built: true, make: makeCityLoop, where: { traffic: 0 } }),
-  S('corner-cab', 'CORNER CAB', 'SERVICE', 'boxy', ['#f5c542'], 'OLD BULKY TAXI. SLOW STEERING, SOFT RIDE', { top: 25, accel: 8.5, turn: 0.82, grip: 0.85, tough: 1.4 }, { where: { traffic: 0.4, night: 2.5 } }),
-  S('gate-shuttle', 'GATE SHUTTLE', 'SERVICE', 'truck', ['#2a5bb8'], 'EVENT COACH. PICK UP A GROUP, DROP THEM AT THE GATE', { top: 22, accel: 5, turn: 0.48, grip: 0.85, tough: 2.2 }, { where: { traffic: 0 } }),
-  S('yellow-fare', 'YELLOW FARE', 'SERVICE', 'sedan', ['#f5c542'], 'TAXI. SWITCH ON THE METER, TAKE A FARE', { top: 27, accel: 10, turn: 1.0, grip: 1.0, tough: 1.1 }, { where: { traffic: 0.7, zones: { DOWNTOWN: 2, 'BEALE STREET': 2 } } }),
+  S('corner-cab', 'CORNER CAB', 'SERVICE', 'boxy', ['#f5c542'], 'OLD BULKY TAXI. SLOW STEERING, SOFT RIDE', { top: 25, accel: 8.5, turn: 0.82, grip: 0.85, tough: 1.4 }, { built: true, make: makeCornerCab, where: { traffic: 0.4, night: 2.5 } }),
+  S('gate-shuttle', 'GATE SHUTTLE', 'SERVICE', 'truck', ['#2a5bb8'], 'EVENT COACH. PICK UP A GROUP, DROP THEM AT THE GATE', { top: 22, accel: 5, turn: 0.48, grip: 0.85, tough: 2.2 }, { built: true, make: makeGateShuttle, where: { traffic: 0 } }),
+  S('yellow-fare', 'YELLOW FARE', 'SERVICE', 'sedan', ['#f5c542'], 'TAXI. SWITCH ON THE METER, TAKE A FARE', { top: 27, accel: 10, turn: 1.0, grip: 1.0, tough: 1.1 }, { built: true, make: makeYellowFare, where: { traffic: 0.7, zones: { DOWNTOWN: 2, 'BEALE STREET': 2 } } }),
   S('main-line-trolley', 'MAIN LINE TROLLEY', 'SERVICE', 'truck', ['#2a6a3a'], 'THE MAIN STREET TROLLEY. IT DRIVES ITSELF', { top: 12, accel: 2, turn: 0, grip: 1, tough: 3 }, { where: { traffic: 0 }, ride: false }),
-  S('clean-sweep', 'CLEAN SWEEP', 'SERVICE', 'truck', ['#3a7a3a'], 'GARBAGE TRUCK. STOPS AT EVERY CURB', { top: 18, accel: 4.5, turn: 0.55, grip: 0.8, tough: 2.3 }, { where: { traffic: 0.3, day: 1, night: 0 } }),
+  S('clean-sweep', 'CLEAN SWEEP', 'SERVICE', 'truck', ['#3a7a3a'], 'GARBAGE TRUCK. STOPS AT EVERY CURB', { top: 18, accel: 4.5, turn: 0.55, grip: 0.8, tough: 2.3 }, { built: true, make: makeCleanSweep, where: { traffic: 0.3, day: 1, night: 0 } }),
   // Miscellaneous · 2
   S('sandskipper', 'SANDSKIPPER', 'MISC', 'coupe', ['#f5c542', '#ff6a1a'], 'OPEN-FRAME BUGGY. LONG SUSPENSION, BORN FOR DIRT', { top: 27, accel: 12, turn: 1.3, grip: 0.8, tough: 0.9 }, { where: { traffic: 0 } }),
   S('pocket-runner', 'POCKET RUNNER', 'MISC', 'coupe', ['#d42a2a'], 'THE LITTLE RC CAR. CURBS ARE CLIFFS', { top: 14, accel: 14, turn: 1.6, grip: 1.1, tough: 0.3 }, { where: { traffic: 0 } }),
@@ -283,13 +609,13 @@ export const ROSTER: Spec[] = [
   S('mudlark', 'MUDLARK', 'BOAT', 'boat', ['#e8e0c8'], 'SLOW FISHING BOAT. EASY TO DOCK. STEER TO THE BANK TO GET OUT', { top: 13, accel: 5, turn: 1.0, grip: 0.3, tough: 2.2 }, { built: true, make: makeMudlark }),
   S('wake-breaker', 'WAKE BREAKER', 'BOAT', 'boat', ['#f4f4f6'], 'QUICK SPEEDBOAT. WIDE ARCS, BIG WAKE', { top: 28, accel: 11, turn: 0.85, grip: 0.2, tough: 1.6 }),
   // Crew and specialty fleet vehicles · 8 (fictional crews and companies, never a real neighborhood)
-  S('switchyard-crew-cab', 'SWITCHYARD CREW CAB', 'CREW', 'pickup', ['#2a2a30'], 'LIFTED FOUR-DOOR PICKUP FOR A WORK CREW', { top: 25, accel: 9, turn: 0.8, grip: 0.9, tough: 1.7 }, { where: { traffic: 0.2 } }),
-  S('backbeat-six', 'BACKBEAT SIX', 'CREW', 'coupe', ['#3a1a4a'], 'THE MEET-NIGHT BACKBEAT. LOWER, LOUDER, QUICKER', { top: 34, accel: 15, turn: 1.12, grip: 0.76, tough: 1.1, loose: 0.6 }, { where: { traffic: 0.15, night: 4, day: 0 } }),
-  S('haulwell-long', 'HAULWELL LONG', 'CREW', 'van', ['#c8a020'], 'EXTENDED CREW VAN', { top: 21, accel: 7, turn: 0.62, grip: 0.85, tough: 1.5, brake: 0.7 }, { where: { traffic: 0.2 } }),
-  S('executive-blackline', 'EXECUTIVE BLACKLINE', 'CREW', 'sedan', ['#0e0e12'], 'FLEET-TRIM EXECUTIVE. BETTER BRAKES, FIRMER RIDE', { top: 30, accel: 12, turn: 1.12, grip: 1.18, tough: 1.2, brake: 1.3 }, { where: { traffic: 0.15, zones: { DOWNTOWN: 3 } } }),
-  S('press-and-fold', 'PRESS & FOLD', 'CREW', 'van', ['#bfe4ff'], 'LAUNDRY DELIVERY VAN. STOP AND GO', { top: 22, accel: 8, turn: 0.95, grip: 0.95, tough: 1.1 }, { where: { traffic: 0.2, day: 2, night: 0 } }),
-  S('delta-cold-chain', 'DELTA COLD CHAIN', 'CREW', 'van', ['#f4f4f6'], 'REFRIGERATED SEAFOOD VAN. HEAR THE HUM', { top: 22, accel: 7.5, turn: 0.78, grip: 0.85, tough: 1.4 }, { where: { traffic: 0.2, day: 2, night: 0.2 } }),
-  S('sunliner-club', 'SUNLINER CLUB', 'CREW', 'coupe', ['#f4f4f6'], 'THE CLUB SUNLINER. FIRMER, TWO-TONE, SPECIAL WHEELS', { top: 32, accel: 13.5, turn: 1.45, grip: 1.15, tough: 0.7 }, { where: { traffic: 0.05 } }),
+  S('switchyard-crew-cab', 'SWITCHYARD CREW CAB', 'CREW', 'pickup', ['#e8641a', '#2a2a30'], 'LIFTED FOUR-DOOR PICKUP FOR A WORK CREW', { top: 25, accel: 9, turn: 0.8, grip: 0.9, tough: 1.7 }, { built: true, make: makeSwitchyard, where: { traffic: 0.2 } }),
+  S('backbeat-six', 'BACKBEAT SIX', 'CREW', 'coupe', ['#3a1a4a'], 'THE MEET-NIGHT BACKBEAT. LOWER, LOUDER, QUICKER', { top: 34, accel: 15, turn: 1.12, grip: 0.76, tough: 1.1, loose: 0.6 }, { built: true, make: makeBackbeatSix, where: { traffic: 0.15, night: 4, day: 0 } }),
+  S('haulwell-long', 'HAULWELL LONG', 'CREW', 'van', ['#c8a020'], 'EXTENDED CREW VAN', { top: 21, accel: 7, turn: 0.62, grip: 0.85, tough: 1.5, brake: 0.7 }, { built: true, make: makeHaulwellLong, where: { traffic: 0.2 } }),
+  S('executive-blackline', 'EXECUTIVE BLACKLINE', 'CREW', 'sedan', ['#0e0e12'], 'FLEET-TRIM EXECUTIVE. BETTER BRAKES, FIRMER RIDE', { top: 30, accel: 12, turn: 1.12, grip: 1.18, tough: 1.2, brake: 1.3 }, { built: true, make: (st: CarStyle, sd: number) => makeExecutive(st, sd, true), where: { traffic: 0.15, zones: { DOWNTOWN: 3 } } }),
+  S('press-and-fold', 'PRESS & FOLD', 'CREW', 'van', ['#bfe4ff'], 'LAUNDRY DELIVERY VAN. STOP AND GO', { top: 22, accel: 8, turn: 0.95, grip: 0.95, tough: 1.1 }, { built: true, make: makePressFold, where: { traffic: 0.2, day: 2, night: 0 } }),
+  S('delta-cold-chain', 'DELTA COLD CHAIN', 'CREW', 'van', ['#f4f4f6'], 'REFRIGERATED SEAFOOD VAN. HEAR THE HUM', { top: 22, accel: 7.5, turn: 0.78, grip: 0.85, tough: 1.4 }, { built: true, make: makeColdChain, where: { traffic: 0.2, day: 2, night: 0.2 } }),
+  S('sunliner-club', 'SUNLINER CLUB', 'CREW', 'coupe', ['#f4f4f6'], 'THE CLUB SUNLINER. FIRMER, TWO-TONE, SPECIAL WHEELS', { top: 32, accel: 13.5, turn: 1.45, grip: 1.15, tough: 0.7 }, { built: true, make: (st: CarStyle, sd: number) => makeSunliner(st, sd, true), where: { traffic: 0.05 } }),
   S('porchlight', 'PORCHLIGHT', 'CREW', 'boxy', ['#5a2a8a', '#1c6f78', '#8a1a3a', '#c8901e'], 'LOWRIDER. HOLD FIRE TO LIFT THE FRONT, SWAP TO LIFT THE BACK, BOTH TO HOP', { top: 24, accel: 8, turn: 0.85, grip: 0.85, tough: 1.3 },
     { built: true, make: makePorchlight, where: { traffic: 0.25, parked: 0.2, zones: { 'OVERTON SQUARE': 2, 'BEALE STREET': 2, 'COOPER-YOUNG': 1.5 }, day: 0.4, night: 2.5 } }),
   // Aircraft · 5

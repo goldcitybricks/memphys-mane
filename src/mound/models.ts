@@ -188,7 +188,7 @@ export function animateWalk(r: Rig, phase: number, amount: number, bob = 0.05) {
 
 export type CarKind = 'sedan' | 'coupe' | 'aether' | 'van' | 'boxy' | 'suv' | 'pickup';
 // id: the roster slot (roster.ts) when it's one of the named MEMPHYS rides; prof: a body shape tweaked from its family's
-export interface CarStyle { body: string; roof?: string; kind: CarKind | 'moto' | 'scooter' | 'dirt' | 'truck' | 'tow' | 'boat'; name?: string; id?: string; prof?: Partial<Prof>; wheel?: number }
+export interface CarStyle { body: string; roof?: string; kind: CarKind | 'moto' | 'scooter' | 'dirt' | 'truck' | 'tow' | 'boat'; name?: string; id?: string; prof?: Partial<Prof>; wheel?: number; open?: boolean }
 
 export interface CarModel { root: THREE.Group; wheels: THREE.Object3D[]; front: THREE.Object3D[]; brake: THREE.MeshStandardMaterial; length: number; width: number; style: CarStyle; top: number; accel: number }
 
@@ -242,11 +242,20 @@ export function makeCar(style: CarStyle): CarModel {
   // greenhouse: glass all round, then paint roof and pillars over it
   const c = P.cabin;
   const g = new THREE.Shape();
+  if (style.open) {
+    // an open top: just a raked windshield, the cockpit and two seats
+    const wsT = c[2] + (c[3] - c[2]) * 0.35, wsH = P.belt + (P.roof - P.belt) * 0.7;
+    g.moveTo(wsT - 0.05, wsH); g.lineTo(wsT + 0.05, wsH); g.lineTo(c[3], P.belt - 0.01); g.lineTo(c[3] - 0.1, P.belt - 0.01); g.closePath();
+    root.add(new THREE.Mesh(ext(g, P.W - 0.34, 0.03), glass));
+    const tub = new THREE.Mesh(new THREE.BoxGeometry(P.W - 0.4, 0.06, c[3] - c[0] - 0.2), trim); tub.position.set(0, P.belt - 0.02, (c[0] + c[3]) / 2); root.add(tub);
+    for (const sx of [-0.4, 0.4]) { const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.55, 0.12), trim); seat.position.set(sx, P.belt + 0.2, c[0] + 0.45); seat.rotation.x = -0.15; root.add(seat); }
+  } else {
   g.moveTo(c[0], P.belt - 0.01); g.lineTo(c[1], P.roof); g.lineTo(c[2], P.roof); g.lineTo(c[3], P.belt - 0.01); g.closePath();
   root.add(new THREE.Mesh(ext(g, P.W - 0.34, 0.04), glass));
+  }
   const roof = new THREE.Shape();
   roof.moveTo(c[1] - 0.04, P.roof - 0.02); roof.lineTo(c[1] + 0.02, P.roof + 0.05); roof.lineTo(c[2] - 0.02, P.roof + 0.05); roof.lineTo(c[2] + 0.04, P.roof - 0.02); roof.closePath();
-  root.add(new THREE.Mesh(ext(roof, P.W - 0.28, 0.04), style.roof ? lam({ color: style.roof, roughness: 0.5 }) : paint));
+  if (!style.open) root.add(new THREE.Mesh(ext(roof, P.W - 0.28, 0.04), style.roof ? lam({ color: style.roof, roughness: 0.5 }) : paint));
   // pillars: A (windshield edge), B (middle), C (rear glass edge), both sides
   const pillar = (z0: number, y0: number, z1: number, y1: number, x: number) => {
     const len = Math.hypot(z1 - z0, y1 - y0);
@@ -255,9 +264,8 @@ export function makeCar(style: CarStyle): CarModel {
   };
   for (const sx of [-1, 1]) {
     const x = sx * (P.W / 2 - 0.15);
-    pillar(c[3], P.belt, c[2], P.roof, x); pillar(c[0], P.belt, c[1], P.roof, x);
     const bz = (c[1] + c[2]) / 2 + (style.kind === 'van' || style.kind === 'suv' ? 0.4 : 0);
-    pillar(bz, P.belt, bz, P.roof, x);
+    if (!style.open) { pillar(c[3], P.belt, c[2], P.roof, x); pillar(c[0], P.belt, c[1], P.roof, x); pillar(bz, P.belt, bz, P.roof, x); }
     // door seam and handle, mirror
     const seam = new THREE.Mesh(new THREE.BoxGeometry(0.01, P.belt - P.base - 0.1, 0.02), trim); seam.position.set(sx * (P.W / 2 - 0.07), (P.belt + P.base) / 2, bz); root.add(seam);
     const handle = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.04, 0.16), chrome); handle.position.set(sx * (P.W / 2 - 0.06), P.belt - 0.15, bz + 0.35); root.add(handle);

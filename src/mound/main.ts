@@ -1458,6 +1458,13 @@ async function boot() {
       const t = makeTag('PORCHLIGHT · HYDRAULICS', '#e0b8ff'); t.position.set(p.x, 2.4, p.z); scene.add(t); v.model.root.userData.tagObj = t;
     }
   }
+  // the Turnkey Afterhours: one, parked somewhere out of the way, its trunk up and packed with cases of MEMPHYS Water
+  {
+    const a2 = REAL ? world.playerSpawn : { x: 250, z: 150 };
+    const ang = Math.random() * Math.PI * 2;
+    const p = curbNear({ x: a2.x + Math.sin(ang) * 500, z: a2.z + Math.cos(ang) * 500 }, 0, 200);
+    if (p) rosterVeh('turnkey-afterhours', p.x, p.z, p.yaw);
+  }
   const HY_LIFT = 0.55, HY_WB = 3.6;
   function pumpHydraulics(v: Veh, dt: number) {
     const h = v.hy!;
@@ -2658,6 +2665,7 @@ async function boot() {
     if (rid && !save.driven.includes(rid)) { save.driven.push(rid); writeSave(save); if (!v.cannon) setTimeout(() => toast('NEW RIDE', `${nm} · ${save.driven.length}/${COLLECTIBLE.length} ON THE RIDES LIST`, 1800), 2100); }
     if (!v.home && v.name === 'PARKED') toast(isTwo(v.model.style.kind) ? 'KEY WAS IN IT' : 'KEYS WERE IN THE VISOR', `${nm} · ${fam} · ${tip}. THE OWNER WAVED FROM THE PORCH. BRING IT BACK!`, 2600);
     else if (!v.home && !v.cannon) toast(nm, `${fam} · ${tip}`, 2000);
+    if (v.model.style.id === 'turnkey-afterhours' && !v.model.root.userData.found && (v.model.root.userData.found = true)) setTimeout(() => { toast('WHY IS THE TRUNK FULL OF WATER?', 'THREE CASES OF MEMPHYS WATER BACK THERE. SOMEBODY WAS HYDRATING FOR THE WHOLE BLOCK. +25 HYDRATION', 3200); hyd = Math.min(100, hyd + 25); }, 2300);
     if (v === bus && !loop.on) setTimeout(() => { if (mode === 'car' && cur === bus && !loop.on) startLoop(); }, 2200);
   }
   function exitCar() {
