@@ -6,7 +6,8 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { buildWorld, MAP_SCALE } from './world';
+import { buildWorld, MAP_SCALE, setMapScale } from './world';
+import { buildRealWorld, loadReal, realMode, realStreetLabels, REAL_MAP_SCALE, REAL_ZONES, type RealData } from './real';
 import { BOUNDS, zoneAt, type Zone } from './layout';
 import { Colliders } from './collide';
 import { Input } from './input';
@@ -93,7 +94,11 @@ async function boot() {
   const oldPeople = new URLSearchParams(location.search).has('oldpeople');
   useClassicPeople(!oldPeople);
   const peopleP = !oldPeople || new URLSearchParams(location.search).has('simple') ? Promise.resolve() : loadPeople(lowSpec).catch((e) => console.warn('people', e));
-  try { A = await loadAssets(renderer, (f) => { $('loadP').textContent = `LOADING THE NEIGHBORHOOD... ${Math.round(f * 100)}%`; }); await peopleP; }
+  // ?real: the real Memphis from OpenStreetMap (a test mode while it's built out)
+  const REAL = realMode();
+  let realData: RealData | null = null;
+  const realP = REAL ? loadReal().then((d) => { realData = d; }) : Promise.resolve();
+  try { A = await loadAssets(renderer, (f) => { $('loadP').textContent = `LOADING THE NEIGHBORHOOD... ${Math.round(f * 100)}%`; }); await peopleP; $('loadP').textContent = REAL ? 'LOADING MEMPHIS...' : $('loadP').textContent; await realP; }
   catch { $('loadP').textContent = "COULDN'T LOAD THE NEIGHBORHOOD. CHECK YOUR CONNECTION AND RELOAD."; return; }
   $('loadP').textContent = 'BUILDING THE BLOCK...';
   await new Promise((r) => setTimeout(r, 20));
@@ -118,11 +123,13 @@ async function boot() {
   scene.add(sun, sun.target);
 
   setCarQuality(!lowSpec);
-  const world = buildWorld(lowSpec, A);
+  if (REAL) setMapScale(REAL_MAP_SCALE);
+  const realWorld = REAL && realData ? buildRealWorld(lowSpec, A, realData) : null;
+  const world = realWorld ?? buildWorld(lowSpec, A);
   scene.add(world.root);
   const C: Colliders = world.colliders;
   // who's on the sidewalks: mostly neighbors, some skaters, and fans in gold and black on their way to a game
-  const traffic = new Traffic(scene, lowSpec ? 12 : 20, lowSpec ? 24 : 40, (i) => {
+  const traffic = new Traffic(scene, REAL ? 0 : lowSpec ? 12 : 20, REAL ? 0 : lowSpec ? 24 : 40, (i) => {
     const kind: PedKind = i % 8 === 3 ? 'skater' : i % 7 === 5 ? 'fan' : 'resident';
     if (kind === 'fan') {
       const rig = makePerson(i * 37 + 11, { top: i % 2 ? '#f5c542' : '#1a1020', cap: i % 2 ? '#1a1020' : '#f5c542' });
@@ -489,6 +496,7 @@ async function boot() {
     timeScale = wheelOpen ? 0.2 : 1;
     if (!paused) step(dt * timeScale, now);
     peopleDt = paused ? 0 : dt * timeScale;
+    realWorld?.stream(camera.position.x, camera.position.z);
     render(now);
     // on a struggling phone, drop the resolution a notch once
     // a desktop that can't keep up on High steps down to Normal first
@@ -1172,6 +1180,13 @@ async function boot() {
   let waypoint: { x: number; z: number } | null = null;
   const wpBeam = makeBeam('#fff1a8'); wpBeam.visible = false; scene.add(wpBeam);
   const bigmap = new BigMap($('bigmap') as HTMLCanvasElement, world.minimap);
+  if (realData) {
+    bigmap.real = { zones: REAL_ZONES, streets: realStreetLabels(realData) };
+    // the map data's credit, always on screen in this mode
+    const cr = document.createElement('div'); cr.textContent = '© OpenStreetMap contributors';
+    Object.assign(cr.style, { position: 'fixed', left: '6px', bottom: '4px', font: '600 10px system-ui, sans-serif', color: 'rgba(255,255,255,0.8)', textShadow: '0 1px 2px #000', pointerEvents: 'none', zIndex: '50' });
+    document.body.appendChild(cr);
+  }
   bigmap.onTap = (x, z, hit, note) => {
     if ($('noteBox').style.display === 'flex') return;
     if (note >= 0 && !hit) { openNote(save.notes[note].x, save.notes[note].z, note); return; }

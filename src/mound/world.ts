@@ -1161,7 +1161,8 @@ function lockHeartTex() {
 }
 
 // the HUD's map: streets in light gray on the dark, parks green, landmarks gold
-export const MAP_SCALE = 0.5; // pixels per meter
+export let MAP_SCALE = 0.5; // pixels per meter (the real map is bigger, so it uses fewer)
+export function setMapScale(v: number) { MAP_SCALE = v; }
 function drawMinimap(_its: unknown[]) {
   const W = (BOUNDS.x1 - BOUNDS.x0) * MAP_SCALE, H = (BOUNDS.z1 - BOUNDS.z0) * MAP_SCALE;
   const c = document.createElement('canvas'); c.width = W; c.height = H;

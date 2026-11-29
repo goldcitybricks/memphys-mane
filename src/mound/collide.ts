@@ -3,13 +3,16 @@ import type { Rect } from './layout';
 
 export interface Box extends Rect { h: number }
 export interface Circle { x: number; z: number; r: number }
+// a building footprint of any shape (the real map's buildings): flat x,z pairs, with its bounding box
+export interface Poly extends Rect { p: number[]; h: number }
 
 const CELL = 16;
 
 export class Colliders {
   boxes: Box[] = [];
   circles: Circle[] = [];
-  private grid = new Map<string, { b: Box[]; c: Circle[] }>();
+  polys: Poly[] = [];
+  private grid = new Map<string, { b: Box[]; c: Circle[]; p?: Poly[] }>();
 
   private cells(x0: number, z0: number, x1: number, z1: number, fn: (k: string) => void) {
     for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++) for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) fn(i + ',' + j);
@@ -21,6 +24,14 @@ export class Colliders {
     this.boxes.push(b);
     this.cells(b.x0, b.z0, b.x1, b.z1, (k) => this.cell(k).b.push(b));
     return b;
+  }
+  addPoly(p: number[], h = 10) {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); }
+    const q: Poly = { p, h, x0, z0, x1, z1 };
+    this.polys.push(q);
+    this.cells(x0, z0, x1, z1, (k) => (this.cell(k).p ??= []).push(q));
+    return q;
   }
   addCircle(x: number, z: number, r: number) {
     const c = { x, z, r };
@@ -35,6 +46,7 @@ export class Colliders {
     this.cells(x0, z0, x1, z1, (k) => {
       const c = this.grid.get(k); if (!c || !ok) return;
       for (const b of c.b) if (x0 < b.x1 && x1 > b.x0 && z0 < b.z1 && z1 > b.z0) { ok = false; return; }
+      if (c.p) for (const q of c.p) if (x0 < q.x1 && x1 > q.x0 && z0 < q.z1 && z1 > q.z0) { ok = false; return; }
       for (const s of c.c) if (s.x + s.r > x0 && s.x - s.r < x1 && s.z + s.r > z0 && s.z - s.r < z1) { ok = false; return; }
     });
     return ok;
@@ -49,7 +61,7 @@ export class Colliders {
       // look at the 3x3 neighborhood
       const ci = Math.floor(p.x / CELL), cj = Math.floor(p.z / CELL);
       void k;
-      const seenB = new Set<Box>(), seenC = new Set<Circle>();
+      const seenB = new Set<Box>(), seenC = new Set<Circle>(), seenP = new Set<Poly>();
       for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
         const c = this.grid.get(i + ',' + j); if (!c) continue;
         for (const b of c.b) {
@@ -66,6 +78,26 @@ export class Colliders {
             dx = opts[0][1]; dz = opts[0][2]; d = 0;
             p.x += dx * (opts[0][0] + r); p.z += dz * (opts[0][0] + r);
           } else { dx /= d; dz /= d; p.x += dx * (r - d); p.z += dz * (r - d); }
+          hit = true; nx += dx; nz += dz;
+        }
+        if (c.p) for (const q of c.p) {
+          if (seenP.has(q) || y > q.h) continue; seenP.add(q);
+          if (p.x < q.x0 - r || p.x > q.x1 + r || p.z < q.z0 - r || p.z > q.z1 + r) continue;
+          // nearest point on the outline, and whether the center is inside
+          const P = q.p, n = P.length;
+          let best = Infinity, bx = 0, bz = 0, inside = false;
+          for (let i = 0, j = n - 2; i < n; j = i, i += 2) {
+            const ax = P[j], az = P[j + 1], ex = P[i] - ax, ez = P[i + 1] - az;
+            if ((P[i + 1] > p.z) !== (az > p.z) && p.x < ax + ((p.z - az) * ex) / ez) inside = !inside;
+            const t = Math.max(0, Math.min(1, ((p.x - ax) * ex + (p.z - az) * ez) / (ex * ex + ez * ez || 1)));
+            const cx = ax + ex * t, cz = az + ez * t, d2 = (p.x - cx) ** 2 + (p.z - cz) ** 2;
+            if (d2 < best) { best = d2; bx = cx; bz = cz; }
+          }
+          const d = Math.sqrt(best);
+          if (!inside && d >= r) continue;
+          let dx = (p.x - bx) / (d || 1), dz = (p.z - bz) / (d || 1);
+          if (inside) { dx = -dx; dz = -dz; p.x = bx + dx * r; p.z = bz + dz * r; }
+          else { p.x += dx * (r - d); p.z += dz * (r - d); }
           hit = true; nx += dx; nz += dz;
         }
         for (const s of c.c) {
