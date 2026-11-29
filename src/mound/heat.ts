@@ -34,7 +34,7 @@ const NODES: Node[] = [];
 for (const r of ROADS) if (r.axis === 'x') for (const o of ROADS) if (o.axis === 'z' && o.c >= r.a - 1 && o.c <= r.b + 1 && r.c >= o.a - 1 && r.c <= o.b + 1) NODES.push({ x: o.c, z: r.c, roads: [r, o] });
 void crossings;
 // the shortest way along the streets from a spot on one road to a spot on another: the corners to drive through
-function route(fr: Road, fx: number, fz: number, tr: Road, tx: number, tz: number): { x: number; z: number }[] {
+export function route(fr: Road, fx: number, fz: number, tr: Road, tx: number, tz: number): { x: number; z: number }[] {
   const S: Node = { x: fr.axis === 'x' ? fx : fr.c, z: fr.axis === 'x' ? fr.c : fz, roads: [fr] };
   const G: Node = { x: tr.axis === 'x' ? tx : tr.c, z: tr.axis === 'x' ? tr.c : tz, roads: [tr] };
   const all = [...NODES, S, G], n = all.length, si = n - 2, gi = n - 1;
@@ -58,7 +58,7 @@ function route(fr: Road, fx: number, fz: number, tr: Road, tx: number, tz: numbe
 const wrap = (a: number) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 const onRoad = (r: Road, t: number) => (r.axis === 'x' ? { x: t, z: r.c } : { x: r.c, z: t });
 const along = (r: Road, x: number, z: number) => (r.axis === 'x' ? x : z);
-function nearestRoad(x: number, z: number) {
+export function nearestRoad(x: number, z: number) {
   let best = ROADS[0], bd = Infinity;
   for (const r of ROADS) {
     const t = Math.max(r.a, Math.min(r.b, along(r, x, z)));
