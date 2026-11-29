@@ -263,6 +263,16 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     brick: facade(A.surf.brick.color, 'brick', 11), brick2: facade(A.surf.brick.color, 'brick', 12),
     stucco: facade(A.surf.stucco.color, 'stucco', 13), glass: facade(null, 'glass', 14), siding: facade(A.surf.siding.color, 'siding', 15),
   };
+  // ---------- night lights: sodium street lamps with warm pools on the road (the pools fade in at dusk)
+  const poolTex = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!;
+    const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,190,110,1)'); gr.addColorStop(0.45, 'rgba(255,160,80,0.45)'); gr.addColorStop(1, 'rgba(255,140,60,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
+  const lampPoolMat = new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: true });
+  const lampHeadMat = new THREE.MeshStandardMaterial({ color: '#d8d0b8', emissive: '#ffb060', emissiveIntensity: 0, roughness: 0.4 });
+  const lampPoleMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.4 });
+  const lampHeld = new Set<string>(); // lamp colliders already added (chunks come and go)
   const ST = storefronts();
   const storeMat = new THREE.MeshStandardMaterial({ map: ST.map, emissive: '#ffffff', emissiveMap: ST.lit, emissiveIntensity: 0.08, roughness: 0.55, metalness: 0.1 });
   const AWN = ['#b8282e', '#1e2c50', '#2f6a4a', '#1a1a1a', '#c86a1a', '#5a1a1a'].map(col);
@@ -647,6 +657,35 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
         }
       }
     }
+    // street lamps: both sides of the big streets (staggered), one side of the neighborhood ones
+    if (b) {
+      const L = { pole: new Geo(), head: new Geo(), pool: new Geo() }, POLE = col('#5e6066');
+      const seen2 = new Set<number>();
+      for (const code of b.roads) {
+        const ri = Math.floor(code / 100000), k = code % 100000, r = D.roads[ri];
+        if (r.k > 4 || seen2.has(code)) continue; seen2.add(code);
+        const ax = r.p[k], az = r.p[k + 1], ex = r.p[k + 2], ez = r.p[k + 3], len = Math.hypot(ex - ax, ez - az); if (len < 8) continue;
+        const ux = (ex - ax) / len, uz = (ez - az) / len, gap = r.k <= 2 ? 30 : r.k === 3 ? 36 : 52;
+        // the spacing runs on from a fixed origin, so lamps line up across segments and chunks
+        const start = (gap - ((ax * 0.37 + az * 0.61) % gap) + gap) % gap;
+        let n = Math.floor((ax * 0.37 + az * 0.61) / gap);
+        for (let t = Math.max(start, 3); t < len - 3; t += gap, n++) {
+          const sides = r.k <= 3 ? [n % 2 ? 1 : -1] : [1];
+          for (const sd of sides) {
+            const off = r.w / 2 + 0.55, x = ax + ux * t - uz * off * sd, z = az + uz * t + ux * off * sd;
+            if (!C.free(x - 0.4, z - 0.4, x + 0.4, z + 0.4)) continue;
+            const ox = uz * sd, oz = -ux * sd, yaw = Math.atan2(-ox, oz); // from the pole out over the road; a box's depth runs along it
+            L.pole.box(x, 0, z, 0.22, 7.6, 0.22, yaw, POLE);
+            L.pole.box(x + ox * 1.1, 7.35, z + oz * 1.1, 0.12, 0.12, 2.2, yaw, POLE);
+            L.head.box(x + ox * 2.1, 7.1, z + oz * 2.1, 0.5, 0.22, 0.9, yaw, WHITE, true);
+            const px = x + ox * 2.6, pz = z + oz * 2.6, R0 = 7.5;
+            L.pool.quad([px - R0, 0.05, pz - R0], [px + R0, 0.05, pz - R0], [px + R0, 0.05, pz + R0], [px - R0, 0.05, pz + R0], [0, 0], [1, 0], [1, 1], [0, 1], UP);
+            const ck = `${Math.round(x * 4)},${Math.round(z * 4)}`; if (!lampHeld.has(ck)) { lampHeld.add(ck); C.addCircle(x, z, 0.2); }
+          }
+        }
+      }
+      if (!L.pole.empty) { g.add(L.pole.build(lampPoleMat, !lowSpec)); g.add(L.head.build(lampHeadMat)); const pm = L.pool.build(lampPoolMat); pm.renderOrder = 2; pm.receiveShadow = false; g.add(pm); }
+    }
     const shadow = !lowSpec;
     const add = (geo: Geo, m: THREE.Material, cast = false) => { if (!geo.empty) g.add(geo.build(m, cast && shadow)); };
     add(G.grass, M.grass); add(G.paved, M.paved); add(G.asphalt, M.asphalt); add(G.walk, M.walk); add(G.curb, M.walk); add(G.paintW, M.paintW); add(G.paintY, M.paintY);
@@ -800,6 +839,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     setLook: (night: number, wet: number) => {
       for (const m of Object.values(wallMat)) m.emissiveIntensity = night * 0.8;
       storeMat.emissiveIntensity = 0.08 + night * 1.1;
+      lampPoolMat.opacity = night * 0.7; lampHeadMat.emissiveIntensity = night * 3;
       downtown.setNight(night);
       for (const [m, c] of [[M.asphalt, '#b0b0b4'], [M.lot, '#c4c4c8'], [M.walk, '#d8d4cc']] as const) {
         m.roughness = 1 - wet * 0.72; m.color.set(c).multiplyScalar(1 - wet * 0.35);

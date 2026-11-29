@@ -163,11 +163,12 @@ async function boot() {
 
   // ---------- post: bloom on the bright bits (lights, chrome, wet spots), desktop only
   let composer: EffectComposer | null = null;
+  let bloom: UnrealBloomPass | null = null;
   if (!lowSpec) {
     const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
     composer = new EffectComposer(renderer, rt);
     composer.addPass(new RenderPass(scene, camera));
-    composer.addPass(new UnrealBloomPass(new THREE.Vector2(512, 512), 0.22, 0.5, 0.92));
+    bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.22, 0.5, 0.92); composer.addPass(bloom);
     composer.addPass(new OutputPass());
   }
 
@@ -847,8 +848,8 @@ async function boot() {
   type Weather = 'clear' | 'cloudy' | 'rain';
   let weather: Weather = 'clear', weatherT = 150 + Math.random() * 120, rainK = 0, cloudK = 0, wet = 0, nightK = 0, lookKey = '';
   const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  const C_SUN = new THREE.Color('#fff2dc'), C_DUSK = new THREE.Color('#ffa060'), C_MOON = new THREE.Color('#7f98d8');
-  const F_DAY = new THREE.Color('#c6d3e0'), F_DUSK = new THREE.Color('#d8a080'), F_NIGHT = new THREE.Color('#121828'), F_RAIN = new THREE.Color('#7c858f');
+  const C_SUN = new THREE.Color('#fff2dc'), C_DUSK = new THREE.Color('#ff8a48'), C_MOON = new THREE.Color('#7f98d8');
+  const F_DAY = new THREE.Color('#c6d3e0'), F_DUSK = new THREE.Color('#e89470'), F_NIGHT = new THREE.Color('#121828'), F_RAIN = new THREE.Color('#7c858f');
   const tmpC = new THREE.Color();
   // rain: streaks in a box that follows the camera
   const RAIN_N = lowSpec ? 500 : 1400;
@@ -859,7 +860,28 @@ async function boot() {
   const rainSeed = Array.from({ length: RAIN_N }, () => [Math.random() * 50 - 25, Math.random() * 22, Math.random() * 50 - 25]);
   // the car you're driving lights the road ahead at night
   const headlight = new THREE.SpotLight('#fff2d0', 0, 60, 0.55, 0.5, 1.2);
+  // every other car's headlights: a soft glow on the road ahead (no real lights, so it costs nothing)
+  const beamTex = (() => {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 128; const g = c.getContext('2d')!;
+    const gr = g.createRadialGradient(32, 128, 2, 32, 110, 120); gr.addColorStop(0, 'rgba(255,244,214,1)'); gr.addColorStop(0.5, 'rgba(255,236,200,0.35)'); gr.addColorStop(1, 'rgba(255,230,190,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 128); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
+  const beamMat = new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const beamGeo = new THREE.PlaneGeometry(3.4, 12); beamGeo.rotateX(-Math.PI / 2); beamGeo.rotateY(Math.PI);
+  const beamFor = (m: { root: THREE.Object3D; length: number }) => {
+    if (m.root.userData.beam) return;
+    const b = new THREE.Mesh(beamGeo, beamMat); b.position.set(0, 0.06, m.length / 2 + 6); b.renderOrder = 2; b.raycast = () => {};
+    m.root.add(b); m.root.userData.beam = b;
+  };
   scene.add(headlight, headlight.target); // always in the scene (adding lights later makes every material rebuild)
+  // the sunset sky: a glow low on the horizon toward the sun, warm orange to pink, over the sky picture at dusk
+  const duskSky = new THREE.Mesh(new THREE.SphereGeometry(FOG + 20, 24, 12), new THREE.ShaderMaterial({
+    uniforms: { k: { value: 0 }, sun: { value: new THREE.Vector3(1, 0, 0) } },
+    vertexShader: 'varying vec3 vd; void main(){ vd = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform float k; uniform vec3 sun; varying vec3 vd; void main(){ float up = clamp(vd.y, -0.1, 1.0); float toward = max(0.0, dot(normalize(vec3(vd.x, 0.0, vd.z)), normalize(vec3(sun.x, 0.0, sun.z)))); float band = exp(-max(up, 0.0) * 3.5); vec3 c = mix(vec3(0.62, 0.36, 0.55), vec3(1.0, 0.52, 0.22), pow(toward, 2.0)); c = mix(c, vec3(1.0, 0.78, 0.45), pow(toward, 12.0) * band); gl_FragColor = vec4(c, k * band * (0.45 + 0.55 * toward)); }',
+    transparent: true, depthWrite: false, side: THREE.BackSide, fog: false,
+  }));
+  duskSky.frustumCulled = false; duskSky.renderOrder = -1; scene.add(duskSky);
   function pickWeather() {
     const r = Math.random();
     weather = r < 0.6 ? 'clear' : r < 0.8 ? 'cloudy' : 'rain';
@@ -877,22 +899,32 @@ async function boot() {
     const dusk = Math.max(0, 1 - Math.abs(h - 6.4) / 1.1) + Math.max(0, 1 - Math.abs(h - 19.8) / 1.2);
     nightK = 1 - day;
     const gloom = cloudK * 0.55 + rainK * 0.2;
-    sun.intensity = 3.1 * day * (1 - gloom) + 0.35 * nightK;
+    sun.intensity = 3.1 * day * (1 - gloom) + 0.55 * nightK;
+    duskSky.position.copy(camera.position);
+    (duskSky.material as THREE.ShaderMaterial).uniforms.k.value = Math.min(1, dusk) * (1 - gloom);
+    (duskSky.material as THREE.ShaderMaterial).uniforms.sun.value.copy(sun.position).sub(sun.target.position);
     sun.color.copy(C_MOON).lerp(C_SUN, day).lerp(C_DUSK, Math.min(1, dusk) * 0.65 * day + Math.min(1, dusk) * 0.3 * nightK);
-    scene.environmentIntensity = 0.5 * (0.1 + 0.9 * day) * (1 - gloom * 0.3);
+    scene.environmentIntensity = 0.5 * (0.22 + 0.78 * day) * (1 - gloom * 0.3);
     scene.backgroundIntensity = 1.05 * (0.05 + 0.95 * day) * (1 - gloom * 0.5);
     const fog = scene.fog as THREE.Fog;
-    tmpC.copy(F_NIGHT).lerp(F_DAY, day).lerp(F_DUSK, Math.min(1, dusk) * 0.5 * day);
+    tmpC.copy(F_NIGHT).lerp(F_DAY, day).lerp(F_DUSK, Math.min(1, dusk) * 0.75 * day);
     tmpC.lerp(F_RAIN.clone().multiplyScalar(0.2 + 0.8 * day), rainK * 0.7);
     fog.color.copy(tmpC);
     fog.far = FOG * (1 - rainK * 0.45); fog.near = FOG * 0.3 * (1 - rainK * 0.6);
     // lamps, windows and wet streets (only when they change enough to matter)
-    const key = `${Math.round(nightK * 40)}|${Math.round(wet * 20)}`;
+    const key = `${Math.round(nightK * 40)}|${Math.round(wet * 20)}|${nightK > 0.2 ? Math.floor(performance.now() / 3000) : 0}`; // after dark, every 3 s so new cars get their lights
     if (key !== lookKey) {
       lookKey = key; world.setLook(nightK, wet);
       const hi = 0.6 + nightK * 3;
       const cars = [...vehicles.map((v) => v.model), ...traffic.cars.map((c) => c.model)];
-      for (const m of cars) for (const f of m.front) ((f as THREE.Mesh).material as THREE.MeshStandardMaterial).emissiveIntensity = hi;
+      for (const m of cars) {
+        for (const f of m.front) ((f as THREE.Mesh).material as THREE.MeshStandardMaterial).emissiveIntensity = hi;
+        m.brake.emissiveIntensity = 0.6 + nightK * 2.4;
+        if (nightK > 0.2) beamFor(m);
+      }
+      beamMat.opacity = Math.max(0, nightK - 0.2) * 0.55;
+      // the city's lights bloom more after dark: neon, windows, lamps and headlights
+      if (bloom) { bloom.strength = 0.22 + nightK * 0.38; bloom.threshold = 0.92 - nightK * 0.12; }
     }
     // headlight on the car you're in
     const lit = mode === 'car' && nightK > 0.35;
