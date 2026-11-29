@@ -7,6 +7,7 @@
 // named street gets a painted facade, set just in front of the plain wall. Local businesses keep their real names;
 // national chains get made-up ones.
 import * as THREE from 'three';
+import { makeTreeKit } from './trees';
 import type { Colliders } from './collide';
 import type { RealData } from './real';
 
@@ -787,13 +788,9 @@ export function buildDowntown(D: RealData, C: Colliders, lowSpec: boolean): Down
       for (let s = 7; s < l - 3; s += 13) for (const sd of [1, -1]) { const x = ax + ((ex - ax) * s) / l + nx * 4.8 * sd, z = az + ((ez - az) * s) / l + nz * 4.8 * sd; if (C.free(x - 0.6, z - 0.6, x + 0.6, z + 0.6)) trees.push([x, z]); }
     }
     if (trees.length) {
-      const trunk = new THREE.CylinderGeometry(0.14, 0.2, 3.4, 6); trunk.translate(0, 1.7, 0);
-      const crown = new THREE.IcosahedronGeometry(2.3, 1); crown.scale(1, 0.9, 1); crown.translate(0, 4.8, 0);
-      const it = new THREE.InstancedMesh(trunk, new THREE.MeshStandardMaterial({ color: '#5a4434', roughness: 1 }), trees.length);
-      const ic = new THREE.InstancedMesh(crown, new THREE.MeshStandardMaterial({ color: '#6a9a40', roughness: 0.9, flatShading: true }), trees.length);
-      const m4 = new THREE.Matrix4();
-      trees.forEach(([x, z], k) => { m4.makeRotationY(k).setPosition(x, 0, z); it.setMatrixAt(k, m4); ic.setMatrixAt(k, m4); C.addCircle(x, z, 0.3); });
-      for (const im of [it, ic]) { im.castShadow = !lowSpec; im.computeBoundingSphere(); root.add(im); }
+      // leafy street oaks from the shared tree kit, kept small to fit the grates
+      for (const me of makeTreeKit(lowSpec).bake(trees.map(([x, z], k) => ({ x, z, kind: 'oak' as const, scale: 0.58 + ((k * 0.37) % 1) * 0.1, yaw: k * 1.7, tint: (k * 0.29) % 1 })), !lowSpec)) { me.updateMatrix(); root.add(me); }
+      for (const [x, z] of trees) C.addCircle(x, z, 0.3);
     }
   }
 
