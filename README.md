@@ -74,7 +74,10 @@ The title screen asks you to pick a mode. **ARCADE MODE** is the side-scrolling 
 - **Fairgrounds pond:** a new pond with a dock on the west side of the Fairgrounds, with three boats tied up (BASS BOAT, DINGHY and the PADDLE PUP swan). Boats stay on the water; get out at the dock or near the bank. Drive a car into the pond and it pushes you back out (SPLASHDOWN!).
 - **Rib Run** works as before.
 - Controls: WASD/arrows move and drive, E gets in any car and talks, F fires, Q swaps (hold for the wheel), B skateboard, Space jumps/ollies/handbrakes, Shift runs, R radio, H horn, drag the mouse (or J/L) to look. On a phone, the left thumb is the stick, drag the right side to look, and the buttons sit on the right.
-- `mound.html?low` forces the phone settings on a desktop (for testing).
+- **High graphics (desktops):** the pause menu's GRAPHICS button switches between HIGH (the default on a desktop) and NORMAL, and remembers your pick. HIGH adds soft shadows in corners and under cars (ambient occlusion), a sharper sun shadow, a live reflection of the street around you on car paint and wet pavement, sharper 2k photos for the ground and brick, crisper textures at a low angle, more pixels and a longer view down the street. If a desktop can't keep 30 fps on HIGH, it drops to NORMAL for that visit and says so. Phones always run the light settings.
+- **More ground photos:** packed dirt around the Mound High track, gravel under the rails, and worn, patched asphalt in the parking lots (all CC0 from Poly Haven).
+- **Which end is the front:** headlights, the grille and tail lights now sit out on the body where you can see them (they were hidden inside it), with amber side lights up front, red ones out back, and side mirrors at the windshield, so a car never looks like it's driving backward.
+- `mound.html?low` forces the phone settings on a desktop (for testing). `mound.html?high` keeps HIGH on even when it's slow (for testing).
 
 ## Develop
 
