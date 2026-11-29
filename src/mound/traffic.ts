@@ -51,9 +51,9 @@ export function lanePos(r: Road, t: number, dir: 1 | -1, lane: number) {
 export class Traffic {
   cars: Car[] = [];
   peds: Ped[] = [];
-  private n = 0;
+  protected n = 0;
   // dress(i): who person i is, and how they look
-  constructor(private scene: THREE.Scene, nCars: number, nPeds: number, dress: (i: number) => { kind: PedKind; rig: Rig } = (i) => ({ kind: 'resident', rig: makePerson(i * 37 + 11) })) {
+  constructor(protected scene: THREE.Scene, nCars: number, nPeds: number, dress: (i: number) => { kind: PedKind; rig: Rig } = (i) => ({ kind: 'resident', rig: makePerson(i * 37 + 11) })) {
     for (let i = 0; i < nCars; i++) this.spawn();
     for (let i = 0; i < nPeds; i++) {
       const road = ROADS[Math.floor(R() * ROADS.length)];
@@ -94,7 +94,7 @@ export class Traffic {
     p.yaw = Math.atan2(-p.knX, -p.knZ); // facing Mane, so they go over backward
     p.down = KNOCK; p.wet = 0; p.hop = 0;
   }
-  private tumble(p: Ped, dt: number) {
+  protected tumble(p: Ped, dt: number) {
     const e = KNOCK - p.down;
     let tilt: number;
     if (e < 0.35) { const k = e / 0.35; tilt = -1.45 * k * k; p.x += p.knX * dt * 3; p.z += p.knZ * dt * 3; setPose(p.rig, 'flinch'); }

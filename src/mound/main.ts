@@ -7,6 +7,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { buildWorld, MAP_SCALE, setMapScale } from './world';
+import { RealTraffic } from './realtraffic';
 import { buildRealWorld, loadReal, realMode, realStreetLabels, REAL_MAP_SCALE, REAL_ZONES, type RealData } from './real';
 import { BOUNDS, zoneAt, type Zone } from './layout';
 import { Colliders } from './collide';
@@ -129,7 +130,7 @@ async function boot() {
   scene.add(world.root);
   const C: Colliders = world.colliders;
   // who's on the sidewalks: mostly neighbors, some skaters, and fans in gold and black on their way to a game
-  const traffic = new Traffic(scene, REAL ? 0 : lowSpec ? 12 : 20, REAL ? 0 : lowSpec ? 24 : 40, (i) => {
+  const dress = (i: number): { kind: PedKind; rig: Rig } => {
     const kind: PedKind = i % 8 === 3 ? 'skater' : i % 7 === 5 ? 'fan' : 'resident';
     if (kind === 'fan') {
       const rig = makePerson(i * 37 + 11, { top: i % 2 ? '#f5c542' : '#1a1020', cap: i % 2 ? '#1a1020' : '#f5c542' });
@@ -139,7 +140,10 @@ async function boot() {
     const rig = makePerson(i * 37 + 11);
     if (kind === 'skater') { const b = makeBoard(); rig.root.add(b.root); rig.body.position.y = 0.12; }
     return { kind, rig };
-  });
+  };
+  // on the real map, a crowd of cars and walkers is kept busy around Mane on the real streets
+  const realTraffic = REAL && realData ? new RealTraffic(scene, realData, lowSpec ? 32 : 64, lowSpec ? 40 : 76, dress, lowSpec, world.playerSpawn) : null;
+  const traffic: Traffic = realTraffic ?? new Traffic(scene, lowSpec ? 12 : 20, lowSpec ? 24 : 40, dress);
   const water = new Water(scene, lowSpec);
   const save = readSave();
 
@@ -747,6 +751,7 @@ async function boot() {
     if (mode !== 'car') others.push({ x: P.x, z: P.z, r: 0.5 });
     for (const u of heat.units) others.push({ x: u.x, z: u.z, r: 1 });
     updateSpills(dt);
+    if (realTraffic) { realTraffic.fx = mode === 'car' ? cur.x : mode === 'board' ? sk.x : P.x; realTraffic.fz = mode === 'car' ? cur.z : mode === 'board' ? sk.z : P.z; }
     traffic.update(dt, others,
       (c: Car) => { if (Math.hypot(c.x - P.x, c.z - P.z) < 30) { Sound.sfx(c.aether ? 'recalc' : 'horn', 0.25, c.aether ? 1.3 : 1); say(c.aether ? 'AETHERCAR' : 'DRIVER', c.aether ? 'RECALCULATING...' : 'MOVE, MANE!', () => new THREE.Vector3(c.x, 2.4, c.z), 1800); } },
       (p) => { if (Math.random() < 0.6) say('', DODGE[Math.floor(Math.random() * DODGE.length)], () => new THREE.Vector3(p.x, 2.4, p.z), 1400); }, threat,
@@ -997,6 +1002,7 @@ async function boot() {
 
   // ---------- HEAT: soak too much of the city and the Bluff City Patrol comes looking
   const heat = new Heat(scene, C, lowSpec);
+  heat.nav = realTraffic; // police drive the real streets on the real map
   let heatShown = 0;
   function addHeat(n: number) {
     const up = heat.add(n);
@@ -1368,6 +1374,7 @@ async function boot() {
       Sound.sfx('ding', 0.6);
     },
   }, puffTex);
+  services.nav = realTraffic; // and so do the siren trucks
   // Engine 9 waits on Carnes Ave: take it, hold FIRE for the roof cannon, HORN for the sirens
   const eng = makeEngine();
   const engine = addVeh(eng.model, ENGINE_SPOT.x, ENGINE_SPOT.z, ENGINE_SPOT.yaw, 'ENGINE 9');
@@ -1480,16 +1487,19 @@ async function boot() {
       if (a.aether || a.hold > 0 || a.pull > 0) continue;
       const d = Math.hypot(a.x - a0.x, a.z - a0.z);
       if (d < (force ? 10 : 30) || d > 110) continue;
-      let b = traffic.cars.find((o) => o !== a && !o.aether && o.road === a.road && o.dir === a.dir && (a.t - o.t) * a.dir > 3 && (a.t - o.t) * a.dir < 16);
+      let b = traffic.cars.find((o) => o !== a && !o.aether && o.road === a.road && o.dir === a.dir && (!realTraffic || realTraffic.sameLane(a, o)) && (a.t - o.t) * a.dir > 3 && (a.t - o.t) * a.dir < 16);
       if (!b) {
         // nobody right behind: bring a car in from out of sight to be the one that tapped it
         const t2 = a.t - a.dir * 7.5;
-        if (t2 < a.road.a + 6 || t2 > a.road.b - 6) continue;
+        if (!realTraffic && (t2 < a.road.a + 6 || t2 > a.road.b - 6)) continue;
         b = traffic.cars.find((o) => o !== a && !o.aether && o.hold <= 0 && Math.hypot(o.x - a0.x, o.z - a0.z) > 90);
         if (!b) continue;
+        if (realTraffic) { if (!realTraffic.placeBehind(b, a, 7.5)) continue; }
+        else {
         b.road = a.road; b.dir = a.dir; b.t = t2; b.lane = a.lane; b.speed = 0;
         const q = a.road.axis === 'x' ? { x: t2, z: a.z } : { x: a.x, z: t2 };
         b.x = q.x; b.z = q.z; b.yaw = a.yaw;
+        }
       }
       a.hold = b.hold = 11; b.bump = 0.5; a.bump = 0.5;
       const mk = (c: Car, s: number) => {
