@@ -22,6 +22,8 @@ export class BigMap {
   private pinch: { d: number; z: number } | null = null;
   private pts = new Map<number, { x: number; y: number }>();
   state: MapState | null = null;
+  // the real map: its own neighborhoods and street names (x, z, angle) instead of the old map's
+  real: { zones: [string, number, number][]; streets: [string, number, number, number, number][] } | null = null;
   // hitNote: the index of the pinned note you tapped, or -1
   onTap: (x: number, z: number, hitWaypoint: boolean, hitNote: number) => void = () => {};
 
@@ -100,11 +102,25 @@ export class BigMap {
     g.imageSmoothingEnabled = true;
     g.drawImage(this.base, X(BOUNDS.x0), Z(BOUNDS.z0), (BOUNDS.x1 - BOUNDS.x0) * s, (BOUNDS.z1 - BOUNDS.z0) * s);
     void MAP_SCALE;
+    const font = (px: number, italic = false) => `${italic ? 'italic ' : ''}800 ${Math.round(px * dpr)}px ui-monospace, Menlo, Consolas, monospace`;
+    if (this.real) {
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+      g.font = font(Math.max(7, Math.min(12, s * 6 / dpr)));
+      for (const [name, x, z, ang, len] of this.real.streets) {
+        if (len * s < 60 * dpr || name.length * 6 * dpr > len * s) continue;
+        const px = X(x), py = Z(z); if (px < -100 || py < -20 || px > W + 100 || py > H + 20) continue;
+        let a = ang; if (a > Math.PI / 2) a -= Math.PI; if (a < -Math.PI / 2) a += Math.PI;
+        g.save(); g.translate(px, py); g.rotate(a); g.fillStyle = '#2a2a34'; g.fillText(name, 0, 0.5); g.restore();
+      }
+      g.font = font(Math.max(11, Math.min(26, s * 40 / dpr)), true);
+      for (const [name, x, z] of this.real.zones) { g.lineWidth = 4 * dpr; g.strokeStyle = 'rgba(0,0,0,0.6)'; g.strokeText(name, X(x), Z(z)); g.fillStyle = 'rgba(255,241,168,0.9)'; g.fillText(name, X(x), Z(z)); }
+      g.font = font(9); g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,0.75)'; g.fillText('© OpenStreetMap contributors', 8 * dpr, H - 10 * dpr); g.textAlign = 'center';
+    }
+    if (!this.real) {
     // the tracks get ties
     g.strokeStyle = '#8a7a66'; g.lineWidth = Math.max(1, s * 2);
     g.setLineDash([Math.max(2, s * 3), Math.max(2, s * 3)]);
     g.beginPath(); g.moveTo(X(BOUNDS.x0), Z(RAIL_Z)); g.lineTo(X(BOUNDS.x1), Z(RAIL_Z)); g.stroke(); g.setLineDash([]);
-    const font = (px: number, italic = false) => `${italic ? 'italic ' : ''}800 ${Math.round(px * dpr)}px ui-monospace, Menlo, Consolas, monospace`;
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
     // neighborhoods
     g.font = font(Math.max(11, Math.min(26, s * 14 / dpr)), true);
@@ -126,6 +142,7 @@ export class BigMap {
         g.fillStyle = '#3a3a44'; g.fillText(r.name, 0, 0.5);
         g.restore();
       }
+    }
     }
     const st = this.state;
     if (!st) return;
