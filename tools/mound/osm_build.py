@@ -65,6 +65,20 @@ ROAD = {  # class: (code, default width in meters, default lanes)
     'residential': (4, 9, 2), 'unclassified': (4, 9, 2), 'living_street': (4, 7, 2), 'service': (5, 5.5, 1),
     'pedestrian': (6, 8, 0), 'busway': (5, 7, 2),
 }
+# Verified heights (meters) for the Downtown skyline and a few landmarks, by OSM name.
+# OSM has a height for very few buildings, so these win over the tags. r: 4 pyramid,
+# 5 setbacks with a pyramid crown; t: a tower rising to this height off the main mass.
+HEIGHT_OVERRIDE = {
+    '100 North Main': {'h': 131},
+    'Raymond James Tower': {'h': 123},
+    'One Commerce Square': {'h': 121},
+    'Sterick Building': {'h': 111, 'r': 5},
+    'First Tennessee Bank Building': {'h': 101},
+    'Memphis Pyramid': {'h': 98, 'r': 4},
+    'Lincoln American Tower': {'h': 88},
+    'Exchange Building': {'h': 76},
+    'Crosstown Concourse': {'h': 40, 't': 56},
+}
 BTYPE_H = {'house': 5.2, 'detached': 5.2, 'garage': 3.0, 'shed': 2.6, 'roof': 4.0, 'apartments': 10.0, 'retail': 5.5, 'commercial': 7.0,
            'church': 11.0, 'school': 8.0, 'college': 10.0, 'university': 12.0, 'industrial': 8.0, 'warehouse': 8.0, 'hospital': 18.0,
            'office': 14.0, 'hotel': 20.0, 'civic': 10.0, 'public': 10.0, 'stadium': 20.0}
@@ -140,10 +154,10 @@ def main():
             if t.get('service') in ('yard', 'siding', 'spur') and t['railway'] == 'rail': continue
             pts = dp(line(ids), 0.5)
             if len(pts) >= 2 and any(inbox(x, z, 100) for x, z in pts): rails.append({'t': 1 if t['railway'] == 'tram' else 0, 'p': flat(pts), **({'b': 1} if t.get('bridge') == 'yes' else {})})
-        elif 'building' in t and len(ids) >= 4 and ids[0] == ids[-1]:
+        elif ('building' in t or t.get('name') in HEIGHT_OVERRIDE and 'building:part' in t) and len(ids) >= 4 and ids[0] == ids[-1]:
             pts = dp(line(ids[:-1]), 0.35)
             if len(pts) < 3 or not inbox(sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)): continue
-            bt = t['building']
+            bt = t.get('building', 'yes')
             h = None
             try:
                 if 'height' in t: h = float(t['height'].split()[0].replace('m', ''))
@@ -157,6 +171,11 @@ def main():
             if bt in ('house', 'detached', 'semidetached_house', 'bungalow'): b['r'] = 1  # gable roof
             elif bt in ('garage', 'shed'): b['r'] = 2
             elif bt == 'church': b['r'] = 3
+            ov = HEIGHT_OVERRIDE.get(t.get('name'))
+            if ov:
+                b['h'] = round(ov['h'] * scale, 1)
+                if 'r' in ov: b['r'] = ov['r']
+                if 't' in ov: b['t'] = round(ov['t'] * scale, 1)
             if t.get('name'): b['n'] = t['name']
             for k in ('shop', 'amenity', 'brand'):
                 if t.get(k): b[k[0]] = t[k]

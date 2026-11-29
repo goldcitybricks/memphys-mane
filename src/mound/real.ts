@@ -15,7 +15,7 @@ import type { Spot, World } from './world';
 declare const __BUILD__: string;
 
 export interface RealRoad { k: number; w: number; l: number; a: number; b: number; p: number[]; n?: string; o?: 1; b2?: 1 }
-export interface RealBuilding { h: number; p: number[]; r?: 1 | 2 | 3; n?: string; s?: string; a?: string; b?: string }
+export interface RealBuilding { h: number; p: number[]; r?: 1 | 2 | 3 | 4 | 5; t?: number; n?: string; s?: string; a?: string; b?: string }
 export interface RealData {
   credit: string; box: [number, number, number, number]; area: number[]; nodes: number[];
   roads: RealRoad[]; rails: { t: 0 | 1; p: number[]; b?: 1 }[]; buildings: RealBuilding[];
@@ -98,6 +98,7 @@ class Geo {
 }
 const UP = [0, 1, 0];
 const WHITE = new THREE.Color(1, 1, 1);
+const PYR = new THREE.Color(0.62, 0.66, 0.72);
 const col = (h: string) => new THREE.Color(h);
 
 // ---------- facades: a photo wall with windows painted on, tiled across the wall in world meters
@@ -426,24 +427,44 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
           continue;
         }
         // everything else: the real outline, pushed up to its height, a flat roof
-        const kind: keyof typeof FAC = bd.h >= 40 && R() < 0.6 ? 'glass' : bd.h >= 22 ? (R() < 0.5 ? 'stucco' : 'brick2') : bd.r === 3 ? 'brick' : bd.h >= 9 && R() < 0.5 ? 'stucco' : R() < 0.5 ? 'brick' : R() < 0.6 ? 'brick2' : 'stucco';
+        const kind: keyof typeof FAC = bd.r === 5 || bd.t ? 'stucco' : bd.h >= 40 && R() < 0.6 ? 'glass' : bd.h >= 22 ? (R() < 0.5 ? 'stucco' : 'brick2') : bd.r === 3 ? 'brick' : bd.h >= 9 && R() < 0.5 ? 'stucco' : R() < 0.5 ? 'brick' : R() < 0.6 ? 'brick2' : 'stucco';
         const f = FAC[kind];
         const tint = col(kind === 'stucco' ? STUCCO_TINTS[Math.floor(R() * STUCCO_TINTS.length)] : kind === 'glass' ? '#ffffff' : BRICK_TINTS[Math.floor(R() * BRICK_TINTS.length)]);
-        const p = bd.p, n = p.length / 2, ccw = signedArea(p) > 0;
-        let u = 0;
-        for (let e = 0; e < n; e++) {
-          const ax = p[e * 2], az = p[e * 2 + 1], ex = p[((e + 1) % n) * 2], ez = p[((e + 1) % n) * 2 + 1];
-          const len = Math.hypot(ex - ax, ez - az); if (len < 0.05) continue;
-          // outward normal: for a counter-clockwise outline (in x,z with z south) the outside is to the right of travel
-          let nx = (ez - az) / len, nz = -(ex - ax) / len; if (ccw) { nx = -nx; nz = -nz; }
-          const u0 = u / (f.bw * f.cols), u1 = (u + len) / (f.bw * f.cols), v1 = bd.h / (f.bh * f.rows);
-          W[kind].quad([ax, 0, az], [ex, 0, ez], [ex, bd.h, ez], [ax, bd.h, az], [u0, 0], [u1, 0], [u1, v1], [u0, v1], [nx, 0, nz], tint);
-          u += len;
+        // tiers: [scale about the centre, bottom, top]. Most buildings are one tier; a few
+        // landmarks step back (Sterick), carry a tower (Crosstown) or are a pyramid.
+        const cx0 = bd.p.reduce((a, v, k) => (k % 2 ? a : a + v), 0) / (bd.p.length / 2), cz0 = bd.p.reduce((a, v, k) => (k % 2 ? a + v : a), 0) / (bd.p.length / 2);
+        const scaled = (s: number) => bd.p.map((v, k) => (k % 2 ? cz0 + (v - cz0) * s : cx0 + (v - cx0) * s));
+        const tiers: [number, number, number][] = bd.r === 5 ? [[1, 0, bd.h * 0.8], [0.78, bd.h * 0.8, bd.h * 0.9]] : bd.r === 4 ? [] : [[1, 0, bd.h]];
+        if (bd.t) tiers.push([0.3, bd.h, bd.t]);
+        for (const [sc, y0, y1] of tiers) {
+          const p = sc === 1 ? bd.p : scaled(sc), n = p.length / 2, ccw = signedArea(p) > 0;
+          let u = 0;
+          for (let e = 0; e < n; e++) {
+            const ax = p[e * 2], az = p[e * 2 + 1], ex = p[((e + 1) % n) * 2], ez = p[((e + 1) % n) * 2 + 1];
+            const len = Math.hypot(ex - ax, ez - az); if (len < 0.05) continue;
+            // outward normal: for a counter-clockwise outline (in x,z with z south) the outside is to the right of travel
+            let nx = (ez - az) / len, nz = -(ex - ax) / len; if (ccw) { nx = -nx; nz = -nz; }
+            const u0 = u / (f.bw * f.cols), u1 = (u + len) / (f.bw * f.cols), v0 = y0 / (f.bh * f.rows), v1 = y1 / (f.bh * f.rows);
+            W[kind].quad([ax, y0, az], [ex, y0, ez], [ex, y1, ez], [ax, y1, az], [u0, v0], [u1, v0], [u1, v1], [u0, v1], [nx, 0, nz], tint);
+            u += len;
+          }
+          const pts: THREE.Vector2[] = []; for (let k = 0; k < n; k++) pts.push(new THREE.Vector2(p[k * 2], p[k * 2 + 1]));
+          try {
+            for (const [a, bb, cc] of THREE.ShapeUtils.triangulateShape(pts, [])) G.flatRoof.tri([pts[a].x, y1, pts[a].y], [pts[bb].x, y1, pts[bb].y], [pts[cc].x, y1, pts[cc].y], [pts[a].x / 4, pts[a].y / 4], [pts[bb].x / 4, pts[bb].y / 4], [pts[cc].x / 4, pts[cc].y / 4], UP, WHITE);
+          } catch { /* a broken outline: no roof */ }
         }
-        const pts: THREE.Vector2[] = []; for (let k = 0; k < n; k++) pts.push(new THREE.Vector2(p[k * 2], p[k * 2 + 1]));
-        try {
-          for (const [a, bb, cc] of THREE.ShapeUtils.triangulateShape(pts, [])) G.flatRoof.tri([pts[a].x, bd.h, pts[a].y], [pts[bb].x, bd.h, pts[bb].y], [pts[cc].x, bd.h, pts[cc].y], [pts[a].x / 4, pts[a].y / 4], [pts[bb].x / 4, pts[bb].y / 4], [pts[cc].x / 4, pts[cc].y / 4], UP, WHITE);
-        } catch { /* a broken outline: no roof */ }
+        if (bd.r === 4 || bd.r === 5) {
+          // a pyramid (the Pyramid itself, or the Sterick's crown): every edge slopes to a point
+          const s0 = bd.r === 5 ? 0.78 : 1, y0 = bd.r === 5 ? bd.h * 0.9 : 0;
+          const p = s0 === 1 ? bd.p : scaled(s0), n = p.length / 2, c = [cx0, bd.h, cz0];
+          for (let e = 0; e < n; e++) {
+            const a = [p[e * 2], y0, p[e * 2 + 1]], b2 = [p[((e + 1) % n) * 2], y0, p[((e + 1) % n) * 2 + 1]];
+            const ux = b2[0] - a[0], uz = b2[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+            let nx = -uz * vy, ny = uz * vx - ux * vz, nz = ux * vy; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+            if (nx * ((a[0] + b2[0]) / 2 - cx0) + nz * ((a[2] + b2[2]) / 2 - cz0) < 0) { nx = -nx; ny = -ny; nz = -nz; }
+            W.glass.tri(a, b2, c, [0, 0], [Math.hypot(ux, uz) / 12, 0], [0.5, bd.h / 12], [nx, ny, nz], PYR);
+          }
+        }
       }
     }
     const shadow = !lowSpec;
