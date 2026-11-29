@@ -590,9 +590,29 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       if (u > 0.4 && u < 0.43) canSpots.push([mx - uz * (r.w / 2 + SW / 2), mz + ux * (r.w / 2 + SW / 2)]);
     }
   }
+  // the river, the harbor and the lakes, for the boats: inside a water area, or out past the riverbank
+  const waters = D.areas.filter((a) => a.t === 'w').map((a) => {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let k = 0; k < a.p.length; k += 2) { x0 = Math.min(x0, a.p[k]); x1 = Math.max(x1, a.p[k]); z0 = Math.min(z0, a.p[k + 1]); z1 = Math.max(z1, a.p[k + 1]); }
+    return { p: a.p, x0, x1, z0, z1 };
+  });
+  const waterAt = (x: number, z: number) => {
+    if (x < bx0 + 300) return true;
+    for (const w of waters) {
+      if (x < w.x0 || x > w.x1 || z < w.z0 || z > w.z1) continue;
+      let inside = false; const p = w.p, n = p.length / 2;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const xi = p[i * 2], zi = p[i * 2 + 1], xj = p[j * 2], zj = p[j * 2 + 1];
+        if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+      }
+      if (inside) return true;
+    }
+    return false;
+  };
   stream(playerSpawn.x, playerSpawn.z);
 
   return {
+    waterAt,
     root, colliders: C, deliveries, canSpots: canSpots.slice(0, 100), shops: [],
     playerSpawn, carSpawn,
     runStart: { x: playerSpawn.x + 6, z: playerSpawn.z },

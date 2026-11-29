@@ -68,7 +68,7 @@ Status: **in game** = built and on the streets, **planned** = in the roster data
 | Name | Status | What it does |
 |---|---|---|
 | METER KING | planned | The reward cab. Tougher, quicker, gold roof light |
-| CITY LOOP | planned | Local bus. Stop, board, go |
+| CITY LOOP | in game | Local bus. Run the loop: pull up at each stop and let them on |
 | CORNER CAB | planned | Old bulky taxi. Slow steering, soft ride |
 | GATE SHUTTLE | planned | Event coach. Pick up a group, drop them at the gate |
 | YELLOW FARE | planned | Taxi. Switch on the meter, take a fare |
@@ -101,7 +101,7 @@ Status: **in game** = built and on the streets, **planned** = in the roster data
 |---|---|---|
 | BACKWATER | planned | Rare utility launch |
 | RIVER WATCH | planned | Fast patrol launch |
-| MUDLARK | planned | Slow fishing boat. Easy to dock |
+| MUDLARK | in game | Slow fishing boat. Easy to dock. Steer to the bank to get out |
 | WAKE BREAKER | planned | Quick speedboat. Wide arcs, big wake |
 
 ## CREW & FLEET
@@ -115,7 +115,7 @@ Status: **in game** = built and on the streets, **planned** = in the roster data
 | PRESS & FOLD | planned | Laundry delivery van. Stop and go |
 | DELTA COLD CHAIN | planned | Refrigerated seafood van. Hear the hum |
 | SUNLINER CLUB | planned | The club sunliner. Firmer, two-tone, special wheels |
-| PORCHLIGHT | planned | Lowrider. Work the hydraulics |
+| PORCHLIGHT | in game | Lowrider. Hold fire to lift the front, swap to lift the back, both to hop |
 
 ## AIRCRAFT
 
@@ -127,5 +127,5 @@ Status: **in game** = built and on the streets, **planned** = in the roster data
 | CHANNEL SEVEN | planned | News helicopter overhead |
 | METRO AIR | planned | Police helicopter |
 
-7 of 62 built.
+10 of 62 built.
 

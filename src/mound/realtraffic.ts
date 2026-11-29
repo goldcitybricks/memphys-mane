@@ -215,6 +215,22 @@ export class RealTraffic extends Traffic implements StreetNav {
     return p;
   }
   // the sidewalk spot nearest (x, z), for placing things people walk up to
+  // curb spots (a car's length of curb on the right-hand side, facing the way traffic goes) on the streets
+  // between r0 and r1 meters of (cx, cz): for parking a bus, or picking its stops
+  curbs(cx: number, cz: number, r0: number, r1: number) {
+    const out: { x: number; z: number; yaw: number }[] = [];
+    const n = Math.ceil(r1 / 100);
+    for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+      for (const l of this.grid.get((Math.floor(cx / 100) + i) * 1000 + Math.floor(cz / 100) + j) ?? []) {
+        const r = this.D.roads[l.ri]; if (r.k < 2 || r.k > 4) continue;
+        const q = this.at(l.ri, 1, l.s), d = Math.hypot(q.x - cx, q.z - cz);
+        if (d < r0 || d > r1) continue;
+        const off = r.w / 2 - 1.4;
+        out.push({ x: q.x - q.dz * off, z: q.z + q.dx * off, yaw: Math.atan2(q.dx, q.dz) });
+      }
+    }
+    return out;
+  }
   sidewalkAt(x: number, z: number) {
     const l = this.nearestWalk(x, z); if (!l) return { x, z };
     const r = this.D.roads[l.ri], q = this.at(l.ri, 1, l.s), off = r.k === 6 ? r.w / 4 : r.w / 2 + SW / 2;
