@@ -8,6 +8,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { buildWorld, MAP_SCALE, setMapScale } from './world';
 import { RealTraffic } from './realtraffic';
+import { WetLook } from './wetlook';
 import { buildRealWorld, loadReal, realMode, realStreetLabels, REAL_MAP_SCALE, REAL_ZONES, type RealData } from './real';
 import { BOUNDS, zoneAt, type Zone } from './layout';
 import { Colliders } from './collide';
@@ -130,6 +131,12 @@ async function boot() {
   scene.add(world.root);
   const C: Colliders = world.colliders;
   // who's on the sidewalks: mostly neighbors, some skaters, and fans in gold and black on their way to a game
+  // what people on the street might be carrying: indexes into BLASTERS
+  const PED_ARMS = [0, 6, 9, 7, 10, 2, 0, 9, 3, 11, 6, 1, 8, 4, 5];
+  const armRig = (rig: Rig, b: number) => {
+    const g = makeBlaster(BLASTERS[b].kind); g.rotation.x = Math.PI / 2; g.scale.setScalar(BLASTERS[b].kind === 'slugger' ? 1.1 : 1.3);
+    attachHand(rig, g); rig.root.userData.carry = b; rig.root.userData.carryObj = g;
+  };
   const dress = (i: number): { kind: PedKind; rig: Rig } => {
     const kind: PedKind = i % 8 === 3 ? 'skater' : i % 7 === 5 ? 'fan' : 'resident';
     if (kind === 'fan') {
@@ -139,12 +146,15 @@ async function boot() {
     }
     const rig = makePerson(i * 37 + 11);
     if (kind === 'skater') { const b = makeBoard(); rig.root.add(b.root); rig.body.position.y = 0.12; }
+    // about one in six folks on the street carries something: knock them over (or soak them good) and it's yours
+    else if (i % 6 === 2) armRig(rig, PED_ARMS[Math.floor(i / 6) % PED_ARMS.length]);
     return { kind, rig };
   };
   // on the real map, a crowd of cars and walkers is kept busy around Mane on the real streets
   const realTraffic = REAL && realData ? new RealTraffic(scene, realData, lowSpec ? 32 : 64, lowSpec ? 40 : 76, dress, lowSpec, world.playerSpawn) : null;
   const traffic: Traffic = realTraffic ?? new Traffic(scene, lowSpec ? 12 : 20, lowSpec ? 24 : 40, dress);
   const water = new Water(scene, lowSpec);
+  const wetLook = new WetLook(scene);
   const save = readSave();
 
   // ---------- post: bloom on the bright bits (lights, chrome, wet spots), desktop only
@@ -263,6 +273,7 @@ async function boot() {
   if (!carried.length) carried = [0];
   let wpn = carried[0]; // -1 = hands
   const ammo = BLASTERS.map((b) => b.max);
+  const ammoText = (i: number) => (BLASTERS[i].max ? `${ammo[i]} / ${BLASTERS[i].max}` : '∞');
   let fireT = 0, charge = 0, aimT = 0, jet = 0;
   const board = makeBoard(); board.root.visible = false; scene.add(board.root);
   const sk = new Skater();
@@ -348,7 +359,7 @@ async function boot() {
     $('wHands').style.display = has ? 'none' : 'block';
     $('wHands').textContent = has ? BLASTERS[wpn].name : 'HANDS';
     if (has && !icons[wpn]) $('wHands').style.display = 'block';
-    $('wAmmo').textContent = has ? `${ammo[wpn]} / ${BLASTERS[wpn].max}` : '';
+    $('wAmmo').textContent = has ? ammoText(wpn) : '';
     $('wAmmo').style.color = has ? AMMO[BLASTERS[wpn].ammo].color === '#2a8ad4' ? '#8fd8ff' : AMMO[BLASTERS[wpn].ammo].color : '';
     guns.forEach((g, i) => (g.visible = i === wpn && mode === 'foot'));
     pack.visible = has && BLASTERS[wpn].kind === 'pack' && mode === 'foot';
@@ -464,6 +475,7 @@ async function boot() {
 
   // ---------- camera
   let camYaw = P.yaw + Math.PI, camPitch = 0.28;
+  let baseFov = 62;
   const camPos = new THREE.Vector3(P.x, 4, P.z + 6);
   let shake = 0;
 
@@ -471,7 +483,7 @@ async function boot() {
     const w = window.innerWidth, h = window.innerHeight;
     renderer.setSize(w, h, false);
     composer?.setSize(w, h);
-    camera.aspect = w / h; camera.fov = w / h < 1.5 ? 70 : 62; camera.updateProjectionMatrix();
+    camera.aspect = w / h; baseFov = camera.fov = w / h < 1.5 ? 70 : 62; camera.updateProjectionMatrix();
   }
   resize();
   window.addEventListener('resize', resize);
@@ -565,6 +577,12 @@ async function boot() {
       for (const c of traffic.cars) pushOut(P, c.x, c.z, c.yaw, 0.42);
       for (const v of vehicles) pushOut(P, v.x, v.z, v.yaw, 0.42);
       for (const u of heat.units) pushOut(P, u.x, u.z, u.yaw, 0.42);
+      // people are solid: Mane bumps into them and slides around instead of walking through
+      for (const q of traffic.peds) {
+        if (!q.rig.root.visible || q.hop > 0) continue;
+        const dx = P.x - q.x, dz = P.z - q.z, d2 = dx * dx + dz * dz, R2 = 0.42 + 0.34;
+        if (d2 < R2 * R2 && d2 > 1e-6) { const d = Math.sqrt(d2), k = (R2 - d) / d; P.x += dx * k; P.z += dz * k; }
+      }
       P.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, P.x)); P.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, P.z));
       mane.root.position.set(P.x, P.y, P.z); mane.root.rotation.set(0, P.yaw, 0);
       mane.body.rotation.set(0, 0, 0);
@@ -751,6 +769,7 @@ async function boot() {
     if (mode !== 'car') others.push({ x: P.x, z: P.z, r: 0.5 });
     for (const u of heat.units) others.push({ x: u.x, z: u.z, r: 1 });
     updateSpills(dt);
+    wetLook.update(dt);
     if (realTraffic) { realTraffic.fx = mode === 'car' ? cur.x : mode === 'board' ? sk.x : P.x; realTraffic.fz = mode === 'car' ? cur.z : mode === 'board' ? sk.z : P.z; }
     traffic.update(dt, others,
       (c: Car) => { if (Math.hypot(c.x - P.x, c.z - P.z) < 30) { Sound.sfx(c.aether ? 'recalc' : 'horn', 0.25, c.aether ? 1.3 : 1); say(c.aether ? 'AETHERCAR' : 'DRIVER', c.aether ? 'RECALCULATING...' : 'MOVE, MANE!', () => new THREE.Vector3(c.x, 2.4, c.z), 1800); } },
@@ -783,7 +802,7 @@ async function boot() {
     $('bSwap').style.display = mode === 'car' ? 'none' : 'flex';
     $('bSwap').textContent = mode === 'board' ? 'GRAB' : 'SWAP';
     $('bFire').style.display = 'flex';
-    $('bFire').textContent = mode === 'board' ? 'FLIP' : mode === 'car' ? (cur.cannon ? 'HOSE' : 'SPRAY') : wpn < 0 ? 'SLAP' : 'FIRE';
+    $('bFire').textContent = mode === 'board' ? 'FLIP' : mode === 'car' ? (cur.cannon ? 'HOSE' : 'SPRAY') : wpn < 0 ? 'SLAP' : BLASTERS[wpn].kind === 'slugger' ? 'SWING' : BLASTERS[wpn].role === 'THROWN' || BLASTERS[wpn].kind === 'charge' ? 'THROW' : 'FIRE';
     $('bBoard').style.display = mode === 'car' ? 'none' : 'flex';
     $('bBoard').textContent = mode === 'board' ? 'WALK' : 'BOARD';
     $('wIcon').style.opacity = mode === 'foot' ? '1' : '0.5';
@@ -915,7 +934,7 @@ async function boot() {
     ($('ice').firstElementChild as HTMLElement).style.width = ice + '%';
     $('ice').style.visibility = ice > 0 ? 'visible' : 'hidden';
     $('cash').innerHTML = `<small>$</small>${String(save.cash).padStart(6, '0')}`;
-    $('wAmmo').textContent = wpn >= 0 ? `${ammo[wpn]} / ${BLASTERS[wpn].max}` : '';
+    $('wAmmo').textContent = wpn >= 0 ? ammoText(wpn) : '';
   }
 
   // ---------- pickups: MEMPHYS Water cans (ammo), blasters out in the city, sno-balls (ice), MEMPHYS machines (buy)
@@ -932,7 +951,10 @@ async function boot() {
   addPick({ kind: 'ammo', t: 'still', x: 362, z: 151 }, makeAmmoCan('still', A.label));
   addPick({ kind: 'ammo', t: 'sparkling', x: 341, z: 151 }, makeAmmoCan('sparkling', A.label));
   // the blasters you don't start with wait at landmarks
-  const BLASTER_SPOTS: [number, number, number][] = [[1, 281, 44], [2, -397, 44], [3, -322, -250], [4, -20, 140], [5, -300, -306], [0, 346, 151]];
+  const BLASTER_SPOTS: [number, number, number][] = realTraffic
+    // on the real map they wait at the hero spots and landmarks, on the sidewalk
+    ? ([[0, -4975, -1150], [1, -5270, -1236], [2, -4881, -1461], [3, 900, -731], [4, 811, 1144], [5, 1375, 2372], [6, -774, 747], [7, -4815, -1650], [8, -1304, -2440], [9, 2462, -65], [10, -100, -600], [11, -5000, -1500]] as [number, number, number][]).map(([b, x, z]) => { const p = realTraffic.sidewalkAt(x, z); return [b, p.x, p.z] as [number, number, number]; })
+    : [[1, 281, 44], [2, -397, 44], [3, -322, -250], [4, -20, 140], [5, -300, -306], [0, 346, 151], [6, 300, 60], [7, -380, 60], [8, -300, -230], [9, 0, 120], [10, 330, 140], [11, -280, -290]];
   for (const [b, x, z] of BLASTER_SPOTS) {
     const g = new THREE.Group();
     const m = makeBlaster(BLASTERS[b].kind); m.scale.setScalar(2.4); m.position.y = 1.2; g.add(m);
@@ -979,7 +1001,7 @@ async function boot() {
       } else if (k.kind === 'blaster') {
         const b = k.b!;
         if (carried.includes(b)) { ammo[b] = BLASTERS[b].max; toast(BLASTERS[b].name, 'TANK TOPPED OFF', 1200); }
-        else if (carried.length < CARRY) { carried.push(b); ammo[b] = BLASTERS[b].max; toast(`GOT THE ${BLASTERS[b].name}`, `${BLASTERS[b].tip} · RUNS ON ${AMMO[BLASTERS[b].ammo].label} · ${carried.length}/${CARRY} CARRIED`, 2600); }
+        else if (carried.length < CARRY) { carried.push(b); ammo[b] = BLASTERS[b].max; toast(`GOT THE ${BLASTERS[b].name}`, `${BLASTERS[b].role} · ${BLASTERS[b].tip} · ${carried.length} OF ${BLASTERS.length} FOUND`, 2600); }
         else {
           const out = carried.includes(wpn) ? wpn : carried[0];
           carried[carried.indexOf(out)] = b; ammo[b] = BLASTERS[b].max;
@@ -1521,8 +1543,18 @@ async function boot() {
   }
 
   // dollar bills on the sidewalk: walk (or drive) over them to grab them; they blow away after half a minute
-  const billM = new THREE.MeshStandardMaterial({ color: '#5fae5a', roughness: 0.7, side: THREE.DoubleSide });
-  const billG = new THREE.BoxGeometry(0.42, 0.015, 0.2);
+  // a folded bundle of bills with a paper band: thick and bright enough to read on any pavement
+  const billM = (() => {
+    const c = document.createElement('canvas'); c.width = 128; c.height = 64; const g = c.getContext('2d')!;
+    g.fillStyle = '#6cc46a'; g.fillRect(0, 0, 128, 64); g.strokeStyle = '#2f7a34'; g.lineWidth = 4; g.strokeRect(6, 6, 116, 52);
+    g.fillStyle = '#2f7a34'; g.beginPath(); g.ellipse(64, 32, 13, 17, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#f2ead2'; g.fillRect(52, 0, 24, 64); // the band
+    g.fillStyle = '#2f7a34'; g.font = 'bold 18px Arial'; g.textAlign = 'center'; g.fillText('$', 64, 39);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    return new THREE.MeshStandardMaterial({ map: t, roughness: 0.7, emissive: '#2a6a2a', emissiveIntensity: 0.35 });
+  })();
+  const billG = new THREE.BoxGeometry(0.5, 0.07, 0.25);
+  const BILL_REST = 0.19; // rests on top of the sidewalk (0.14 high on the real map) instead of sinking into it
   const bills: { obj: THREE.Mesh; glow: THREE.Sprite; x: number; z: number; amt: number; until: number; vy: number; y: number }[] = [];
   // a soft green halo around dropped money, so you can spot it on the pavement
   const cashGlowM = (() => {
@@ -1547,10 +1579,10 @@ async function boot() {
   function billStep(dt: number, now: number, a: { x: number; z: number }) {
     for (let i = bills.length - 1; i >= 0; i--) {
       const b = bills[i];
-      if (b.y > 0.03) { b.vy -= 6 * dt; b.y = Math.max(0.03, b.y + b.vy * dt); b.obj.rotation.x = Math.sin(now / 120 + i) * 0.6; }
-      else b.obj.rotation.x = 0;
-      b.obj.position.y = b.y + (b.y <= 0.03 ? Math.abs(Math.sin(now / 400 + i)) * 0.05 : 0);
-      b.glow.position.y = b.obj.position.y + 0.12; b.glow.scale.setScalar(0.9 + Math.sin(now / 260 + i) * 0.06);
+      if (b.y > BILL_REST) { b.vy -= 6 * dt; b.y = Math.max(BILL_REST, b.y + b.vy * dt); b.obj.rotation.x = Math.sin(now / 120 + i) * 0.6; }
+      else { b.obj.rotation.x = 0; b.obj.rotation.y += dt * 1.2; } // lands and slowly turns, like a pickup
+      b.obj.position.y = b.y + (b.y <= BILL_REST ? 0.05 + Math.abs(Math.sin(now / 400 + i)) * 0.08 : 0);
+      b.glow.position.y = b.obj.position.y + 0.05; b.glow.scale.setScalar(0.75 + Math.sin(now / 260 + i) * 0.05);
       b.glow.material.opacity = b.until - now < 5000 ? 0.5 + 0.5 * Math.sin(now / 90) : 1; // blinks before it blows away
       const got = Math.hypot(b.x - a.x, b.z - a.z) < (mode === 'car' ? 3 : 1.5);
       if (got || now > b.until) {
@@ -1697,7 +1729,8 @@ async function boot() {
 
   // ---------- the blaster wheel
   let wheelOpen = false, wheelSel = -1, swapHeld = 0;
-  const SLOTS = [-1, 0, 1, 2, 3, 4, 5];
+  // hands first, then the arsenal in the classic order: melee, pistol, SMG, shotgun, rifles, heavy, thrown
+  const SLOTS = [-1, 6, 0, 7, 2, 3, 8, 5, 1, 4, 9, 10, 11];
   const wheelEl = $('wheel');
   const slotEls = SLOTS.map((b, i) => {
     const el = document.createElement('div'); el.className = 'slot';
@@ -1710,15 +1743,15 @@ async function boot() {
   window.addEventListener('mousemove', (e) => { if (wheelOpen) wheelPick(e.clientX - innerWidth / 2, e.clientY - innerHeight / 2, 40); });
   $('wIcon').addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); if (mode === 'foot' && !paused) { if (wheelOpen) closeWheel(false); else openWheel(); } });
   function layoutWheel() {
-    const R = Math.min(128, innerHeight * 0.36);
+    const R = Math.min(190, innerHeight * 0.42);
     slotEls.forEach((el, i) => { const a = Math.PI / 2 + (i * Math.PI * 2) / SLOTS.length; el.style.left = `calc(50% + ${Math.cos(a) * R}px)`; el.style.top = `calc(50% + ${Math.sin(a) * R}px)`; });
   }
   function renderWheel() {
     slotEls.forEach((el, i) => { const b = SLOTS[i]; el.classList.toggle('off', b >= 0 && !carried.includes(b)); el.classList.toggle('sel', i === wheelSel); });
     const b = SLOTS[wheelSel];
-    $('wMid').innerHTML = b === undefined ? '' : b < 0 ? `HANDS<small>FIRE TO SLAP · ${carried.length}/${CARRY} CARRIED</small>`
-      : carried.includes(b) ? `${BLASTERS[b].name}<small>${ammo[b]} / ${BLASTERS[b].max} · ${AMMO[BLASTERS[b].ammo].label} WATER<br>${carried.length}/${CARRY} CARRIED</small>`
-      : `${BLASTERS[b].name}<small>NOT CARRIED. IT'S OUT IN THE CITY SOMEWHERE.</small>`;
+    $('wMid').innerHTML = b === undefined ? '' : b < 0 ? `HANDS<small>FIRE TO SLAP · ${carried.length} OF ${BLASTERS.length} FOUND</small>`
+      : carried.includes(b) ? `${BLASTERS[b].name}<small>${BLASTERS[b].role} · ${ammoText(b)}${BLASTERS[b].max ? ` · ${AMMO[BLASTERS[b].ammo].label} WATER` : ''}<br>${BLASTERS[b].tip}</small>`
+      : `${BLASTERS[b].name}<small>${BLASTERS[b].role} · NOT FOUND YET. IT'S OUT IN THE CITY, OR TAKE ONE OFF AN OFFICER.</small>`;
   }
   function wheelPick(dx: number, dy: number, min = 0) {
     if (Math.hypot(dx, dy) < min) return;
@@ -1772,54 +1805,221 @@ async function boot() {
     // a litterbug who gets slapped gives up, same as a soaking
     if (litter && litter.ped === p) { caughtLitterbug(); return; }
     traffic.knock(p, P.x, P.z);
+    dropCarry(p.rig, p.x, p.z); // whatever they were holding goes flying
     addHeat(0.7);
     say('', YELP[Math.floor(Math.random() * YELP.length)], () => new THREE.Vector3(p.x, 2.2, p.z), 900);
     react(p.x, p.z, p, SLAP_REACT);
   }
 
-  // ---------- water blasters
+  // ---------- the water arsenal: every weapon fires the way its classic counterpart does
+  let wasHeld = false, holdT = 0, detonated = false, scope = 0, scopeWant = 0, lockOn: { x: number; z: number; y: number; who: string } | null = null;
+  type Thrown = { kind: 'bottle' | 'charge'; obj: THREE.Object3D; x: number; y: number; z: number; vx: number; vy: number; vz: number; stuck: boolean; t: number };
+  const thrown: Thrown[] = [];
+  const puddles: { x: number; z: number; t: number; tick: number }[] = [];
+  const lockRing = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.05, 6, 28), new THREE.MeshBasicMaterial({ color: '#ff3a2a', depthTest: false, transparent: true, opacity: 0.9 }));
+  lockRing.renderOrder = 5; lockRing.visible = false; scene.add(lockRing);
+  const camDir = new THREE.Vector3();
+  // the scoped weapons pick a target near the middle of the view, up to 160 m out
+  function findLock() {
+    camera.getWorldDirection(camDir);
+    let best: typeof lockOn = null, bc = 0.997;
+    const consider = (x: number, y: number, z: number, who: string) => {
+      const dx = x - camera.position.x, dy = y - camera.position.y, dz = z - camera.position.z, d = Math.hypot(dx, dy, dz);
+      if (d < 3 || d > 160) return;
+      const c = (dx * camDir.x + dy * camDir.y + dz * camDir.z) / d;
+      if (c > bc) { bc = c; best = { x, y, z, who }; }
+    };
+    for (const q of traffic.peds) if (q.rig.root.visible && q.down <= 0) consider(q.x, 1.2, q.z, 'ped');
+    for (const u of heat.units) { consider(u.x, 1.1, u.z, 'unit'); if (u.officer) consider(u.officer.x, 1.2, u.officer.z, 'officer'); }
+    for (const c of traffic.cars) consider(c.x, 1.0, c.z, 'car');
+    return best as typeof lockOn;
+  }
+  function batSwing() {
+    swingT = 0.32; fireT = 0.5;
+    Sound.sfx('whiff', 0.5, 0.9);
+    const { fx, fz } = camForward(), mx = Math.sin(P.yaw), mz = Math.cos(P.yaw);
+    let n = 0;
+    for (const q of traffic.peds) {
+      if (!q.rig.root.visible || q.down > 0 || q.hop > 0) continue;
+      const dx = q.x - P.x, dz = q.z - P.z, d = Math.hypot(dx, dz);
+      if (d < 2.4 && Math.max(dx * mx + dz * mz, dx * fx + dz * fz) > d * 0.2 && n < 2) { bonk(q); n++; }
+    }
+    if (!n) for (const c of traffic.cars) if (Math.hypot(c.x - P.x, c.z - P.z) < 3) { c.bump = 0.5; Sound.sfx('tonk', 0.4, 0.6); break; }
+  }
+  function throwIt(kind: 'bottle' | 'charge', power: number, mx: number, my: number, mz: number, fx: number, fz: number) {
+    const obj = makeBlaster(kind); obj.scale.setScalar(1.6); obj.position.set(mx, my, mz); scene.add(obj);
+    const sp = kind === 'charge' ? 9 : 8 + power * 9;
+    thrown.push({ kind, obj, x: mx, y: my, z: mz, vx: fx * sp, vy: 3.5 + power * 2.5, vz: fz * sp, stuck: false, t: 0 });
+    Sound.sfx('throw', 0.45, kind === 'bottle' ? 1.2 : 1.4);
+  }
+  // a splash charge or a shattered bottle: everything in reach gets soaked
+  function burstAt(x: number, y: number, z: number, r: number) {
+    water.burst(x, Math.max(heightAt(x, z), y), z, r);
+    wetHit({ x, y: 0.8, z, r, power: 4 });
+    Sound.sfx('geyser', 0.45, 1.2); shake = Math.max(shake, Math.max(0, 0.3 - Math.hypot(x - P.x, z - P.z) * 0.01));
+  }
+  function thrownStep(dt: number) {
+    for (let i = thrown.length - 1; i >= 0; i--) {
+      const t = thrown[i]; t.t += dt;
+      if (!t.stuck) {
+        t.vy -= 11 * dt; t.x += t.vx * dt; t.y += t.vy * dt; t.z += t.vz * dt;
+        t.obj.rotation.x += dt * 9;
+        const g = heightAt(t.x, t.z) + 0.05, hitWall = t.y < 6 && !C.free(t.x - 0.1, t.z - 0.1, t.x + 0.1, t.z + 0.1);
+        if (t.y <= g || hitWall) {
+          if (t.kind === 'bottle') {
+            // the glass breaks and leaves a puddle that soaks whoever walks through for a few seconds
+            burstAt(t.x, g, t.z, 2.2); Sound.sfx('clang', 0.4, 2.2);
+            puddles.push({ x: t.x, z: t.z, t: 7, tick: 0 });
+            t.obj.removeFromParent(); thrown.splice(i, 1); continue;
+          }
+          t.stuck = true; t.y = Math.max(g, t.y); t.obj.rotation.set(0, t.obj.rotation.y, 0); Sound.sfx('tonk', 0.3, 1.6);
+        }
+      }
+      t.obj.position.set(t.x, t.y, t.z);
+      if (t.kind === 'charge') { const light = t.obj.children[1] as THREE.Mesh | undefined; if (light) light.visible = Math.floor(t.t * 3) % 2 === 0; }
+    }
+    for (let i = puddles.length - 1; i >= 0; i--) {
+      const p = puddles[i]; p.t -= dt; p.tick -= dt;
+      if (p.t <= 0) { puddles.splice(i, 1); continue; }
+      if (p.tick <= 0) { p.tick = 0.4; water.burst(p.x, heightAt(p.x, p.z), p.z, 0.6); wetHit({ x: p.x, y: 0.5, z: p.z, r: 2.2, power: 4 }); }
+    }
+  }
+  // what people drop: a weapon lying on the ground for 40 seconds, yours if you walk over it
+  const dropped: { b: number; obj: THREE.Object3D; x: number; z: number; until: number }[] = [];
+  function dropCarry(rig: Rig, x: number, z: number) {
+    const b = rig.root.userData.carry as number | undefined;
+    if (b === undefined) return;
+    (rig.root.userData.carryObj as THREE.Object3D | undefined)?.removeFromParent();
+    rig.root.userData.carry = undefined;
+    const g = new THREE.Group();
+    const m = makeBlaster(BLASTERS[b].kind); m.scale.setScalar(BLASTERS[b].max && BLASTERS[b].role === 'THROWN' ? 3.2 : 2); m.position.y = 0.55; g.add(m);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.03, 4, 20), new THREE.MeshBasicMaterial({ color: '#5ce1ff' })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.2; g.add(ring);
+    const px = x + (Math.random() - 0.5), pz = z + (Math.random() - 0.5);
+    g.position.set(px, 0, pz); scene.add(g);
+    dropped.push({ b, obj: g, x: px, z: pz, until: performance.now() + 40000 });
+  }
+  function droppedStep(dt: number, now: number) {
+    for (let i = dropped.length - 1; i >= 0; i--) {
+      const d = dropped[i];
+      d.obj.rotation.y += dt * 2;
+      if (now > d.until) { d.obj.removeFromParent(); dropped.splice(i, 1); continue; }
+      if (mode !== 'foot' || Math.hypot(P.x - d.x, P.z - d.z) > 1.4) continue;
+      const b = d.b, B = BLASTERS[b];
+      if (carried.includes(b)) { ammo[b] = Math.min(B.max, ammo[b] + Math.ceil(B.max / 2)); toast(B.name, B.max ? `+${Math.ceil(B.max / 2)} ${AMMO[B.ammo].label} WATER` : 'YOU ALREADY HAVE ONE', 1200); }
+      else { carried.push(b); ammo[b] = B.max; save.carried = carried; writeSave(save); toast(`PICKED UP THE ${B.name}`, `${B.role} · ${B.tip} · ${carried.length} OF ${BLASTERS.length} FOUND`, 2600); equip(b, false); }
+      Sound.sfx('pickup', 0.6); showWeapon();
+      d.obj.removeFromParent(); dropped.splice(i, 1);
+    }
+    // officers come armed: a pistol on patrol, an SMG once it heats up, a rifle at the top
+    for (const u of heat.units) {
+      const o = u.officer; if (!o || o.rig.root.userData.armed) continue;
+      o.rig.root.userData.armed = true; armRig(o.rig, heat.level >= 5 ? 8 : heat.level >= 3 ? 7 : 0);
+    }
+  }
   function blasters(dt: number, _now: number) {
-    if (wpn < 0 || wheelOpen) { aimT = 0; charge = 0; jet = 0; $('chg').style.display = 'none'; guns.forEach((g) => (g.visible = false)); pack.visible = false; if (wpn < 0 && !wheelOpen) slap(dt); return; }
+    thrownStep(dt); droppedStep(dt, performance.now());
+    scopeWant = 0;
+    if (wpn < 0 || wheelOpen) { aimT = 0; charge = 0; jet = 0; holdT = 0; lockOn = null; lockRing.visible = false; $('chg').style.display = 'none'; guns.forEach((g) => (g.visible = false)); pack.visible = false; wasHeld = false; if (wpn < 0 && !wheelOpen) slap(dt); return; }
     const b = BLASTERS[wpn];
-    const held = Input.isDown('fire');
+    const held = Input.isDown('fire'), pressed = held && !wasHeld, released = !held && wasHeld;
+    wasHeld = held;
+    const heldFor = holdT; holdT = held ? holdT + dt : 0;
     fireT -= dt;
     aimT = Math.max(0, aimT - dt);
     const { fx, fz } = camForward();
     const rx = -Math.cos(P.yaw), rz = Math.sin(P.yaw);
     const mx = P.x + Math.sin(P.yaw) * 0.75 + rx * 0.36, mz = P.z + Math.cos(P.yaw) * 0.75 + rz * 0.36, my = P.y + 0.95;
     const up = 0.1 + (0.3 - camPitch) * 0.5;
+    const has = b.max === 0 || ammo[wpn] > 0;
+    const use = () => { if (b.max > 0) ammo[wpn]--; showWeapon(); };
     const empty = () => { if (fireT < -0.4) { toast(`OUT OF ${AMMO[b.ammo].label} WATER`, `GRAB A ${AMMO[b.ammo].name} CAN OR HIT A MEMPHYS MACHINE`, 1800); Sound.sfx('drain', 0.3); fireT = 0.6; } };
-    if (jet > 0) {
-      // the Bluff Cannon letting go: a long, fast, heavy jet
-      jet -= dt; aimT = 0.4;
-      for (let k = 0; k < 3; k++) water.shoot(mx, my, mz, fx, up + 0.02, fz, 30 + Math.random() * 3, { size: 0.1, spread: 0.015 });
-    }
-    if (b.kind === 'gulp' || b.kind === 'cannon') {
-      if (held) { aimT = 0.4; if (ammo[wpn] > 0) { const was = charge; charge = Math.min(1, charge + dt * (b.kind === 'gulp' ? 1.2 : 0.8)); if (Math.floor(was * 4) !== Math.floor(charge * 4)) Sound.sfx('piston', 0.25, 1 + charge); } else empty(); }
-      else if (charge > 0) {
-        ammo[wpn]--;
-        if (b.kind === 'gulp') { water.shoot(mx, my, mz, fx, up + 0.18, fz, 11 + charge * 9, { ball: true, size: 0.28 + charge * 0.14, spread: 0.01 }); Sound.sfx('throw', 0.5); }
-        else { jet = 0.25 + charge * 0.75; Sound.sfx('geyser', 0.45); shake = 0.15; }
-        charge = 0; aimT = 0.4; showWeapon();
+    // where the scoped weapons point: straight down the camera's line of sight
+    const aimDir = () => { camera.getWorldDirection(camDir); return { x: camDir.x, y: camDir.y + 0.02, z: camDir.z }; };
+    if (swingT > 0) { swingT = Math.max(0, swingT - dt); mane.armR.rotation.x = -Math.sin(Math.PI * (1 - swingT / 0.32)) * 2.1; }
+    let showCharge = 0;
+    switch (b.kind) {
+      case 'slugger':
+        if (pressed && fireT <= 0) batSwing();
+        break;
+      case 'drizzler': // single shot per tap
+        if (pressed) { aimT = 0.5; if (!has) empty(); else if (fireT <= 0) { fireT = 0.22; use(); for (let k = 0; k < 6; k++) water.shoot(mx + fx * k * 0.08, my, mz + fz * k * 0.08, fx, up, fz, 24, { size: 0.07, spread: 0.015 }); Sound.sfx('spray', 0.3, 1.5); } }
+        break;
+      case 'spritzer': // full auto, light and a little loose
+        if (held) { aimT = 0.4; if (!has) empty(); else if (fireT <= 0) { fireT = 0.06; use(); water.shoot(mx, my, mz, fx, up, fz, 22, { size: 0.06, spread: 0.07 }); if (Math.random() < 0.3) Sound.sfx('spray', 0.16, 1.4); } }
+        break;
+      case 'triple': // full auto, three streams
+        if (held) { aimT = 0.4; if (!has) empty(); else if (fireT <= 0) { fireT = 0.09; use(); for (const o of [-0.09, 0, 0.09]) water.shoot(mx + Math.cos(P.yaw) * o * 2, my, mz - Math.sin(P.yaw) * o * 2, fx + fz * o * 0.4, up, fz - fx * o * 0.4, 21, { size: 0.065, spread: 0.06 }); if (Math.random() < 0.3) Sound.sfx('spray', 0.18, 1.1); } }
+        break;
+      case 'sprinkler': // one big square blast, then a pump
+        if (pressed) {
+          aimT = 0.5;
+          if (!has) empty();
+          else if (fireT <= 0) {
+            fireT = 0.85; use(); shake = Math.max(shake, 0.12);
+            for (let i = -2; i <= 2; i++) for (let j = -1; j <= 1; j++) { const a = i * 0.07, c = Math.cos(a), sn = Math.sin(a); water.shoot(mx, my, mz, fx * c + fz * sn, up + j * 0.06, -fx * sn + fz * c, 18, { size: 0.085, spread: 0.03 }); }
+            Sound.sfx('geyser', 0.35, 1.5); setTimeout(() => Sound.sfx('piston', 0.3, 1.2), 380);
+          }
+        }
+        break;
+      case 'pack': // a wide cloud of spray, up close
+        if (held) { aimT = 0.4; if (!has) empty(); else if (fireT <= 0) { fireT = 0.02; use(); for (let k = 0; k < 3; k++) { const a = (Math.random() - 0.5) * 0.7, c = Math.cos(a), sn = Math.sin(a); water.shoot(mx, my, mz, fx * c + fz * sn, up + (Math.random() - 0.3) * 0.25, -fx * sn + fz * c, 9 + Math.random() * 4, { size: 0.07, spread: 0.2, life: 0.75 }); } if (Math.random() < dt * 8) Sound.sfx('spray', 0.2, 0.8); } }
+        break;
+      case 'gulp': // a water bomb that flies straight and bursts big
+        if (pressed) { aimT = 0.6; if (!has) empty(); else if (fireT <= 0) { fireT = 1.2; use(); water.shoot(mx, my + 0.1, mz, fx, up * 0.4, fz, 26, { ball: true, size: 0.34, spread: 0.005, grav: 0.22 }); Sound.sfx('geyser', 0.5, 0.8); shake = Math.max(shake, 0.15); } }
+        break;
+      case 'storm': // hold to aim in, firing fast and true
+        if (held) {
+          aimT = 0.4; scopeWant = 0.55;
+          if (!has) empty();
+          else if (fireT <= 0 && scope > 0.3) { fireT = 0.075; use(); const d = aimDir(); water.shoot(mx, my + 0.1, mz, d.x, d.y, d.z, 32, { size: 0.06, spread: 0.012, grav: 0.35 }); if (Math.random() < 0.3) Sound.sfx('spray', 0.18, 1.6); }
+        }
+        break;
+      case 'cannon': // hold to scope in and lock on, let go to fire one long hard jet
+        if (held) {
+          aimT = 0.4; scopeWant = 1;
+          if (!has) empty();
+          else if (scope > 0.5) lockOn = findLock();
+        } else if (released && has && scope > 0.5) {
+          let d = aimDir();
+          if (lockOn) { const dx = lockOn.x - mx, dy = lockOn.y - my - 0.1, dz = lockOn.z - mz, l = Math.hypot(dx, dy, dz); d = { x: dx / l, y: dy / l, z: dz / l }; }
+          use(); fireT = 0.9; aimT = 0.6;
+          for (let k = 0; k < 6; k++) water.shoot(mx + d.x * k * 0.25, my + 0.1 + d.y * k * 0.25, mz + d.z * k * 0.25, d.x, d.y, d.z, 75, { size: 0.1, spread: 0.002, grav: 0.04 });
+          Sound.sfx('geyser', 0.5, 1.3); shake = Math.max(shake, 0.1);
+        }
+        if (!held) lockOn = null;
+        break;
+      case 'balloon': case 'bottle': // hold to wind up, let go to throw
+        if (held && has) { aimT = 0.4; charge = Math.min(1, charge + dt * 1.2); showCharge = charge; }
+        else if (held && pressed) empty();
+        if (released && charge > 0) {
+          use(); aimT = 0.5; swingT = 0.32;
+          if (b.kind === 'balloon') { water.shoot(mx, my + 0.3, mz, fx, 0.45, fz, 8 + charge * 10, { ball: true, size: 0.2, spread: 0.01 }); Sound.sfx('throw', 0.45, 1.3); }
+          else throwIt('bottle', charge, mx, my + 0.3, mz, fx, fz);
+          charge = 0;
+        }
+        break;
+      case 'charge': { // tap to toss one, hold to set them all off
+        const placed = thrown.filter((t) => t.kind === 'charge');
+        if (held && !detonated && holdT > 0.4 && placed.length) {
+          for (const t of placed) { burstAt(t.x, t.y, t.z, 3.4); t.obj.removeFromParent(); thrown.splice(thrown.indexOf(t), 1); }
+          detonated = true; Sound.sfx('blip', 0.5, 0.7);
+        } else if (released && !detonated && heldFor < 0.4) {
+          if (!has) empty();
+          else if (placed.length >= 3) toast('THREE OUT ALREADY', 'HOLD FIRE TO SET THEM OFF', 1400);
+          else { use(); swingT = 0.32; throwIt('charge', 0.3, mx, my + 0.3, mz, fx, fz); }
+        }
+        if (!held) detonated = false;
+        showCharge = held && !detonated && placed.length ? Math.min(1, holdT / 0.4) : 0;
+        break;
       }
-      ($('chg').firstElementChild as HTMLElement).style.width = charge * 100 + '%';
-      $('chg').style.display = charge > 0 ? 'block' : 'none';
-    } else if (held) {
-      aimT = 0.4;
-      if (ammo[wpn] <= 0) empty();
-      else if (fireT <= 0) {
-        if (b.kind === 'drizzler') { fireT = 0.03; ammo[wpn]--; water.shoot(mx, my, mz, fx, up, fz, 21, { size: 0.065 }); }
-        else if (b.kind === 'pack') { fireT = 0.022; ammo[wpn]--; water.shoot(mx, my, mz, fx, up, fz, 24, { size: 0.08 }); }
-        else if (b.kind === 'triple') {
-          fireT = 0.035; ammo[wpn]--;
-          for (const o of [-0.09, 0, 0.09]) water.shoot(mx + Math.cos(P.yaw) * o * 2, my, mz - Math.sin(P.yaw) * o * 2, fx + fz * o * 0.4, up, fz - fx * o * 0.4, 20, { size: 0.06 });
-        } else { fireT = 0.075; ammo[wpn]--; for (let k = -3; k <= 3; k++) { const a = k * 0.14 + (Math.random() - 0.5) * 0.05; const c = Math.cos(a), s = Math.sin(a); water.shoot(mx, my, mz, fx * c + fz * s, up - 0.02, -fx * s + fz * c, 12, { size: 0.075, spread: 0.08 }); } }
-        if (Math.random() < dt * 6) Sound.sfx('spray', 0.18, 1 + Math.random() * 0.2);
-        showWeapon();
-      }
     }
+    ($('chg').firstElementChild as HTMLElement).style.width = showCharge * 100 + '%';
+    $('chg').style.display = showCharge > 0 ? 'block' : 'none';
+    // the lock ring sits on whoever the long shot is locked onto
+    lockRing.visible = !!lockOn;
+    if (lockOn) { lockRing.position.set(lockOn.x, lockOn.y, lockOn.z); lockRing.lookAt(camera.position); lockRing.scale.setScalar(1 + Math.sin(performance.now() / 90) * 0.08); }
     // aim pose: the blaster arm comes up when you shoot
-    if (aimT > 0) { mane.armR.rotation.x = -Math.PI / 2 + (camPitch - 0.28) * 0.6 - 0.12; mane.armL.rotation.x = -1.1; }
+    if (aimT > 0 && swingT <= 0) { mane.armR.rotation.x = -Math.PI / 2 + (camPitch - 0.28) * 0.6 - 0.12; mane.armL.rotation.x = -1.1; }
     guns.forEach((g, i) => (g.visible = i === wpn));
     pack.visible = b.kind === 'pack';
   }
@@ -1861,6 +2061,7 @@ async function boot() {
       const onCar = h.y < 2.4 && insideCar(h.x, h.z, u.x, u.z, u.yaw, burst ? 1.5 : 0);
       const onCop = !!o && Math.hypot(o.x - h.x, o.z - h.z) < (burst ? h.r : 0.55) && h.y < 2.1;
       if (onCar || onCop) {
+        if (onCop) { wetLook.soak(o!.rig); const n = (o!.rig.root.userData.soaks ?? 0) + 1; o!.rig.root.userData.soaks = n; if (n >= 12) dropCarry(o!.rig, o!.x, o!.z); }
         if ((soakSaid.get(u) ?? 0) < now) { addHeat(2); lineFor(u, 'OFFICER', onCop ? ['NOT THE UNIFORM!', 'THAT\'S IT, YOU\'RE GETTING WRITTEN UP!', 'ASSAULT WITH A WET... NEVERMIND. STOP!'][Math.floor(Math.random() * 3)] : ['HEY! THAT\'S A CITY VEHICLE!', 'WIPERS! WIPERS!'][Math.floor(Math.random() * 2)], () => new THREE.Vector3(onCop ? o!.x : u.x, 2.5, onCop ? o!.z : u.z)); }
         return true;
       }
@@ -1942,6 +2143,8 @@ async function boot() {
   const drench = new WeakMap<Ped, number>(), tipped = new WeakMap<Ped, number>();
   const TIP = ['OK OK! HERE, TAKE IT! I GIVE UP!', 'HA! YOU WIN, MANE. HERE GO A FEW DOLLARS.', 'THAT\'S THE BEST I FELT ALL DAY. KEEP THE CHANGE!', 'MY POCKETS SOAKED! IT\'S ALL FALLING OUT!'];
   function soak(p: Ped) {
+    wetLook.soak(p.rig); // dark, shiny clothes and drips, drying off over the next 16 seconds or so
+    if (p.rig.root.userData.carry !== undefined && Math.random() < 0.08) dropCarry(p.rig, p.x, p.z); // a good soaking and they let go of it
     if (litter && litter.ped === p) { caughtLitterbug(); return; }
     const now = performance.now();
     const d = (drench.get(p) ?? 0) + (p.wet > 0 || p.flee > 0 ? 1 : 10);
@@ -2275,9 +2478,14 @@ async function boot() {
   // ---------- camera: behind Mane, the car or the board; swings around behind you when you move
   function camera_(dt: number) {
     const a = actorPos();
-    const tx = a.x, tz = a.z;
-    const ty = mode === 'car' ? 1.4 + cur.y * 0.8 : 1.1 + P.y * (mode === 'board' ? 0.8 : 0.6);
-    const dist = mode === 'car' ? 7.5 + cur.model.length * 0.3 + Math.abs(cur.v) * 0.08 : mode === 'board' ? 6.2 : 5.5;
+    // aiming in (the Storm Rifle, the Bluff Cannon's scope): the camera tucks in over Mane's right shoulder and zooms
+    scope += ((mode === 'foot' ? scopeWant : 0) - scope) * Math.min(1, dt * 8);
+    if (Math.abs(camera.fov - baseFov * (1 - scope * 0.62)) > 0.05) { camera.fov = baseFov * (1 - scope * 0.62); camera.updateProjectionMatrix(); }
+    $('xhair').style.display = scope > 0.25 ? 'block' : 'none';
+    const sh = scope * 0.75;
+    const tx = a.x + Math.cos(camYaw) * sh, tz = a.z - Math.sin(camYaw) * sh;
+    const ty = mode === 'car' ? 1.4 + cur.y * 0.8 : 1.1 + P.y * (mode === 'board' ? 0.8 : 0.6) + scope * 0.35;
+    const dist = (mode === 'car' ? 7.5 + cur.model.length * 0.3 + Math.abs(cur.v) * 0.08 : mode === 'board' ? 6.2 : 5.5) * (1 - scope * 0.6);
     const yaw = mode === 'car' ? cur.yaw : mode === 'board' ? sk.yaw : P.yaw;
     const vel = mode === 'car' ? cur.v : mode === 'board' ? sk.v : 1;
     const behind = mode === 'car' && driveLook ? yaw + Math.PI + driveLook * Math.PI * 0.5 * -1 + driveLook * 0.25 : vel < -1 ? yaw : yaw + Math.PI;
@@ -2286,7 +2494,7 @@ async function boot() {
       let d = behind - camYaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
       camYaw += d * Math.min(1, dt * (mode === 'car' ? 3 : mode === 'board' ? 2.4 : 1.2));
     }
-    const pitch = mode === 'car' && !Input.dragging ? Math.max(camPitch, 0.2) : camPitch;
+    const pitch = (mode === 'car' && !Input.dragging ? Math.max(camPitch, 0.2) : camPitch) * (1 - scope * 0.75);
     const want = new THREE.Vector3(tx + Math.sin(camYaw) * Math.cos(pitch) * dist, ty + Math.sin(pitch) * dist + 0.8, tz + Math.cos(camYaw) * Math.cos(pitch) * dist);
     const probe = { x: want.x, z: want.z };
     for (let i = 0; i < 6; i++) {
@@ -2298,7 +2506,11 @@ async function boot() {
     camPos.lerp(want, Math.min(1, dt * (mode === 'car' ? 8 : 10)));
     camera.position.copy(camPos);
     if (shake > 0) camera.position.add(new THREE.Vector3((Math.random() - 0.5) * shake * 0.5, (Math.random() - 0.5) * shake * 0.5, 0));
-    camera.lookAt(tx, ty + 0.6, tz);
+    // aimed in, the camera looks out down the line of fire instead of at Mane (dragging up or down still tilts it)
+    if (scope > 0.01) {
+      const far = 40, ay = ty + 0.6 + (0.28 - camPitch) * 40;
+      camera.lookAt(tx + (-Math.sin(camYaw) * far) * scope, ty + 0.6 + (ay - ty - 0.6) * scope, tz + (-Math.cos(camYaw) * far) * scope);
+    } else camera.lookAt(tx, ty + 0.6, tz);
   }
 
   function render(now: number) {
@@ -2377,6 +2589,7 @@ async function boot() {
   // a hook for testing
   (window as unknown as { __mound: unknown }).__mound = {
     P, get car() { return cur; }, run, jam, cans, sk, vehicles, traffic, ammo, picks, save, get carried() { return carried; }, get wpn() { return wpn; }, get hyd() { return hyd; }, set hyd(v: number) { hyd = v; }, get wheelOpen() { return wheelOpen; }, get mode() { return mode; },
+    give: (b: number) => { if (!carried.includes(b)) carried.push(b); ammo[b] = BLASTERS[b].max; equip(b, false); }, get thrown() { return thrown.length; }, get dropped() { return dropped.length; }, get scope() { return scope; }, get lock() { return lockOn; },
     enterCar: () => enterCar(blue), enterVeh: (v: Veh) => enterCar(v), exitCar, startRun, startJam, boardOn, boardOff, takeRide, camera, renderer, scene,
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },
     heat, addHeat, washes, fits, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; },
