@@ -263,6 +263,18 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     brick: facade(A.surf.brick.color, 'brick', 11), brick2: facade(A.surf.brick.color, 'brick', 12),
     stucco: facade(A.surf.stucco.color, 'stucco', 13), glass: facade(null, 'glass', 14), siding: facade(A.surf.siding.color, 'siding', 15),
   };
+  // ---------- night lights: sodium street lamps with warm pools on the road (the pools fade in at dusk)
+  const poolTex = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!;
+    const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,190,110,1)'); gr.addColorStop(0.45, 'rgba(255,160,80,0.45)'); gr.addColorStop(1, 'rgba(255,140,60,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
+  const lampPoolMat = new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: true });
+  const lampHeadMat = new THREE.MeshStandardMaterial({ color: '#d8d0b8', emissive: '#ffb060', emissiveIntensity: 0, roughness: 0.4 });
+  const lampPoleMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.4 });
+  const lampHeld = new Set<string>(); // lamp colliders already added (chunks come and go)
+  const propMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.1 });
+  const wireMat = new THREE.LineBasicMaterial({ color: '#1e1e22' });
   const ST = storefronts();
   const storeMat = new THREE.MeshStandardMaterial({ map: ST.map, emissive: '#ffffff', emissiveMap: ST.lit, emissiveIntensity: 0.08, roughness: 0.55, metalness: 0.1 });
   const AWN = ['#b8282e', '#1e2c50', '#2f6a4a', '#1a1a1a', '#c86a1a', '#5a1a1a'].map(col);
@@ -647,6 +659,89 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
         }
       }
     }
+    // street lamps: both sides of the big streets (staggered), one side of the neighborhood ones
+    if (b) {
+      const L = { pole: new Geo(), head: new Geo(), pool: new Geo(), prop: new Geo() }, POLE = col('#5e6066');
+      const WOOD = col('#6a5440'), BIN = col('#2f5a3a'), BINLID = col('#24442c'), MAIL = col('#2a4a8a'), GLASS = col('#a8c0d0'), BENCH = col('#4a4a50');
+      const NEWS = [col('#c8282e'), col('#e8e0d0'), col('#2a6aa8'), col('#e8b828')];
+      const wires: number[] = [];
+      const held = (x: number, z: number, r: number) => { const ck = `${Math.round(x * 4)},${Math.round(z * 4)}`; if (!lampHeld.has(ck)) { lampHeld.add(ck); C.addCircle(x, z, r); } };
+      const free = (x: number, z: number, r: number) => C.free(x - r, z - r, x + r, z + r);
+      const seen2 = new Set<number>();
+      for (const code of b.roads) {
+        const ri = Math.floor(code / 100000), k = code % 100000, r = D.roads[ri];
+        if (r.k > 4 || seen2.has(code)) continue; seen2.add(code);
+        const ax = r.p[k], az = r.p[k + 1], ex = r.p[k + 2], ez = r.p[k + 3], len = Math.hypot(ex - ax, ez - az); if (len < 8) continue;
+        const ux = (ex - ax) / len, uz = (ez - az) / len, gap = r.k <= 2 ? 30 : r.k === 3 ? 36 : 52;
+        // the spacing runs on from a fixed origin, so lamps line up across segments and chunks
+        const start = (gap - ((ax * 0.37 + az * 0.61) % gap) + gap) % gap;
+        let n = Math.floor((ax * 0.37 + az * 0.61) / gap);
+        for (let t = Math.max(start, 3); t < len - 3; t += gap, n++) {
+          const sides = r.k <= 3 ? [n % 2 ? 1 : -1] : [1];
+          for (const sd of sides) {
+            const off = r.w / 2 + 0.55, x = ax + ux * t - uz * off * sd, z = az + uz * t + ux * off * sd;
+            if (!C.free(x - 0.4, z - 0.4, x + 0.4, z + 0.4)) continue;
+            const ox = uz * sd, oz = -ux * sd, yaw = Math.atan2(-ox, oz); // from the pole out over the road; a box's depth runs along it
+            L.pole.box(x, 0, z, 0.22, 7.6, 0.22, yaw, POLE);
+            L.pole.box(x + ox * 1.1, 7.35, z + oz * 1.1, 0.12, 0.12, 2.2, yaw, POLE);
+            L.head.box(x + ox * 2.1, 7.1, z + oz * 2.1, 0.5, 0.22, 0.9, yaw, WHITE, true);
+            const px = x + ox * 2.6, pz = z + oz * 2.6, R0 = 7.5;
+            L.pool.quad([px - R0, 0.05, pz - R0], [px + R0, 0.05, pz - R0], [px + R0, 0.05, pz + R0], [px - R0, 0.05, pz + R0], [0, 0], [1, 0], [1, 1], [0, 1], UP);
+            held(x, z, 0.2);
+            // the sidewalk things around a lamp on the bigger streets: a trash can, a corner of mailbox and news boxes, a bus stop
+            if (r.k <= 3) {
+              const at = (along: number, back: number): [number, number] => [x + ux * along - ox * back, z + uz * along - oz * back];
+              if (n % 2 === 0) { const [bx, bz] = at(2.4, 0.2); if (free(bx, bz, 0.4)) { L.prop.cyl(bx, 0, bz, 0.32, 0.95, 8, BIN); L.prop.cyl(bx, 0.95, bz, 0.36, 0.06, 8, BINLID, 0.08); held(bx, bz, 0.4); } }
+              if (n % 5 === 1) {
+                const [mx, mz] = at(-2.6, 0.3);
+                if (free(mx, mz, 0.5)) {
+                  L.prop.box(mx, 0, mz, 0.12, 0.7, 0.12, yaw, BENCH); L.prop.box(mx, 0.7, mz, 0.55, 0.75, 0.5, yaw, MAIL); L.prop.cyl(mx, 1.45, mz, 0.27, 0.01, 8, MAIL, 0.2); held(mx, mz, 0.4);
+                  for (let q = 0; q < 2; q++) { const [nx2, nz2] = at(-3.4 - q * 0.6, 0.3); L.prop.box(nx2, 0, nz2, 0.5, 1.1, 0.45, yaw, NEWS[(n + q) % 4]); }
+                }
+              }
+              if (r.k <= 2 && n % 9 === 4) {
+                const [sx, sz] = at(6, 0.9);
+                if (free(sx, sz, 1.6)) {
+                  // a bus stop: a bench under a glass shelter, the back panel away from the curb
+                  const sy = Math.atan2(-ux, uz); // depth along the street, width out from the curb
+                  L.prop.box(sx, 2.4, sz, 1.6, 0.08, 3.2, sy, BENCH);
+                  for (const e of [-1.5, 1.5]) L.prop.box(sx - ox * 0.7 + ux * e, 0, sz - oz * 0.7 + uz * e, 0.08, 2.4, 0.08, sy, BENCH);
+                  L.prop.box(sx - ox * 0.75, 0.3, sz - oz * 0.75, 0.04, 2.0, 3.0, sy, GLASS, true);
+                  L.prop.box(sx - ox * 0.3, 0.42, sz - oz * 0.3, 0.45, 0.06, 2.2, sy, BENCH, true);
+                  held(sx, sz, 1.2);
+                }
+              }
+            }
+          }
+        }
+        // wooden utility poles and their sagging wires on the other side of the neighborhood and mid-size streets
+        if (r.k === 3 || r.k === 4) {
+          const pg = 40, st = (pg - ((ax * 0.53 + az * 0.29) % pg) + pg) % pg, sd = -1;
+          let prev: number[] | null = null;
+          for (let t = Math.max(st, 2); t < len - 2; t += pg) {
+            const off = r.w / 2 + SW - 0.4, x = ax + ux * t - uz * off * sd, z = az + uz * t + ux * off * sd;
+            if (!free(x, z, 0.4)) { prev = null; continue; }
+            const pyaw = Math.atan2(-uz * sd, -ux * sd);
+            L.prop.cyl(x, 0, z, 0.16, 9.6, 6, WOOD);
+            L.prop.box(x, 8.9, z, 0.12, 0.14, 2.2, pyaw, WOOD);
+            held(x, z, 0.22);
+            // the crossarm runs across the street direction: its ends are at +-0.95 along the street normal
+            const ends = [-0.95, 0, 0.95].map((e) => [x - uz * sd * e, 9.0 + (e === 0 ? 0.5 : 0), z + ux * sd * e]);
+            if (prev) for (let w = 0; w < 3; w++) {
+              const a = prev.slice(w * 3, w * 3 + 3), bE = ends[w];
+              for (let q = 0; q < 6; q++) {
+                const t0 = q / 6, t1 = (q + 1) / 6, sag = (u: number) => -1.1 * 4 * u * (1 - u);
+                wires.push(a[0] + (bE[0] - a[0]) * t0, a[1] + (bE[1] - a[1]) * t0 + sag(t0), a[2] + (bE[2] - a[2]) * t0, a[0] + (bE[0] - a[0]) * t1, a[1] + (bE[1] - a[1]) * t1 + sag(t1), a[2] + (bE[2] - a[2]) * t1);
+              }
+            }
+            prev = ends.flat();
+          }
+        }
+      }
+      if (!L.prop.empty) g.add(L.prop.build(propMat, !lowSpec));
+      if (wires.length) { const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3)); g.add(new THREE.LineSegments(wg, wireMat)); }
+      if (!L.pole.empty) { g.add(L.pole.build(lampPoleMat, !lowSpec)); g.add(L.head.build(lampHeadMat)); const pm = L.pool.build(lampPoolMat); pm.renderOrder = 2; pm.receiveShadow = false; g.add(pm); }
+    }
     const shadow = !lowSpec;
     const add = (geo: Geo, m: THREE.Material, cast = false) => { if (!geo.empty) g.add(geo.build(m, cast && shadow)); };
     add(G.grass, M.grass); add(G.paved, M.paved); add(G.asphalt, M.asphalt); add(G.walk, M.walk); add(G.curb, M.walk); add(G.paintW, M.paintW); add(G.paintY, M.paintY);
@@ -715,7 +810,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       for (const [k, ch] of chunks) {
         if (Math.abs(ch.i - ci) > RAD + 1 || Math.abs(ch.j - cj) > RAD + 1) {
           root.remove(ch.g);
-          ch.g.traverse((o) => { const me = o as THREE.Mesh; if (me.isMesh) me.geometry.dispose(); });
+          ch.g.traverse((o) => { const me = o as THREE.Mesh; if (me.isMesh || (o as THREE.LineSegments).isLineSegments) me.geometry.dispose(); });
           chunks.delete(k);
         }
       }
@@ -800,6 +895,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     setLook: (night: number, wet: number) => {
       for (const m of Object.values(wallMat)) m.emissiveIntensity = night * 0.8;
       storeMat.emissiveIntensity = 0.08 + night * 1.1;
+      lampPoolMat.opacity = night * 0.7; lampHeadMat.emissiveIntensity = night * 3;
       downtown.setNight(night);
       for (const [m, c] of [[M.asphalt, '#b0b0b4'], [M.lot, '#c4c4c8'], [M.walk, '#d8d4cc']] as const) {
         m.roughness = 1 - wet * 0.72; m.color.set(c).multiplyScalar(1 - wet * 0.35);
