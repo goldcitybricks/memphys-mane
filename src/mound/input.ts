@@ -1,7 +1,7 @@
 // Keyboard, mouse and touch for the free-roam level. Game code reads `Input` only.
 // Touch: left thumb anywhere on the left half is the stick, drag on the right half turns the camera, buttons on the right.
 
-export type Btn = 'action' | 'jump' | 'brake' | 'radio' | 'horn' | 'sprint' | 'menu' | 'fire' | 'swap' | 'board';
+export type Btn = 'action' | 'jump' | 'brake' | 'radio' | 'horn' | 'sprint' | 'menu' | 'fire' | 'swap' | 'board' | 'map';
 
 class InputImpl {
   x = 0; // -1..1 right
@@ -21,7 +21,7 @@ class InputImpl {
   knobEl!: HTMLElement;
 
   attach(surface: HTMLElement) {
-    const map: Record<string, Btn> = { KeyE: 'action', Enter: 'action', KeyF: 'fire', KeyQ: 'swap', KeyB: 'board', Space: 'jump', KeyR: 'radio', KeyH: 'horn', ShiftLeft: 'sprint', ShiftRight: 'sprint', Escape: 'menu', KeyP: 'menu' };
+    const map: Record<string, Btn> = { KeyE: 'action', Enter: 'action', KeyF: 'fire', KeyQ: 'swap', KeyB: 'board', Space: 'jump', KeyR: 'radio', KeyH: 'horn', ShiftLeft: 'sprint', ShiftRight: 'sprint', Escape: 'menu', KeyP: 'menu', KeyM: 'map' };
     window.addEventListener('keydown', (e) => {
       if (e.repeat) { if (map[e.code] || e.code.startsWith('Arrow')) e.preventDefault(); return; }
       this.keys.add(e.code);

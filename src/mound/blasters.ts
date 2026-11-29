@@ -146,7 +146,7 @@ export function makePack() {
   return g;
 }
 
-interface Drop { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; size: number; ball: boolean; mist: boolean }
+interface Drop { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; size: number; ball: boolean; mist: boolean; npc?: boolean }
 export interface WetHit { x: number; z: number; y: number; r: number; power: number }
 
 // all the water in the air, drawn with one instanced mesh, plus wet spots on the ground
@@ -169,10 +169,10 @@ export class Water {
     scene.add(this.spots);
   }
 
-  shoot(x: number, y: number, z: number, dx: number, dy: number, dz: number, speed: number, opts: { size?: number; ball?: boolean; spread?: number } = {}) {
+  shoot(x: number, y: number, z: number, dx: number, dy: number, dz: number, speed: number, opts: { size?: number; ball?: boolean; spread?: number; npc?: boolean } = {}) {
     if (this.drops.length >= this.MAX) this.drops.shift();
     const s = opts.spread ?? 0.04;
-    this.drops.push({ x, y, z, vx: dx * speed + (Math.random() - 0.5) * s * speed, vy: dy * speed + (Math.random() - 0.5) * s * speed, vz: dz * speed + (Math.random() - 0.5) * s * speed, life: 3, size: opts.size ?? 0.07, ball: !!opts.ball, mist: false });
+    this.drops.push({ x, y, z, vx: dx * speed + (Math.random() - 0.5) * s * speed, vy: dy * speed + (Math.random() - 0.5) * s * speed, vz: dz * speed + (Math.random() - 0.5) * s * speed, life: 3, size: opts.size ?? 0.07, ball: !!opts.ball, mist: false, npc: !!opts.npc });
   }
 
   private splash(x: number, y: number, z: number, n: number, big: boolean) {
@@ -197,7 +197,7 @@ export class Water {
       if (!gone && !d.mist) {
         const g = heightAt(d.x, d.z);
         const blocked = d.y < 7 && !C.free(d.x - 0.05, d.z - 0.05, d.x + 0.05, d.z + 0.05);
-        const struck = hit({ x: d.x, y: d.y, z: d.z, r: d.ball ? 2.6 : 0.6, power: d.ball ? 4 : d.size > 0.08 ? 1.2 : 1 });
+        const struck = !d.npc && hit({ x: d.x, y: d.y, z: d.z, r: d.ball ? 2.6 : 0.6, power: d.ball ? 4 : d.size > 0.08 ? 1.2 : 1 });
         if (d.y <= g + 0.02 || blocked || struck) {
           gone = true;
           this.splash(d.x, Math.max(g, d.y), d.z, d.ball ? 34 : 3, d.ball);

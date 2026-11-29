@@ -11,6 +11,7 @@ const buffers = new Map<string, Promise<AudioBuffer | null>>();
 let musicSrc: AudioBufferSourceNode | null = null;
 let musicKey = '';
 let engine: { osc: OscillatorNode; osc2: OscillatorNode; gain: GainNode; filter: BiquadFilterNode } | null = null;
+let siren: { osc: OscillatorNode; lfo: OscillatorNode; gain: GainNode } | null = null;
 let muted = (() => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } })();
 
 function url(name: string) { return `assets/audio/${name}.mp3?v=${__BUILD__}`; }
@@ -60,6 +61,22 @@ export const Sound = {
     musicSrc = s;
   },
   musicVolume(v: number) { if (ctx) musicGain.gain.setTargetAtTime(v, ctx.currentTime, 0.3); },
+  // the patrol's siren: a wail swept by a slow LFO, louder the closer they are (0 turns it off)
+  siren(vol: number, fast = false) {
+    if (!ctx) return;
+    if (vol > 0.001 && !siren) {
+      const osc = ctx.createOscillator(), lfo = ctx.createOscillator(), depth = ctx.createGain(), gain = ctx.createGain();
+      osc.type = 'triangle'; osc.frequency.value = 820; lfo.type = 'sine'; lfo.frequency.value = 0.35; depth.gain.value = 260; gain.gain.value = 0;
+      lfo.connect(depth); depth.connect(osc.frequency); osc.connect(gain); gain.connect(master);
+      osc.start(); lfo.start();
+      siren = { osc, lfo, gain };
+    }
+    if (!siren) return;
+    const t = ctx.currentTime;
+    if (vol <= 0.001) { siren.gain.gain.setTargetAtTime(0, t, 0.2); const s = siren; siren = null; setTimeout(() => { try { s.osc.stop(); s.lfo.stop(); } catch { /* done */ } }, 900); return; }
+    siren.lfo.frequency.setTargetAtTime(fast ? 2.6 : 0.35, t, 0.3);
+    siren.gain.gain.setTargetAtTime(Math.min(0.06, vol * 0.06), t, 0.2);
+  },
   // Big Blue's engine: two detuned saws through a low-pass, pitch follows speed
   engine(on: boolean, speed01 = 0, throttle = 0) {
     if (!ctx) return;
