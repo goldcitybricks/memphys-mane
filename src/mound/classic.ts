@@ -287,7 +287,7 @@ export function makeClassic(arch: Arch, seed: number, skinOverride?: string): Ri
   }
 
   // legs: one tapered piece from the hip, a shoe at the bottom
-  const legLen = HIP - 0.06, lr = 0.085 * fat * (s.bottom === 'sweats' || s.bottom === 'jeans' ? 1.06 : s.bottom === 'leggings' ? 0.85 : 1);
+  const legLen = HIP - 0.06, lr = 0.1 * fat * (s.bottom === 'sweats' || s.bottom === 'jeans' ? 1.06 : s.bottom === 'leggings' ? 0.85 : 1);
   const legM = s.top === 'coverall' ? pantsM : s.bottom === 'shorts' ? skinM : pantsM;
   const leg = () => {
     const g = new THREE.Group();
