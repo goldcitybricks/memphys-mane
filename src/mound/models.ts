@@ -187,14 +187,15 @@ export function animateWalk(r: Rig, phase: number, amount: number, bob = 0.05) {
 // ---- cars: a side profile extruded across the width with rounded edges, glossy paint, glass, chrome, real wheels
 
 export type CarKind = 'sedan' | 'coupe' | 'aether' | 'van' | 'boxy' | 'suv' | 'pickup';
-export interface CarStyle { body: string; roof?: string; kind: CarKind | 'moto' | 'scooter' | 'dirt' | 'truck' | 'tow' | 'boat'; name?: string }
+// id: the roster slot (roster.ts) when it's one of the named MEMPHYS rides; prof: a body shape tweaked from its family's
+export interface CarStyle { body: string; roof?: string; kind: CarKind | 'moto' | 'scooter' | 'dirt' | 'truck' | 'tow' | 'boat'; name?: string; id?: string; prof?: Partial<Prof>; wheel?: number }
 
 export interface CarModel { root: THREE.Group; wheels: THREE.Object3D[]; front: THREE.Object3D[]; brake: THREE.MeshStandardMaterial; length: number; width: number; style: CarStyle; top: number; accel: number }
 
 let HQ = true; // glossy clear-coat paint on desktops, plain gloss on phones
 export function setCarQuality(hq: boolean) { HQ = hq; }
 
-type Prof = { L: number; W: number; base: number; belt: number; hood: [number, number]; cabin: [number, number, number, number]; roof: number; trunk: number };
+export type Prof = { L: number; W: number; base: number; belt: number; hood: [number, number]; cabin: [number, number, number, number]; roof: number; trunk: number };
 const PROFILES: Record<CarKind, Prof> = {
   // L length, W width, base = sill height, belt = top of the body, hood/trunk drop at the ends, cabin = [rear glass bottom, roof back, roof front, windshield bottom] along the length, roof = roof height
   sedan: { L: 4.7, W: 1.84, base: 0.32, belt: 0.98, hood: [0.92, 0.9], cabin: [-1.35, -0.9, 0.3, 1.3], roof: 1.45, trunk: 0.95 },
@@ -208,7 +209,7 @@ const PROFILES: Record<CarKind, Prof> = {
 const STATS: Record<CarKind, [number, number]> = { sedan: [27, 10], coupe: [31, 12], aether: [29, 11], boxy: [26, 10], suv: [25, 9], van: [22, 8], pickup: [25, 9] };
 
 export function makeCar(style: CarStyle): CarModel {
-  const P = PROFILES[style.kind as CarKind];
+  const P: Prof = { ...PROFILES[style.kind as CarKind], ...style.prof };
   const root = new THREE.Group();
   const paint = HQ ? new THREE.MeshPhysicalMaterial({ color: style.body, metalness: 0.35, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08 }) : lam({ color: style.body, metalness: 0.35, roughness: 0.3 });
   const glass = new THREE.MeshStandardMaterial({ color: '#1a2230', metalness: 0.9, roughness: 0.06 });
@@ -231,7 +232,7 @@ export function makeCar(style: CarStyle): CarModel {
   const ext = (shape: THREE.Shape, depth: number, bevel: number) => {
     const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 6 });
     g.translate(0, 0, -depth / 2);
-    g.rotateY(Math.PI / 2); // length along z, extrusion across x
+    g.rotateY(-Math.PI / 2); // length along z (front at +z, like everything else), extrusion across x
     return g;
   };
   const bodyG = ext(s, P.W - 0.16, 0.08);
@@ -264,7 +265,8 @@ export function makeCar(style: CarStyle): CarModel {
   }
   if (style.kind === 'pickup') {
     // the bed: open box behind the cab
-    const bed = new THREE.Mesh(new THREE.BoxGeometry(P.W - 0.3, 0.05, 2.0), trim); bed.position.set(0, P.belt - 0.45, -1.6); root.add(bed);
+    const bl = P.cabin[0] + half - 0.25;
+    const bed = new THREE.Mesh(new THREE.BoxGeometry(P.W - 0.3, 0.05, bl), trim); bed.position.set(0, P.belt + 0.005, -half + 0.12 + bl / 2); root.add(bed);
   }
   // bumpers, grille, lights
   const bump = style.kind === 'boxy' ? chrome : trim;
@@ -289,7 +291,7 @@ export function makeCar(style: CarStyle): CarModel {
     const dome = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.2, 12), trim); dome.position.set(0, P.roof + 0.15, (c[1] + c[2]) / 2); root.add(dome);
   }
   const wheels: THREE.Object3D[] = [];
-  const rr = style.kind === 'suv' || style.kind === 'pickup' ? 0.42 : 0.36;
+  const rr = style.wheel ?? (style.kind === 'suv' || style.kind === 'pickup' ? 0.42 : 0.36);
   const tireG = new THREE.CylinderGeometry(rr, rr, 0.26, 18); tireG.rotateZ(Math.PI / 2);
   const rimG = new THREE.CylinderGeometry(rr * 0.6, rr * 0.6, 0.28, 12); rimG.rotateZ(Math.PI / 2);
   const hubG = new THREE.BoxGeometry(0.3, rr * 1.1, 0.06);

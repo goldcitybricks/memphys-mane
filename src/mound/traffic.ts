@@ -6,6 +6,8 @@ import { animateWalk, makePerson, type CarModel, type CarStyle, type Rig } from 
 import { setPose } from './people';
 import { addRider, isTwo, makeVehicle } from './vehicles';
 import { rng } from './textures';
+import { pickSpec, styleOf } from './roster';
+import { zoneAt } from './layout';
 
 export interface Car {
   model: CarModel;
@@ -27,15 +29,19 @@ const R = rng(240);
 const KNOCK = 2.6;
 // lying there: the rigged people idle (legs still), the simple ones keep still
 function walkSkinnedOrStill(r: Rig) { if (r.skin) animateWalk(r, 0, 0); }
+// the rides that aren't roster slots: the two-wheelers, AetherCorp's self-driving cars and the work trucks
 export const STYLES: CarStyle[] = [
-  { body: '#6a6a72', kind: 'sedan' }, { body: '#1a1a22', kind: 'suv' }, { body: '#b8b8c0', kind: 'sedan' },
-  { body: '#8e2430', kind: 'coupe' }, { body: '#e8e8ee', kind: 'aether' }, { body: '#3e5b3a', kind: 'boxy' },
-  { body: '#e8e8ee', kind: 'van' }, { body: '#c8901e', kind: 'coupe' }, { body: '#22365c', kind: 'pickup' }, { body: '#e8e8ee', kind: 'aether' },
-  { body: '#7a1c22', kind: 'pickup' }, { body: '#d8d8dc', kind: 'suv' }, { body: '#2e4a6e', kind: 'sedan' }, { body: '#4a4a50', kind: 'boxy' },
-  // two-wheelers and work trucks in the mix (riders come along on the bikes)
-  { body: '#d43a3a', kind: 'moto', name: 'MIDNIGHT' }, { body: '#e8e8ee', roof: '#2a5bb8', kind: 'truck', name: 'BOX TRUCK' }, { body: '#f2a0b8', kind: 'scooter', name: 'PEACH SCOOT' },
-  { body: '#f5c542', kind: 'tow', name: 'TOW TRUCK' }, { body: '#1a1a22', kind: 'moto', name: 'SPROCKET' }, { body: '#9ac08a', kind: 'scooter', name: 'ZIPPY' },
+  { body: '#e8e8ee', kind: 'aether' }, { body: '#d43a3a', kind: 'moto', name: 'MIDNIGHT' }, { body: '#e8e8ee', roof: '#2a5bb8', kind: 'truck', name: 'BOX TRUCK' },
+  { body: '#f2a0b8', kind: 'scooter', name: 'PEACH SCOOT' }, { body: '#f5c542', kind: 'tow', name: 'TOW TRUCK' }, { body: '#1a1a22', kind: 'moto', name: 'SPROCKET' },
+  { body: '#9ac08a', kind: 'scooter', name: 'ZIPPY' }, { body: '#e8e8ee', kind: 'aether' },
 ];
+// most of the street is the MEMPHYS roster, picked for the district, the street and the hour (roster.ts)
+export const EXTRA_SHARE = 0.22;
+export const streetClock = { hour: 12 };
+export function pickStyle(n: number, zone: string, road: string, R2: () => number = R): CarStyle {
+  if (R2() >= EXTRA_SHARE) { const s = pickSpec({ zone, road, hour: streetClock.hour }, R2); if (s) return styleOf(s, R2); }
+  return STYLES[n % STYLES.length];
+}
 // the cross streets of each road and how wide they are, for stopping at the lights
 const CROSS = new Map<Road, { c: number; w: number }[]>(ROADS.map((r) => [r, crossings(r).map((c) => ({ c, w: ROADS.find((o) => o.axis !== r.axis && o.c === c)!.w }))]));
 
@@ -75,8 +81,9 @@ export class Traffic {
       const x = road.axis === 'x' ? t : road.c, z = road.axis === 'x' ? road.c : t;
       if (!(Math.hypot(x - fx, z - fz) < 120)) break;
     }
-    const style = STYLES[this.n++ % STYLES.length];
-    const model = makeVehicle(style);
+    const px = road.axis === 'x' ? t : road.c, pz = road.axis === 'x' ? road.c : t;
+    const style = pickStyle(this.n++, zoneAt(px, pz), road.name);
+    const model = makeVehicle(style, this.n);
     if (isTwo(style.kind)) addRider(model, this.n * 17 + 3);
     this.scene.add(model.root);
     const dir = R() < 0.5 ? 1 : -1;
