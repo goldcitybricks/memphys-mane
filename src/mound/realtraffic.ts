@@ -211,6 +211,12 @@ export class RealTraffic extends Traffic implements StreetNav {
     this.peds.push(p);
     return p;
   }
+  // the sidewalk spot nearest (x, z), for placing things people walk up to
+  sidewalkAt(x: number, z: number) {
+    const l = this.nearestWalk(x, z); if (!l) return { x, z };
+    const r = this.D.roads[l.ri], q = this.at(l.ri, 1, l.s), off = r.k === 6 ? r.w / 4 : r.w / 2 + SW / 2;
+    return { x: q.x - q.dz * off, z: q.z + q.dx * off };
+  }
   private nearestWalk(x: number, z: number): Lane | null {
     let best: Lane | null = null, bd = Infinity;
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {

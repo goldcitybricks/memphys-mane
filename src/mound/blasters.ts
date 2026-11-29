@@ -5,11 +5,15 @@
 //   TRIPLE DIP: three bottle tanks on a long purple barrel, three streams side by side
 //   RIVER PACK: twin tanks on your back and a hose to the wand; it holds the most and just keeps going
 //   BLUFF CANNON: a chunky grey body with two pressure balls; hold to build pressure, let go for a long hard jet
+// The full arsenal (Jack, 29 Nov) gives every classic open-world weapon role a water version of our own design, with
+// the same way of firing: a bat, single-shot pistol, full-auto SMG, square-blast shotgun, auto rifle, an aim-in
+// rifle, a scoped long shot that locks on, a straight-flying water bomb, a wide spray pack, balloons to throw, glass
+// bottles that shatter into soaking puddles, and remote splash charges.
 import * as THREE from 'three';
 import type { Colliders } from './collide';
 import { heightAt } from './skate';
 
-export type BlasterKind = 'drizzler' | 'gulp' | 'sprinkler' | 'triple' | 'pack' | 'cannon';
+export type BlasterKind = 'drizzler' | 'gulp' | 'sprinkler' | 'triple' | 'pack' | 'cannon' | 'slugger' | 'spritzer' | 'storm' | 'balloon' | 'bottle' | 'charge';
 // three kinds of MEMPHYS Water feed them: STILL for the stream blasters, SPARKLING for the pressure ones, ICED for the spray
 export type AmmoType = 'still' | 'sparkling' | 'iced';
 export const AMMO: Record<AmmoType, { name: string; color: string; label: string }> = {
@@ -17,14 +21,21 @@ export const AMMO: Record<AmmoType, { name: string; color: string; label: string
   sparkling: { name: 'MEMPHYS SPARKLING', color: '#f5c542', label: 'SPARKLING' },
   iced: { name: 'MEMPHYS ICED', color: '#b07cff', label: 'ICED' },
 };
-export const CARRY = 3; // blasters you can carry at once
-export const BLASTERS: { kind: BlasterKind; name: string; max: number; tip: string; ammo: AmmoType }[] = [
-  { kind: 'drizzler', name: 'DRIZZLER', max: 120, tip: 'HOLD FIRE FOR A STEADY STREAM', ammo: 'still' },
-  { kind: 'gulp', name: 'BIG GULP', max: 10, tip: 'HOLD TO PUMP, LET GO TO LOB A WATER BLAST', ammo: 'sparkling' },
-  { kind: 'sprinkler', name: 'SPRINKLER', max: 50, tip: 'HOLD FOR A WIDE SPRAY, UP CLOSE', ammo: 'iced' },
-  { kind: 'triple', name: 'TRIPLE DIP', max: 90, tip: 'THREE STREAMS AT ONCE', ammo: 'still' },
-  { kind: 'pack', name: 'RIVER PACK', max: 400, tip: 'BACKPACK TANKS: THE STREAM THAT DOES NOT QUIT', ammo: 'still' },
-  { kind: 'cannon', name: 'BLUFF CANNON', max: 8, tip: 'HOLD TO BUILD PRESSURE, LET GO FOR A LONG HARD JET', ammo: 'sparkling' },
+export const CARRY = 12; // carry one of everything, the classic way
+// role: what it plays like. max 0 = never runs dry (the bat)
+export const BLASTERS: { kind: BlasterKind; name: string; role: string; max: number; tip: string; ammo: AmmoType }[] = [
+  { kind: 'drizzler', name: 'DRIZZLER', role: 'WATER PISTOL', max: 60, tip: 'ONE SQUIRT PER TAP', ammo: 'still' },
+  { kind: 'gulp', name: 'BIG GULP', role: 'WATER BOMB LAUNCHER', max: 8, tip: 'FIRES A WATER BOMB STRAIGHT AHEAD. IT BURSTS BIG', ammo: 'sparkling' },
+  { kind: 'sprinkler', name: 'SPRINKLER', role: 'WATER SHOTGUN', max: 24, tip: 'ONE BIG SQUARE BLAST PER PUMP', ammo: 'iced' },
+  { kind: 'triple', name: 'TRIPLE DIP', role: 'AUTO SOAKER', max: 150, tip: 'HOLD FOR FULL AUTO, THREE STREAMS', ammo: 'still' },
+  { kind: 'pack', name: 'RIVER PACK', role: 'SPRAY PACK', max: 400, tip: 'HOLD FOR A WIDE CLOUD OF SPRAY, UP CLOSE', ammo: 'still' },
+  { kind: 'cannon', name: 'BLUFF CANNON', role: 'LONG SHOT', max: 12, tip: 'HOLD TO SCOPE IN AND LOCK ON, LET GO TO FIRE', ammo: 'sparkling' },
+  { kind: 'slugger', name: 'SLUGGER', role: 'FOAM BAT', max: 0, tip: 'SWING TO KNOCK FOLKS ON THEIR BACKSIDE', ammo: 'still' },
+  { kind: 'spritzer', name: 'SPRITZER', role: 'WATER SMG', max: 120, tip: 'HOLD FOR FULL AUTO. LIGHT AND QUICK', ammo: 'still' },
+  { kind: 'storm', name: 'STORM RIFLE', role: 'AIM-IN SOAKER', max: 120, tip: 'HOLD TO AIM IN AND FIRE FAST', ammo: 'iced' },
+  { kind: 'balloon', name: 'WATER BALLOON', role: 'THROWN', max: 8, tip: 'HOLD TO WIND UP, LET GO TO THROW', ammo: 'iced' },
+  { kind: 'bottle', name: 'GLASS BOTTLE', role: 'THROWN', max: 5, tip: 'THROW IT: IT SHATTERS INTO A SOAKING PUDDLE', ammo: 'sparkling' },
+  { kind: 'charge', name: 'SPLASH CHARGE', role: 'REMOTE', max: 6, tip: 'TAP TO TOSS A CHARGE, HOLD TO BURST THEM ALL', ammo: 'sparkling' },
 ];
 
 const plastic = (c: string) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.3 });
@@ -71,6 +82,41 @@ export function makeBlaster(kind: BlasterKind) {
     add(tube(0.04, 0.46), plastic(NEON.grey), 0, 0.05, 0.12, X);
     add(tube(0.05, 0.12), plastic(NEON.yellow), 0, 0.05, 0.02, X);
     add(tube(0.03, 0.08, 0.04), plastic(NEON.orange), 0, 0.05, 0.38, X);
+  } else if (kind === 'slugger') {
+    // a fat foam bat with a taped handle
+    add(tube(0.025, 0.22), plastic('#2a2a30'), 0, 0, 0.06, X);
+    add(tube(0.075, 0.62, 0.035), plastic(NEON.orange), 0, 0, 0.46, X);
+    add(ball(0.075), plastic(NEON.orange), 0, 0, 0.77);
+    add(tube(0.034, 0.03), plastic(NEON.yellow), 0, 0, -0.06, X);
+  } else if (kind === 'spritzer') {
+    // a stubby box with the grip in the middle and a magazine-style tank
+    grip(NEON.teal, 0.02);
+    add(box(0.07, 0.1, 0.26), plastic(NEON.teal), 0, 0.06, 0.07);
+    add(tube(0.018, 0.08), plastic(NEON.orange), 0, 0.07, 0.24, X);
+    add(box(0.05, 0.2, 0.06), plastic(NEON.yellow), 0, -0.1, 0.12); // the tank below
+    add(box(0.03, 0.03, 0.12), plastic(NEON.purple), 0, 0.13, 0.02);
+  } else if (kind === 'storm') {
+    // a long rifle-shaped soaker with a carry handle and a sight on top
+    grip(NEON.grey, -0.02);
+    add(box(0.07, 0.1, 0.5), plastic('#3a4a5a'), 0, 0.05, 0.14);
+    add(tube(0.02, 0.26), plastic(NEON.teal), 0, 0.06, 0.52, X);
+    add(box(0.05, 0.12, 0.2), plastic('#3a4a5a'), 0, 0.02, -0.2); // stock
+    add(box(0.03, 0.05, 0.16), plastic(NEON.teal), 0, 0.14, 0.12); // carry handle and sight
+    add(pill(0.04, 0.12), plastic(NEON.teal), 0, -0.07, 0.18, X); // the tank under the barrel
+  } else if (kind === 'balloon') {
+    add(ball(0.11), new THREE.MeshPhysicalMaterial({ color: '#ff5fa8', roughness: 0.25, clearcoat: 0.8, transparent: true, opacity: 0.92 }), 0, 0.06, 0.06);
+    add(tube(0.015, 0.04), plastic('#ff5fa8'), 0, 0.06, -0.06, X);
+  } else if (kind === 'bottle') {
+    const glass = new THREE.MeshPhysicalMaterial({ color: '#cfeeff', roughness: 0.05, transparent: true, opacity: 0.55, clearcoat: 1 });
+    add(tube(0.045, 0.2), glass, 0, 0.04, 0.1, X);
+    add(tube(0.018, 0.08, 0.04), glass, 0, 0.04, 0.24, X);
+    add(tube(0.047, 0.07), plastic('#2a8ad4'), 0, 0.04, 0.09, X); // the label
+    add(tube(0.02, 0.02), plastic(NEON.yellow), 0, 0.04, 0.29, X); // the cap
+  } else if (kind === 'charge') {
+    // a squat orange water bomb with a blinking top
+    add(tube(0.08, 0.07), plastic(NEON.orange), 0, 0.03, 0.04);
+    add(ball(0.025), new THREE.MeshBasicMaterial({ color: '#ff2a2a' }), 0, 0.08, 0.04);
+    add(box(0.05, 0.09, 0.03), plastic('#2a2a30'), 0.1, 0.02, -0.04); // the clicker
   } else {
     grip(NEON.grey, -0.04);
     add(box(0.13, 0.15, 0.6), plastic(NEON.grey), 0, 0.07, 0.12);
@@ -123,7 +169,8 @@ export function blasterIcons(env: THREE.Texture | null): string[] {
   const cam = new THREE.OrthographicCamera(-0.46, 0.46, 0.28, -0.28, 0.1, 10);
   cam.position.set(3, 0.4, 0.15); cam.lookAt(0, 0.05, 0.15);
   const out = BLASTERS.map((b) => {
-    const m = makeBlaster(b.kind); m.position.z = b.kind === 'triple' ? -0.12 : 0;
+    const m = makeBlaster(b.kind); m.position.z = b.kind === 'triple' ? -0.12 : b.kind === 'slugger' ? -0.24 : 0;
+    if (b.kind === 'balloon' || b.kind === 'bottle' || b.kind === 'charge') { m.scale.setScalar(2.2); m.position.z = 0.05; }
     scene.add(m); r.render(scene, cam);
     const url = r.domElement.toDataURL('image/png');
     scene.remove(m); return url;
@@ -146,7 +193,7 @@ export function makePack() {
   return g;
 }
 
-interface Drop { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; size: number; ball: boolean; mist: boolean; npc?: boolean }
+interface Drop { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; size: number; ball: boolean; mist: boolean; npc?: boolean; grav?: number }
 export interface WetHit { x: number; z: number; y: number; r: number; power: number }
 
 // all the water in the air, drawn with one instanced mesh, plus wet spots on the ground
@@ -169,12 +216,17 @@ export class Water {
     scene.add(this.spots);
   }
 
-  shoot(x: number, y: number, z: number, dx: number, dy: number, dz: number, speed: number, opts: { size?: number; ball?: boolean; spread?: number; npc?: boolean } = {}) {
+  shoot(x: number, y: number, z: number, dx: number, dy: number, dz: number, speed: number, opts: { size?: number; ball?: boolean; spread?: number; npc?: boolean; grav?: number; life?: number } = {}) {
     if (this.drops.length >= this.MAX) this.drops.shift();
     const s = opts.spread ?? 0.04;
-    this.drops.push({ x, y, z, vx: dx * speed + (Math.random() - 0.5) * s * speed, vy: dy * speed + (Math.random() - 0.5) * s * speed, vz: dz * speed + (Math.random() - 0.5) * s * speed, life: 3, size: opts.size ?? 0.07, ball: !!opts.ball, mist: false, npc: !!opts.npc });
+    this.drops.push({ x, y, z, vx: dx * speed + (Math.random() - 0.5) * s * speed, vy: dy * speed + (Math.random() - 0.5) * s * speed, vz: dz * speed + (Math.random() - 0.5) * s * speed, life: opts.life ?? 3, size: opts.size ?? 0.07, ball: !!opts.ball, mist: false, npc: !!opts.npc, grav: opts.grav });
   }
 
+  // a burst right here (a splash charge going off, a bottle shattering): big splash and a wet spot
+  burst(x: number, y: number, z: number, r: number) {
+    this.splash(x, y, z, Math.round(18 + r * 8), true);
+    this.wet(x, y, z, r * 0.8);
+  }
   private splash(x: number, y: number, z: number, n: number, big: boolean) {
     for (let i = 0; i < n && this.drops.length < this.MAX; i++) {
       const a = Math.random() * Math.PI * 2, sp = (big ? 5 : 2.5) * Math.random();
@@ -190,7 +242,7 @@ export class Water {
   update(dt: number, C: Colliders, hit: (h: WetHit) => boolean) {
     for (let i = this.drops.length - 1; i >= 0; i--) {
       const d = this.drops[i];
-      d.vy -= (d.ball ? 11 : 9.8) * dt;
+      d.vy -= (d.ball ? 11 : 9.8) * (d.grav ?? 1) * dt;
       d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
       d.life -= dt;
       let gone = d.life <= 0;

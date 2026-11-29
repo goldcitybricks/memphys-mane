@@ -76,8 +76,8 @@
     /* the blaster wheel */
     #wheel { position: fixed; inset: 0; display: none; z-index: 15; background: radial-gradient(circle, rgba(7,10,28,0.15) 0, rgba(7,10,28,0.65) 70%); pointer-events: auto; }
     #wheel .ring { position: absolute; left: 50%; top: 50%; width: 330px; height: 330px; margin: -165px 0 0 -165px; border-radius: 50%; border: 3px solid rgba(245,197,66,0.7); background: rgba(7,10,28,0.55); }
-    #wheel .slot { position: absolute; width: 88px; height: 64px; margin: -32px 0 0 -44px; border-radius: 16px 16px 30px 30px; border: 2px solid rgba(245,197,66,0.5); background: rgba(20,30,60,0.8); color: var(--cream); font: 800 10px ui-monospace, Menlo, monospace; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 3px; box-sizing: border-box; }
-    #wheel .slot img { width: 80px; height: 40px; object-fit: contain; }
+    #wheel .slot { position: absolute; width: 78px; height: 56px; margin: -28px 0 0 -39px; border-radius: 16px 16px 30px 30px; border: 2px solid rgba(245,197,66,0.5); background: rgba(20,30,60,0.8); color: var(--cream); font: 800 10px ui-monospace, Menlo, monospace; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding-bottom: 3px; box-sizing: border-box; }
+    #wheel .slot img { width: 70px; height: 34px; object-fit: contain; }
     #wheel .slot.off { opacity: 0.35; filter: grayscale(1); }
     #wheel .slot.sel { border-color: var(--goldHi); background: rgba(92,225,255,0.35); transform: scale(1.12); }
     #wheel .mid { position: absolute; left: 50%; top: 50%; width: 150px; margin-left: -75px; transform: translateY(-50%); text-align: center; color: var(--goldHi); font: 800 13px ui-monospace, Menlo, monospace; text-shadow: 2px 2px 0 #000; }
@@ -149,6 +149,7 @@
       <div id="hudCol"><div id="clock">10:00</div><div class="bar" id="hyd"><i></i></div><div class="bar" id="ice"><i style="width:0"></i></div><div id="cash">$000000</div><div id="heat"></div></div>
     </div>
     <div class="bar" id="chg" style="position:absolute;left:50%;top:58%;margin-left:-66px;display:none;border-color:#000"><i style="width:0;background:#f5c542"></i></div>
+    <div id="xhair" style="position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;display:none;pointer-events:none;border:2px solid rgba(255,255,255,0.9);border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,0.5)"><i style="position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:#ff3a2a;border-radius:50%"></i></div>
     <div id="timer"><span id="timerT">0:00</span><small id="timerS"></small><div id="fresh"><i></i></div></div>
     <div id="prompt"></div>
     <div id="respect">Respect +</div>
