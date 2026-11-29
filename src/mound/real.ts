@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { Colliders } from './collide';
 import { buildDowntown } from './downtown';
+import { makeTreeKit, type Species } from './trees';
 import { parkAirwaysSigns } from './landmarks';
 import { BOUNDS } from './layout';
 import * as T from './textures';
@@ -752,10 +753,26 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     return g;
   }
 
-  // ---------- trees, as instances (two shapes of crown)
-  const trunkG = new THREE.CylinderGeometry(0.16, 0.24, 3, 6); trunkG.translate(0, 1.5, 0);
-  const crownG = new THREE.IcosahedronGeometry(2.6, 1); crownG.scale(1, 0.85, 1); crownG.translate(0, 4.6, 0);
-  const crownG2 = new THREE.IcosahedronGeometry(2.0, 0); crownG2.scale(1, 1.3, 1); crownG2.translate(0, 4.8, 0);
+  // ---------- trees with real foliage (see trees.ts): along the neighborhood streets and through the parks
+  const kit = makeTreeKit(lowSpec);
+  // park trees, scattered on a jittered grid inside every park, bucketed by chunk
+  const parkTrees = new Map<number, [number, number, number][]>();
+  {
+    const R = T.rng(4242);
+    for (const a of D.areas) {
+      if (a.t !== 'p') continue;
+      const p = a.p; let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (let k = 0; k < p.length; k += 2) { x0 = Math.min(x0, p[k]); x1 = Math.max(x1, p[k]); z0 = Math.min(z0, p[k + 1]); z1 = Math.max(z1, p[k + 1]); }
+      const step = lowSpec ? 22 : 16;
+      for (let x = x0 + step / 2; x < x1; x += step) for (let z = z0 + step / 2; z < z1; z += step) {
+        if (R() < 0.3) continue;
+        const px = x + (R() - 0.5) * step * 0.8, pz = z + (R() - 0.5) * step * 0.8;
+        let c = false; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if ((p[i + 1] > pz) !== (p[j + 1] > pz) && px < p[j] + ((pz - p[j + 1]) * (p[i] - p[j])) / (p[i + 1] - p[j + 1])) c = !c;
+        if (!c) continue;
+        const kk = key(cx(px), cx(pz)); (parkTrees.get(kk) ?? parkTrees.set(kk, []).get(kk)!).push([px, pz, R()]);
+      }
+    }
+  }
   function addTrees(g: THREE.Group, b: Bucket, i: number, j: number) {
     const spots: [number, number, number][] = [];
     const R = T.rng(key(i, j) + 77);
@@ -782,17 +799,17 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
         }
       }
     }
+    const before = spots.length;
+    for (const [x, z, r] of parkTrees.get(key(i, j)) ?? []) if (C.free(x - 1.5, z - 1.5, x + 1.5, z + 1.5) && !onRoad(x, z)) spots.push([x, z, r]);
     if (!spots.length) return;
-    const n = spots.length, m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
-    const tr = new THREE.InstancedMesh(trunkG, M.trunk, n), c1 = new THREE.InstancedMesh(crownG, M.leaf, n), c2 = new THREE.InstancedMesh(crownG2, M.leaf2, n);
-    let a = 0, bb = 0;
-    spots.forEach(([x, z, r], k) => {
-      const s = 0.8 + r * 0.6; q.setFromAxisAngle(UPV, r * 6); sc.set(s, s, s); ps.set(x, 0, z); m4.compose(ps, q, sc);
-      tr.setMatrixAt(k, m4);
-      if (r < 0.6) c1.setMatrixAt(a++, m4); else c2.setMatrixAt(bb++, m4);
+    // street trees: mostly oaks, some crepe myrtles by the curb, a few magnolias; parks lean to big oaks
+    const list = spots.map(([x, z, r], k) => {
+      const park = k >= before, u = (r * 7.31) % 1;
+      const kind: Species = park ? (u < 0.72 ? 'oak' : u < 0.9 ? 'magnolia' : 'myrtle') : u < 0.5 ? 'oak' : u < 0.78 ? 'myrtle' : 'magnolia';
+      const scale = kind === 'oak' ? (park ? 0.95 + r * 0.45 : 0.75 + r * 0.35) : 0.85 + r * 0.3;
+      return { x, z, kind, scale, yaw: r * 40, tint: (r * 3.7) % 1 };
     });
-    c1.count = a; c2.count = bb;
-    for (const im of [tr, c1, c2]) { im.castShadow = !lowSpec; im.receiveShadow = true; im.computeBoundingSphere(); g.add(im); }
+    for (const me of kit.bake(list, !lowSpec)) g.add(me);
     if (!treeCols.has(key(i, j))) { treeCols.add(key(i, j)); for (const [x, z] of spots) C.addCircle(x, z, 0.3); }
   }
   const UPV = new THREE.Vector3(0, 1, 0);
