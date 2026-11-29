@@ -671,6 +671,45 @@ function makeSandskipper(style: CarStyle) {
   return { root, wheels, front: [hl], brake, length: L, width: W, style, top: 27, accel: 12 } as CarModel;
 }
 
+// MAIN LINE TROLLEY: the old-style streetcar on Main. Green below, cream band with a row of windows, a raised
+// clerestory roof, a pole up to the wire, MAIN LINE on the sides. Double-ended: it runs either way without turning
+export function makeTrolley(style: CarStyle): CarModel {
+  const root = new THREE.Group(), L = 10.4, W = 2.5;
+  const green = lam(style.body, { roughness: 0.45 }), cream = lam('#efe4c4', { roughness: 0.5 }), dark = lam('#1a1a1e'), glass = new THREE.MeshStandardMaterial({ color: '#1a2230', metalness: 0.9, roughness: 0.06 });
+  root.add(box(W, 1.0, L, green, 0, 0.95, 0));
+  root.add(box(W, 1.15, L - 0.4, cream, 0, 2.02, 0));
+  for (let i = 0; i < 8; i++) for (const sx of [-1, 1]) root.add(box(0.04, 0.72, 0.85, glass, sx * (W / 2 + 0.005), 2.08, -L / 2 + 1.15 + i * 1.15));
+  for (const sz of [-1, 1]) root.add(box(1.9, 0.8, 0.04, glass, 0, 2.1, sz * (L / 2 - 0.19)));
+  root.add(box(W + 0.12, 0.14, L - 0.1, green, 0, 2.66, 0), box(1.3, 0.34, L - 2.2, cream, 0, 2.9, 0), box(1.42, 0.08, L - 2.0, green, 0, 3.1, 0));
+  root.add(box(W + 0.06, 0.12, L + 0.06, lam('#c8a040', { metalness: 0.5 }), 0, 1.47, 0));
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 4.6), dark); pole.position.set(0, 4.1, -2.0); pole.rotation.x = -1.1; root.add(pole);
+  const wheels: THREE.Object3D[] = [];
+  for (const z of [3.4, 2.4, -2.4, -3.4]) for (const sx of [-1, 1]) { const w = new THREE.Group(); w.add(new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.14, 12).rotateZ(Math.PI / 2), dark)); w.position.set(sx * 0.9, 0.36, z); root.add(w); wheels.push(w); }
+  for (const z of [2.9, -2.9]) root.add(box(2.0, 0.3, 1.8, dark, 0, 0.5, z));
+  const lightM = new THREE.MeshStandardMaterial({ color: '#fff8e0', emissive: '#fff3c8', emissiveIntensity: 0.7 });
+  const hl = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), lightM); hl.position.set(0, 1.2, L / 2 + 0.02); root.add(hl);
+  const hl2 = hl.clone(); hl2.position.z = -L / 2 - 0.02; root.add(hl2);
+  const brake = new THREE.MeshStandardMaterial({ color: '#8a1010', emissive: '#600000', emissiveIntensity: 0.6, roughness: 0.2 });
+  const c = { root, wheels, front: [hl], brake, length: L, width: W, style, top: 12, accel: 2 } as CarModel;
+  sideSign(c, 'MAIN LINE', '#2a6a3a', '#f5c542', 1.0, 0, 4.2, 0.5);
+  for (const sz of [-1, 1]) { const sg = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.3), new THREE.MeshBasicMaterial({ map: signTex('MAIN ST', '#111114', '#f5c542', { w: 256, h: 48 }) })); sg.position.set(0, 2.6, sz * (L / 2 + 0.03)); if (sz < 0) sg.rotation.y = Math.PI; root.add(sg); }
+  root.add(box(0.3, 0.12, 0.05, brake, 0.8, 1.2, -L / 2 - 0.02));
+  root.userData.seat = 1.2;
+  root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+  return c;
+}
+// POCKET RUNNER: the little RC car out of the Pocket Circuit Van. A wedge body, a big wing, fat knobby tires, a whip
+// antenna. Built full size, then shrunk to a quarter
+export function makePocketRunner(style: CarStyle): CarModel {
+  const c = makeCar({ ...style, kind: 'coupe', prof: { L: 4.2, W: 2.0, belt: 0.75, roof: 1.15, cabin: [-1.0, -0.6, 0.5, 0.9] }, wheel: 0.52 });
+  c.root.add(box(2.0, 0.08, 0.6, lam('#111114'), 0, 1.5, -1.8), box(0.08, 0.5, 0.4, lam('#111114'), -0.8, 1.25, -1.8), box(0.08, 0.5, 0.4, lam('#111114'), 0.8, 1.25, -1.8));
+  const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.2), lam('#f5c542')); ant.position.set(0.7, 2.0, -1.2); c.root.add(ant);
+  const g = new THREE.Group(); g.add(c.root); c.root.scale.setScalar(0.26);
+  c.root = g as unknown as THREE.Group; c.length *= 0.26; c.width *= 0.26;
+  g.userData.seat = 0;
+  return c;
+}
+
 // ---------- the patrol's bigger and stranger units (heat.ts adds the light bars and cannons)
 // SLATE INTERCEPTOR: unmarked. A plain dark sedan, steel wheels, a spotlight by the mirror; its lights hide in the grille
 export function makeSlateInterceptor() {
@@ -762,11 +801,11 @@ export const ROSTER: Spec[] = [
   S('corner-cab', 'CORNER CAB', 'SERVICE', 'boxy', ['#f5c542'], 'OLD BULKY TAXI. SLOW STEERING, SOFT RIDE', { top: 25, accel: 8.5, turn: 0.82, grip: 0.85, tough: 1.4 }, { built: true, make: makeCornerCab, where: { traffic: 0.4, night: 2.5 } }),
   S('gate-shuttle', 'GATE SHUTTLE', 'SERVICE', 'truck', ['#2a5bb8'], 'EVENT COACH. PICK UP A GROUP, DROP THEM AT THE GATE', { top: 22, accel: 5, turn: 0.48, grip: 0.85, tough: 2.2 }, { built: true, make: makeGateShuttle, where: { traffic: 0 } }),
   S('yellow-fare', 'YELLOW FARE', 'SERVICE', 'sedan', ['#f5c542'], 'TAXI. SWITCH ON THE METER, TAKE A FARE', { top: 27, accel: 10, turn: 1.0, grip: 1.0, tough: 1.1 }, { built: true, make: makeYellowFare, where: { traffic: 0.7, zones: { DOWNTOWN: 2, 'BEALE STREET': 2 } } }),
-  S('main-line-trolley', 'MAIN LINE TROLLEY', 'SERVICE', 'truck', ['#2a6a3a'], 'THE MAIN STREET TROLLEY. IT DRIVES ITSELF', { top: 12, accel: 2, turn: 0, grip: 1, tough: 3 }, { where: { traffic: 0 }, ride: false }),
+  S('main-line-trolley', 'MAIN LINE TROLLEY', 'SERVICE', 'truck', ['#2a6a3a'], 'THE MAIN STREET TROLLEY. IT DRIVES ITSELF', { top: 12, accel: 2, turn: 0, grip: 1, tough: 3 }, { where: { traffic: 0, parked: 0 }, built: true, make: makeTrolley }),
   S('clean-sweep', 'CLEAN SWEEP', 'SERVICE', 'truck', ['#3a7a3a'], 'GARBAGE TRUCK. STOPS AT EVERY CURB', { top: 18, accel: 4.5, turn: 0.55, grip: 0.8, tough: 2.3 }, { built: true, make: makeCleanSweep, where: { traffic: 0.3, day: 1, night: 0 } }),
   // Miscellaneous · 2
   S('sandskipper', 'SANDSKIPPER', 'MISC', 'coupe', ['#f5c542', '#ff6a1a'], 'OPEN-FRAME BUGGY. LONG SUSPENSION, BORN FOR DIRT', { top: 27, accel: 12, turn: 1.3, grip: 0.8, tough: 0.9 }, { built: true, make: makeSandskipper, where: { traffic: 0 } }),
-  S('pocket-runner', 'POCKET RUNNER', 'MISC', 'coupe', ['#d42a2a'], 'THE LITTLE RC CAR. CURBS ARE CLIFFS', { top: 14, accel: 14, turn: 1.6, grip: 1.1, tough: 0.3 }, { where: { traffic: 0 } }),
+  S('pocket-runner', 'POCKET RUNNER', 'MISC', 'coupe', ['#d42a2a'], 'THE LITTLE RC CAR. CURBS ARE CLIFFS', { top: 14, accel: 14, turn: 1.6, grip: 1.1, tough: 0.3 }, { where: { traffic: 0, parked: 0 }, built: true, make: makePocketRunner }),
   // Government and emergency · 8
   S('medic-one', 'MEDIC ONE', 'EMERGENCY', 'van', ['#f2f2f4'], 'AMBULANCE. LIGHTS, SIREN, A CREW THAT HELPS', { top: 26, accel: 9, turn: 0.8, grip: 0.9, tough: 1.5 }, { built: true, ride: false, where: { traffic: 0 } }),
   S('reserve-hauler', 'RESERVE HAULER', 'EMERGENCY', 'truck', ['#4a5a3a'], 'HEAVY TROOP CARRIER. ROLLS OUT AT TOP HEAT', { top: 19, accel: 4.5, turn: 0.5, grip: 0.85, tough: 2.6 }, { built: true, ride: false, where: { traffic: 0 } }),
@@ -793,7 +832,7 @@ export const ROSTER: Spec[] = [
     { built: true, make: makePorchlight, where: { traffic: 0.25, parked: 0.2, zones: { 'OVERTON SQUARE': 2, 'BEALE STREET': 2, 'COOPER-YOUNG': 1.5 }, day: 0.4, night: 2.5 } }),
   // Aircraft · 5
   S('parcel-heavy', 'PARCEL HEAVY', 'AIR', 'truck', ['#f4f4f6'], 'CARGO JET OVERHEAD', { top: 0, accel: 0, turn: 0, grip: 0, tough: 9 }, { ride: false , built: true }),
-  S('fieldhopper', 'FIELDHOPPER', 'AIR', 'truck', ['#f5c542'], 'LITTLE PROP PLANE. SHORT, PLAYFUL HOPS', { top: 30, accel: 8, turn: 0.9, grip: 0.4, tough: 0.8 }),
+  S('fieldhopper', 'FIELDHOPPER', 'AIR', 'truck', ['#f5c542'], 'LITTLE PROP PLANE. SHORT, PLAYFUL HOPS', { top: 30, accel: 8, turn: 0.9, grip: 0.4, tough: 0.8 }, { where: { traffic: 0, parked: 0 }, built: true, make: (st: CarStyle) => makeFieldhopper(st) }),
   S('fieldhopper-hull', 'FIELDHOPPER HULL', 'AIR', 'truck', ['#a88a3a'], 'A WRECKED FIELDHOPPER', { top: 0, accel: 0, turn: 0, grip: 0, tough: 9 }, { ride: false , built: true, make: (st: CarStyle) => makeFieldhopper(st, true) }),
   S('channel-seven', 'CHANNEL SEVEN', 'AIR', 'truck', ['#2a5bb8'], 'NEWS HELICOPTER OVERHEAD', { top: 0, accel: 0, turn: 0, grip: 0, tough: 9 }, { ride: false , built: true }),
   S('metro-air', 'METRO AIR', 'AIR', 'truck', ['#1d2f66'], 'POLICE HELICOPTER', { top: 0, accel: 0, turn: 0, grip: 0, tough: 9 }, { ride: false , built: true }),

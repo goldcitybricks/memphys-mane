@@ -38,7 +38,7 @@ const MOUND_SAVE = 'memphys-mane:v1:mound';
 
 interface MoundSave {
   cans: number[]; bestRun: number; runs: number; bestJam: number; bestCombo: number; soaked: number; cash: number; carried: number[]; fit: string; maxHeat: number;
-  owned: string[]; home: string; clock: number; garage: Record<string, { kind: string; body: string; dmg: number; id?: string } | null>; driven: string[];
+  owned: string[]; home: string; clock: number; garage: Record<string, { kind: string; body: string; dmg: number; id?: string } | null>; driven: string[]; fares?: number; meterKing?: boolean;
   played: number; walked: number; drove: number; rides: number; writeups: number; washes: number; earned: number;
   stunts: number[]; bestAir: number; bestJump: number; jumps: number; notes: { x: number; z: number; text: string }[]; goldBlue: boolean; helped: number; litter: number; tips: number;
 }
@@ -688,7 +688,7 @@ async function boot() {
       if (Input.consume('radio')) tune(station + 1);
       if (Input.consume('horn')) {
         if (cur.lights) { cur.sirenOn = !cur.sirenOn; toast(cur.sirenOn ? 'SIRENS ON' : 'SIRENS OFF', cur.sirenOn ? 'TRAFFIC PULLS OVER FOR YOU' : '', 1200); if (!cur.sirenOn) flash(cur.lights, false, now); }
-        else Sound.sfx('horn', 0.5);
+        else if (!rideHorn(cur)) Sound.sfx('horn', 0.5);
       }
       if (cur.sirenOn && cur.lights) flash(cur.lights, true, now);
       // drive-by soaking: hold LOOK left or right to lean out the window, FIRE to spray. No look: over the hood.
@@ -709,6 +709,7 @@ async function boot() {
     }
     Input.consume('jump'); Input.consume('radio'); Input.consume('horn'); Input.consume('swap'); Input.consume('board');
     if (mode !== 'board') { $('trick').innerHTML = ''; $('bal').style.display = 'none'; }
+    stage3cStep(dt);
     // cars sit where they were left
     for (const v of vehicles) { v.model.root.position.set(v.x, v.y, v.z); v.model.root.rotation.set(v.pitch, v.yaw, v.roll, 'YXZ'); if (v.hy) liftBody(v, dt); }
     loopStep(dt);
@@ -1428,8 +1429,12 @@ async function boot() {
   // the curbs to pick from: the whole real street grid on the real map, the parking spots on the old one
   const curbPool = (a: { x: number; z: number }, r: number) => (realTraffic ? realTraffic.curbs(a.x, a.z, 0, r) : world.parking);
   // a car this long fits here: nothing solid along its length, out to the curb side
+  // the trolley's track (filled in once it's laid): nothing parks on it
+  const trackCells = new Set<string>();
+  const onTrack = (x: number, z: number) => trackCells.has(`${Math.round(x / 2)},${Math.round(z / 2)}`);
   const fitsCurb = (p: { x: number; z: number; yaw: number }, len: number) => {
     const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw), rx = -fz, rz = fx;
+    for (let t = -len / 2; t <= len / 2 + 0.01; t += len / 4) if (onTrack(p.x + fx * t, p.z + fz * t)) return false;
     for (let t = -len / 2; t <= len / 2 + 0.01; t += len / 4) for (const sd of [-1.1, 0, 1.6]) {
       const x = p.x + fx * t + rx * sd, z = p.z + fz * t + rz * sd;
       if (!C.free(x - 0.5, z - 0.5, x + 0.5, z + 0.5)) return false;
@@ -1633,6 +1638,329 @@ async function boot() {
       bus.model.root.userData.tagObj = t;
     }
   }
+  // ---------- stage 3c: the rides with something to do. Most of them start with the horn
+  const ACT_HINT: Record<string, string> = {
+    'yellow-fare': 'HONK TO SWITCH THE METER ON. FIVE FARES EARNS THE METER KING', 'corner-cab': 'HONK TO SWITCH THE METER ON', 'meter-king': 'HONK TO SWITCH THE METER ON',
+    'gate-shuttle': 'HONK TO PICK UP A GROUP FOR THE FAIRGROUNDS', 'freezer-bell': 'STOP AND HONK TO RING THE CHIME',
+    'pocket-circuit-van': 'STOP AND HONK TO SEND OUT THE RC CAR', fieldhopper: 'FULL THROTTLE DOWN A LONG STRAIGHT STREET TO TAKE OFF',
+    'main-line-trolley': 'SIT BACK. IT DRIVES ITSELF. GET OFF WHEN IT STOPS',
+  };
+  const FAIR = REAL ? { x: 1900, z: 850 } : { x: -40, z: 130 };
+  // a car with a name tag over it while it sits where it was put
+  const tagged: { v: Veh; t: THREE.Sprite; x: number; z: number }[] = [];
+  const tagVeh = (v: Veh | null, text: string, color: string, h = 2.8) => { if (!v) return v; const t = makeTag(text, color); t.position.set(v.x, h, v.z); scene.add(t); tagged.push({ v, t, x: v.x, z: v.z }); return v; };
+  const placeNear = (id: string, a: { x: number; z: number }, d0: number, d1: number, len = 5.5) => { const p = curbNear(a, d0, d1, len); return p ? rosterVeh(id, p.x, p.z, p.yaw) : null; };
+  const HOME = REAL ? world.playerSpawn : { x: 40, z: 40 };
+  tagVeh(placeNear('yellow-fare', HOME, 30, 220), 'YELLOW FARE · TAKE FARES', '#ffe9a0');
+  tagVeh(placeNear('gate-shuttle', HOME, 60, 320, 11), 'GATE SHUTTLE · FAIRGROUNDS RUNS', '#a8c8ff', 3.8);
+  tagVeh(placeNear('freezer-bell', HOME, 80, 360, 6), 'FREEZER BELL · RING THE CHIME', '#ffd0e8', 3.4);
+  tagVeh(placeNear('pocket-circuit-van', HOME, 80, 360, 6), 'POCKET CIRCUIT VAN · RC CAR', '#d8b8ff', 3.2);
+  tagVeh(placeNear('fieldhopper', FAIR, 10, 300, 7), 'FIELDHOPPER · TAKE OFF DOWN THE STREET', '#ffe9a0', 3.4);
+  if (save.meterKing) tagVeh(placeNear('meter-king', HOME, 10, 200), 'METER KING · YOURS', '#f5c542');
+
+  // people walking somewhere (to a cab door, to the ice-cream window), then gone
+  const walkers: { rig: Rig; x: number; z: number; t: number; done: () => void }[] = [];
+  function walkStep(dt: number) {
+    for (let i = walkers.length - 1; i >= 0; i--) {
+      const w = walkers[i], q = w.rig.root.position, dx = w.x - q.x, dz = w.z - q.z, d = Math.hypot(dx, dz);
+      w.t += dt;
+      if (d < 0.6 || w.t > 9) { walkers.splice(i, 1); w.done(); continue; }
+      q.x += (dx / d) * 2.4 * dt; q.z += (dz / d) * 2.4 * dt; w.rig.root.rotation.y = Math.atan2(dx, dz); animateWalk(w.rig, performance.now() / 120, 1);
+    }
+    for (let i = tagged.length - 1; i >= 0; i--) { const g = tagged[i]; if (Math.hypot(g.v.x - g.x, g.v.z - g.z) > 3) { scene.remove(g.t); tagged.splice(i, 1); } else g.t.visible = !(mode === 'car' && cur === g.v); }
+  }
+  // the sidewalk side of a car (curbs are on the right)
+  const curbSide = (v: { x: number; z: number; yaw: number }, k: number) => ({ x: v.x - Math.cos(v.yaw) * k, z: v.z + Math.sin(v.yaw) * k });
+
+  // ---- fares: the Yellow Fare (and the Corner Cab, and the Meter King) take one rider across town; the Gate Shuttle
+  // takes a group to the Fairgrounds gate. Pull up and stop, they get in; get them there, they pay
+  const TAXI = new Set(['yellow-fare', 'corner-cab', 'meter-king']);
+  const fare = { on: false, car: null as Veh | null, kind: 'taxi' as 'taxi' | 'shuttle', stage: 0, at: { x: 0, z: 0, yaw: 0 }, drop: { x: 0, z: 0 }, riders: [] as Rig[], n: 0, t: 0, dist: 0, board: 0, beam: null as THREE.Group | null, tag: null as THREE.Sprite | null };
+  function fareMark(p: { x: number; z: number }, color: string, text: string) {
+    if (fare.beam) scene.remove(fare.beam); if (fare.tag) scene.remove(fare.tag);
+    fare.beam = makeBeam(color); fare.beam.scale.set(0.8, 0.25, 0.8); fare.beam.position.set(p.x, 0, p.z);
+    fare.tag = makeTag(text, '#ffe9a0'); fare.tag.position.set(p.x, 3.2, p.z); scene.add(fare.beam, fare.tag);
+  }
+  function endFare() {
+    if (fare.beam) scene.remove(fare.beam); if (fare.tag) scene.remove(fare.tag); fare.beam = null; fare.tag = null;
+    for (const r of fare.riders) scene.remove(r.root); fare.riders = [];
+    fare.on = false; $('obj').textContent = IDLE_OBJ;
+  }
+  function startFare(kind: 'taxi' | 'shuttle') {
+    if (fare.on) { toast('METER\'S RUNNING', fare.stage ? 'GET THEM TO THE MARKER' : 'YOUR FARE IS WAITING AT THE MARKER', 1400); return; }
+    const home = { x: cur.x, z: cur.z };
+    const c = curbPool(home, 320).filter((q) => { const d = Math.hypot(q.x - home.x, q.z - home.z); return d > 50 && d < 300 && fitsCurb(q, kind === 'taxi' ? 6 : 11); });
+    if (!c.length) { toast('NO FARES HERE', 'TRY A BUSIER STREET', 1600); return; }
+    const p = c[Math.floor(Math.random() * c.length)];
+    fare.n = kind === 'taxi' ? 1 : 3 + Math.floor(Math.random() * 3);
+    const s = curbSide(p, 2.4), ax = Math.sin(p.yaw), az = Math.cos(p.yaw);
+    fare.riders = Array.from({ length: fare.n }, (_, j) => {
+      const rig = makePerson(Math.floor(Math.random() * 9999));
+      rig.root.position.set(s.x + ax * (j - fare.n / 2) * 0.9, 0, s.z + az * (j - fare.n / 2) * 0.9); rig.root.rotation.y = p.yaw - Math.PI / 2; scene.add(rig.root);
+      return rig;
+    });
+    if (kind === 'taxi') { const a = fare.riders[0]; a.root.userData.hail = true; }
+    fareMark(p, '#ffd23a', kind === 'taxi' ? 'FARE WAITING' : `GROUP OF ${fare.n} WAITING`);
+    Object.assign(fare, { on: true, car: cur, kind, stage: 0, at: p, t: 0, board: 0 });
+    toast(kind === 'taxi' ? 'METER ON' : 'GATE SHUTTLE', kind === 'taxi' ? 'SOMEBODY\'S WAVING DOWN A CAB. PULL UP AND STOP.' : `${fare.n} HEADED TO THE FAIRGROUNDS. PULL UP AND STOP.`, 2400);
+    Sound.sfx('select', 0.5);
+  }
+  function fareStep(dt: number) {
+    if (!fare.on) return;
+    if (mode !== 'car' || cur !== fare.car) { endFare(); toast('METER OFF', 'YOU LEFT THE CAB', 1400); return; }
+    const tgt = fare.stage === 0 ? fare.at : fare.drop, d = Math.round(Math.hypot(cur.x - tgt.x, cur.z - tgt.z));
+    fare.t += dt;
+    $('obj').textContent = fare.stage === 0 ? `PICK UP · ${d} M` : `${fare.kind === 'taxi' ? 'DROP OFF' : 'FAIRGROUNDS GATE'} · ${d} M · ${Math.round(fare.t)} S`;
+    if (fare.board > 0) {
+      fare.board -= dt;
+      const door = curbSide(cur, 1.4);
+      for (let i = fare.riders.length - 1; i >= 0; i--) {
+        const q = fare.riders[i].root.position, dx = door.x - q.x, dz = door.z - q.z, dd = Math.hypot(dx, dz);
+        if (dd < 0.6) { scene.remove(fare.riders[i].root); fare.riders.splice(i, 1); Sound.sfx('blip', 0.3); continue; }
+        q.x += (dx / dd) * 2.4 * dt; q.z += (dz / dd) * 2.4 * dt; fare.riders[i].root.rotation.y = Math.atan2(dx, dz); animateWalk(fare.riders[i], performance.now() / 120, 1);
+      }
+      if (fare.board <= 0 || !fare.riders.length) {
+        for (const r of fare.riders) scene.remove(r.root); fare.riders = []; fare.board = 0;
+        let drop: { x: number; z: number } | null = null;
+        if (fare.kind === 'taxi') {
+          const c = curbPool(fare.at, 760).filter((q) => { const dd = Math.hypot(q.x - fare.at.x, q.z - fare.at.z); return dd > 250 && dd < 720 && fitsCurb(q, 6); });
+          drop = c[Math.floor(Math.random() * c.length)] ?? null;
+        } else drop = curbNear(FAIR, 0, 240, 11);
+        if (!drop) { toast('NOWHERE TO GO', 'THEY CHANGED THEIR MIND', 1400); endFare(); return; }
+        fare.drop = drop; fare.stage = 1; fare.t = 0; fare.dist = Math.hypot(drop.x - fare.at.x, drop.z - fare.at.z);
+        fareMark(drop, '#5ce1d0', fare.kind === 'taxi' ? 'DROP OFF' : 'FAIRGROUNDS GATE');
+        toast(fare.kind === 'taxi' ? 'GOT A FARE' : 'ALL ABOARD', fare.kind === 'taxi' ? `${Math.round(fare.dist)} M ACROSS TOWN. QUICKER MEANS A BIGGER TIP.` : `${fare.n} RIDERS. GET THEM TO THE GATE.`, 2200);
+      }
+      return;
+    }
+    if (d > 9 || Math.abs(cur.v) > 1.2) return;
+    if (fare.stage === 0) { fare.board = 4; return; }
+    // there: they pay and get out on the curb side
+    let pay: number, tip = 0;
+    if (fare.kind === 'taxi') { pay = 6 + Math.round(fare.dist / 30); tip = fare.t < fare.dist / 11 ? Math.round(pay * 0.5) : fare.t < fare.dist / 7 ? Math.round(pay * 0.2) : 0; pay += tip; }
+    else pay = fare.n * 5 + 15;
+    save.cash += pay; save.earned += pay; Sound.sfx('ding', 0.6);
+    for (let k = 0; k < fare.n; k++) {
+      const rig = makePerson(Math.floor(Math.random() * 9999)), s = curbSide(cur, 1.7 + k * 0.3);
+      rig.root.position.set(s.x + Math.sin(cur.yaw) * (k - 1), 0, s.z + Math.cos(cur.yaw) * (k - 1)); scene.add(rig.root);
+      loop.off.push({ rig, t: 0, dx: -Math.cos(cur.yaw) * 1.2, dz: Math.sin(cur.yaw) * 1.2 });
+    }
+    if (fare.kind === 'taxi') {
+      save.fares = (save.fares ?? 0) + 1;
+      if (save.fares >= 5 && !save.meterKing) {
+        save.meterKing = true;
+        tagVeh(placeNear('meter-king', cur, 12, 120), 'METER KING · YOURS', '#f5c542');
+        toast('METER KING UNLOCKED', `FARE PAID: $${pay}. FIVE FARES DONE. THE GOLD-ROOF CAB IS PARKED UP THE BLOCK, AND IT'S YOURS.`, 4200);
+      } else toast(`FARE PAID: $${pay}`, `${tip ? `+$${tip} TIP · ` : ''}${save.meterKing ? 'HONK FOR THE NEXT ONE' : `${save.fares}/5 TO THE METER KING`}`, 2600);
+    } else toast(`GATE RUN: $${pay}`, `${fare.n} RIDERS AT THE FAIRGROUNDS. HONK FOR ANOTHER GROUP.`, 2600);
+    writeSave(save); endFare();
+  }
+
+  // ---- the Freezer Bell: stop and ring the chime; people come out to the service window, $3 a cone
+  let chimeAt = 0;
+  function chime() {
+    if (Math.abs(cur.v) > 1.5) { toast('STOP FIRST', 'PARK UP, THEN RING THE CHIME', 1300); return; }
+    const now = performance.now();
+    if (now < chimeAt && Math.hypot(cur.x - fare.at.x, cur.z - fare.at.z) < 120) { toast('THIS BLOCK\'S SERVED', 'MOVE ON TO ANOTHER STREET', 1400); return; }
+    chimeAt = now + 25000; fare.at = { x: cur.x, z: cur.z, yaw: cur.yaw };
+    [1.5, 1.8, 1.6, 2.0, 1.5].forEach((r, i) => setTimeout(() => Sound.sfx('ding', 0.4, r), i * 240));
+    const win = curbSide(cur, 1.6), n = 2 + Math.floor(Math.random() * 3);
+    let left = n;
+    for (let k = 0; k < n; k++) {
+      const rig = makePerson(Math.floor(Math.random() * 9999)), s = curbSide(cur, 8 + Math.random() * 6), along = (Math.random() - 0.5) * 14;
+      rig.root.position.set(s.x + Math.sin(cur.yaw) * along, 0, s.z + Math.cos(cur.yaw) * along); scene.add(rig.root);
+      walkers.push({ rig, x: win.x + Math.sin(cur.yaw) * (k * 0.7 - 0.7), z: win.z + Math.cos(cur.yaw) * (k * 0.7 - 0.7), t: -k * 0.8, done: () => {
+        save.cash += 3; save.earned += 3; Sound.sfx('blip', 0.35);
+        loop.off.push({ rig, t: 0, dx: (rig.root.position.x - win.x) * 0.5, dz: (rig.root.position.z - win.z) * 0.5 });
+        if (--left === 0) { toast('SOLD OUT THE BLOCK', `${n} CONES · $${n * 3}`, 1800); writeSave(save); }
+      } });
+    }
+    toast('FREEZER BELL', 'THE CHIME CARRIES DOWN THE BLOCK. HERE THEY COME.', 1800);
+  }
+
+  // ---- the Pocket Circuit Van: stop and send out the Pocket Runner, a little RC car you drive from the van.
+  // Get out to put it away. Too far and you lose the signal
+  const rc = { car: null as Veh | null, van: null as Veh | null };
+  function launchRC() {
+    if (Math.abs(cur.v) > 1) { toast('STOP FIRST', 'PARK UP, THEN SEND OUT THE RC CAR', 1300); return; }
+    const van = cur, fx = Math.sin(van.yaw), fz = Math.cos(van.yaw), back = van.model.length / 2 + 1.0;
+    const v = addVeh(makeVehicle(styleOf(SPEC.get('pocket-runner')!)), van.x - fx * back, van.z - fz * back, van.yaw + Math.PI, 'POCKET RUNNER');
+    rc.car = v; rc.van = van;
+    enterCar(v);
+    setTimeout(() => toast('POCKET RUNNER', 'YOU\'RE DRIVING IT FROM THE VAN. GET OUT TO PUT IT AWAY. STAY WITHIN 150 M.', 2600), 400);
+  }
+  function endRC(title: string, line: string) {
+    const v = rc.car!; scene.remove(v.model.root); vehicles.splice(vehicles.indexOf(v), 1);
+    cur = rc.van!; rc.car = rc.van = null; camYaw = cur.yaw + Math.PI;
+    toast(title, line, 1600); Sound.sfx('select', 0.4);
+  }
+  function rcStep() {
+    if (!rc.car) return;
+    if (mode === 'car' && cur === rc.car && Math.hypot(rc.car.x - rc.van!.x, rc.car.z - rc.van!.z) > 150) endRC('SIGNAL LOST', 'THE POCKET RUNNER IS BACK IN THE VAN');
+  }
+
+  // ---- the Fieldhopper: full throttle down a straight to lift off. In the air, gas climbs, brake dives, steer banks.
+  // Come down gently on a street or a field; too steep and it's a crash
+  const flying = new Set<Veh>();
+  function flyPlane(car: Veh, dt: number): boolean {
+    const prop = car.model.root.userData.prop as THREE.Object3D | undefined; if (prop) prop.rotation.z += dt * (8 + Math.abs(car.v) * 2.5);
+    if (!flying.has(car)) {
+      if (car.v > 17 && Input.y > 0.5 && !car.air && !car.dead) {
+        flying.add(car); car.air = true; car.vy = 3.5; car.airT = 0; car.launch = null;
+        toast('WHEELS UP', 'GAS CLIMBS, BRAKE DIVES, STEER TO BANK. LAND SLOW ON A STREET OR A FIELD.', 2600); Sound.sfx('boost', 0.4, 0.7);
+      }
+      return false;
+    }
+    const want = Input.y > 0.05 ? 30 : Input.y < -0.05 ? 19 : 25;
+    car.v += (want - car.v) * dt * 0.6;
+    car.steer += (Input.x - car.steer) * Math.min(1, dt * 4);
+    car.yaw -= car.steer * 0.85 * dt;
+    car.roll += (car.steer * 0.55 - car.roll) * Math.min(1, dt * 3);
+    const vyWant = Input.y > 0.05 ? 6.5 : Input.y < -0.05 ? -7 : -0.8;
+    car.vy += (vyWant - car.vy) * Math.min(1, dt * 1.8);
+    if (car.y > 90) car.vy = Math.min(car.vy, 0);
+    car.y += car.vy * dt; car.airT += dt;
+    car.x += Math.sin(car.yaw) * car.v * dt; car.z += Math.cos(car.yaw) * car.v * dt;
+    car.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, car.x)); car.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, car.z));
+    car.pitch += (-Math.atan2(car.vy, Math.max(8, car.v)) - car.pitch) * Math.min(1, dt * 4);
+    const g = groundAt(car.x, car.z);
+    const r = C.resolve({ x: car.x, z: car.z }, 1.2, car.y);
+    const down = car.y <= g + 0.02;
+    if (r.hit || down) {
+      flying.delete(car); car.air = false; car.y = g; car.vy = Math.min(0, car.vy);
+      const soft = !r.hit && car.vy > -4.5 && Math.abs(car.roll) < 0.35;
+      if (soft) { Sound.sfx('land', 0.6); toast('TOUCHDOWN', `${Math.round(car.airT)} S IN THE AIR. NICE AND EASY.`, 1800); car.v *= 0.8; }
+      else { Sound.sfx('crash', 0.7); shake = 1; damage(car, 45 + Math.abs(car.vy) * 6); toast('HARD LANDING', 'THE FIELDHOPPER HAS SEEN BETTER DAYS', 1800); car.v *= 0.2; }
+      car.roll = 0; car.pitch = 0; car.vy = 0;
+    }
+    Sound.engine(true, Math.min(1, car.v / 30), Math.abs(Input.y));
+    $('mph').textContent = String(Math.round(Math.abs(car.v) * 2.237));
+    return true;
+  }
+
+  // ---- the Main Line Trolley: runs up and down Main Street by itself, stopping every few blocks. Get on at a stop
+  let trolley: Veh | null = null;
+  const tro = { held: 0, pts: [] as { x: number; z: number }[], acc: [] as number[], L: 0, s: 0, dir: 1, wait: 0, stops: [] as number[], v: 0, yaw: 0 };
+  {
+    let raw: { x: number; z: number }[] = [];
+    if (REAL && realData) {
+      // the Main Street line's own track (the map has the trolley rails): chain the pieces from the north end,
+      // always moving on away from the start, so a crossover never sends it back up the other track
+      const S0 = { x: -4570, z: -2410 };
+      const pieces = (realData as RealData).rails.filter((r) => r.t === 1).map((r) => r.p);
+      const far = (x: number, z: number) => Math.hypot(x - S0.x, z - S0.z);
+      let e = { ...S0 }; raw.push(e);
+      const used = new Set<number>();
+      for (let guard = 0; guard < 400; guard++) {
+        let pick = -1, rev = false, best = far(e.x, e.z) + 5;
+        pieces.forEach((p, i) => {
+          if (used.has(i)) return;
+          const n = p.length;
+          if (Math.hypot(p[0] - e.x, p[1] - e.z) < 3 && far(p[n - 2], p[n - 1]) > best) { pick = i; rev = false; best = far(p[n - 2], p[n - 1]); }
+          else if (Math.hypot(p[n - 2] - e.x, p[n - 1] - e.z) < 3 && far(p[0], p[1]) > best) { pick = i; rev = true; best = far(p[0], p[1]); }
+        });
+        if (pick < 0) break;
+        used.add(pick); const p = pieces[pick];
+        if (rev) for (let i = p.length - 4; i >= 0; i -= 2) raw.push({ x: p[i], z: p[i + 1] }); else for (let i = 2; i < p.length; i += 2) raw.push({ x: p[i], z: p[i + 1] });
+        e = raw[raw.length - 1];
+      }
+      if (raw.length < 3) raw = [];
+    } else for (let x = -460; x <= 460; x += 20) raw.push({ x, z: -160 });
+    // even spacing, every 3 m
+    for (let i = 1; i < raw.length; i++) {
+      const a = raw[i - 1], b = raw[i], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 3));
+      for (let k = i === 1 ? 0 : 1; k <= n; k++) tro.pts.push({ x: a.x + (b.x - a.x) * k / n, z: a.z + (b.z - a.z) * k / n });
+    }
+    let L = 0; tro.acc = tro.pts.map((p, i) => (i ? (L += Math.hypot(p.x - tro.pts[i - 1].x, p.z - tro.pts[i - 1].z)) : 0)); tro.L = L;
+    if (L > 300) {
+      const nStops = Math.max(2, Math.round(L / 320));
+      for (let k = 0; k <= nStops; k++) tro.stops.push(L * k / nStops);
+      // the rails (the real map draws its own): two thin dark strips down the middle of the street
+      const pos: number[] = [];
+      if (!REAL) for (let i = 1; i < tro.pts.length; i++) {
+        const a = tro.pts[i - 1], b = tro.pts[i], d = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / d, nz = (b.x - a.x) / d;
+        for (const off of [-0.72, 0.72]) {
+          const o0 = off - 0.05, o1 = off + 0.05, y = 0.035;
+          pos.push(a.x + nx * o0, y, a.z + nz * o0, b.x + nx * o0, y, b.z + nz * o0, b.x + nx * o1, y, b.z + nz * o1, a.x + nx * o0, y, a.z + nz * o0, b.x + nx * o1, y, b.z + nz * o1, a.x + nx * o1, y, a.z + nz * o1);
+        }
+      }
+      const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); rg.computeVertexNormals();
+      scene.add(new THREE.Mesh(rg, new THREE.MeshStandardMaterial({ color: '#3a3a40', metalness: 0.7, roughness: 0.35, side: THREE.DoubleSide })));
+      // start at the stop nearest the player's start, but not on top of them
+      const sp = REAL ? world.playerSpawn : world.carSpawn;
+      let bi = 0, bd2 = 1e9; tro.pts.forEach((p, i) => { const d = Math.hypot(p.x - sp.x, p.z - sp.z); if (d < bd2) { bd2 = d; bi = i; } });
+      tro.s = Math.min(L - 1, tro.acc[bi] + 70);
+      const at = troAt(tro.s);
+      trolley = rosterVeh('main-line-trolley', at.x, at.z, at.yaw);
+      tro.yaw = at.yaw;
+      // mark the track, then move anything parked on it
+      for (const q of tro.pts) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) trackCells.add(`${Math.round(q.x / 2) + i},${Math.round(q.z / 2) + j}`);
+      for (let i = vehicles.length - 1; i >= 0; i--) {
+        const v = vehicles[i]; if (v === trolley || v === cur || !onTrack(v.x, v.z)) continue;
+        if (v.name === 'PARKED') { scene.remove(v.model.root); vehicles.splice(i, 1); continue; }
+        const q = curbNear(v, 0, 200, v.model.length + 0.5); if (!q) continue;
+        for (const g of tagged) if (g.v === v) { g.t.position.set(q.x, g.t.position.y, q.z); g.x = q.x; g.z = q.z; }
+        if (v.model.root.userData.tagObj) (v.model.root.userData.tagObj as THREE.Object3D).position.set(q.x, (v.model.root.userData.tagObj as THREE.Object3D).position.y, q.z);
+        v.x = q.x; v.z = q.z; v.yaw = q.yaw;
+      }
+    }
+  }
+  function troAt(s: number) {
+    const a = tro.acc; let lo = 0, hi = a.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (a[m] <= s) lo = m; else hi = m; }
+    const p0 = tro.pts[lo], p1 = tro.pts[hi], t = (s - a[lo]) / Math.max(1e-6, a[hi] - a[lo]);
+    return { x: p0.x + (p1.x - p0.x) * t, z: p0.z + (p1.z - p0.z) * t, yaw: Math.atan2(p1.x - p0.x, p1.z - p0.z) };
+  }
+  let troTag: THREE.Sprite | null = null;
+  function trolleyStep(dt: number) {
+    if (!trolley) return;
+    const riding = mode === 'car' && cur === trolley;
+    if (tro.wait > 0) { tro.wait -= dt; tro.v = 0; }
+    else {
+      const next = tro.dir > 0 ? tro.stops.find((q) => q > tro.s + 0.5) ?? tro.L : [...tro.stops].reverse().find((q) => q < tro.s - 0.5) ?? 0;
+      const d = Math.abs(next - tro.s);
+      // somebody in the way (you, a car): it waits
+      // (it only waits on traffic going its way; oncoming cars wait for it, so the two never stand off)
+      const fx = Math.sin(trolley.yaw), fz = Math.cos(trolley.yaw);
+      const ahead = (x: number, z: number, lat = 2.2) => { const dx = x - trolley!.x, dz = z - trolley!.z, f = dx * fx + dz * fz; return f > 0 && f < 10 && Math.abs(dx * fz - dz * fx) < lat; };
+      const blocked = (mode === 'foot' && ahead(P.x, P.z)) || (mode === 'car' && cur !== trolley && ahead(cur.x, cur.z))
+        || traffic.cars.some((c) => Math.sin(c.yaw) * fx + Math.cos(c.yaw) * fz > 0.5 && ahead(c.x, c.z, 1.6));
+      // a car that won't move gets a bell and then it creeps on through
+      tro.held = blocked ? tro.held + dt : 0;
+      if (tro.held > 8 && tro.held - dt <= 8) Sound.sfx('ding', 0.4, 1.1);
+      const want = blocked && tro.held < 8 ? 0 : Math.min(tro.held > 8 ? 3 : 8, Math.max(1.2, d * 0.45));
+      tro.v += Math.max(-6 * dt, Math.min(2 * dt, want - tro.v));
+      const step = tro.v * dt;
+      if (step >= d) {
+        tro.s = next; tro.v = 0; tro.wait = 6;
+        Sound.sfx('ding', riding ? 0.5 : 0.25, 1.3);
+        if (tro.s >= tro.L - 0.5 || tro.s <= 0.5) tro.dir = -tro.dir;
+        if (riding) toast('MAIN LINE', `STOP ${tro.stops.indexOf(tro.s) + 1} OF ${tro.stops.length}. GET OFF HERE OR RIDE ON.`, 1800);
+      } else tro.s += step * tro.dir;
+    }
+    const at = troAt(tro.s);
+    // double-ended: it faces the way the track runs, whichever way it's going
+    let dy = at.yaw - tro.yaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
+    tro.yaw += dy * Math.min(1, dt * 4);
+    trolley.x = at.x; trolley.z = at.z; trolley.yaw = tro.yaw + (tro.dir < 0 ? Math.PI : 0); trolley.y = 0; trolley.v = tro.v; trolley.pitch = 0; trolley.roll = 0;
+    for (const w of trolley.model.wheels) w.rotation.x += tro.v * dt / 0.36;
+    if (!troTag) { troTag = makeTag('MAIN LINE TROLLEY · RIDE IT', '#bfffc8'); scene.add(troTag); }
+    troTag.position.set(trolley.x, 4.4, trolley.z); troTag.visible = !riding && tro.wait > 0;
+    if (riding) { $('obj').textContent = `MAIN LINE TROLLEY · ${tro.wait > 0 ? 'AT THE STOP · GET OFF HERE' : 'NEXT STOP AHEAD'}`; Sound.engine(true, tro.v / 30, 0.2); $('mph').textContent = String(Math.round(tro.v * 2.237)); }
+  }
+
+  // horn in a ride with a job
+  function rideHorn(v: Veh): boolean {
+    const id = v.model.style.id ?? '';
+    if (TAXI.has(id)) startFare('taxi');
+    else if (id === 'gate-shuttle') startFare('shuttle');
+    else if (id === 'freezer-bell') chime();
+    else if (id === 'pocket-circuit-van') launchRC();
+    else return false;
+    return true;
+  }
+  function stage3cStep(dt: number) { walkStep(dt); fareStep(dt); rcStep(); trolleyStep(dt); }
+
   function clearLoop() {
     for (const s2 of loop.stops) { scene.remove(s2.beam, s2.tag); for (const r of s2.riders) scene.remove(r.root); }
     loop.stops = []; loop.on = false; $('obj').textContent = IDLE_OBJ;
@@ -2572,6 +2900,9 @@ async function boot() {
     const spec = specOf(car.model.style);
     const H = spec ? spec.h : HANDLING[car.model.style.kind] ?? HANDLING.sedan;
     const brakeK = spec?.h.brake ?? 1, loose = spec?.h.loose ?? 0;
+    if (car === trolley) return;
+    if (spec?.id === 'fieldhopper' && flyPlane(car, dt)) return;
+    const tiny = spec?.id === 'pocket-runner';
     const two = isTwo(car.model.style.kind), boat = isBoat(car.model.style.kind);
     // damage: a smoking engine is slower, a flat pulls to one side, a dead engine doesn't go at all
     const hurtK = car.dead ? 0 : car.dmg >= 70 ? 0.7 : car.dmg >= 40 ? 0.9 : 1;
@@ -2611,7 +2942,7 @@ async function boot() {
     let hit = false, side = 0;
     for (const s of [half, -half]) {
       const p = { x: car.x + fx * s, z: car.z + fz * s };
-      const r = boat ? { hit: false, nx: 0, nz: 0 } : C.resolve(p, two ? 0.5 : 1.05, car.y);
+      const r = boat ? { hit: false, nx: 0, nz: 0 } : C.resolve(p, two ? 0.5 : tiny ? 0.3 : 1.05, car.y);
       if (r.hit) { car.x += p.x - (car.x + fx * s); car.z += p.z - (car.z + fz * s); hit = true; side = Math.max(side, 1 - Math.abs(r.nx * fx + r.nz * fz)); }
     }
     // other cars: two circles each, front and back
@@ -2774,10 +3105,12 @@ async function boot() {
     if (!v.home && v.name === 'PARKED') toast(isTwo(v.model.style.kind) ? 'KEY WAS IN IT' : 'KEYS WERE IN THE VISOR', `${nm} · ${fam} · ${tip}. THE OWNER WAVED FROM THE PORCH. BRING IT BACK!`, 2600);
     else if (!v.home && !v.cannon) toast(nm, `${fam} · ${tip}`, 2000);
     if (v.model.style.id === 'turnkey-afterhours' && !v.model.root.userData.found && (v.model.root.userData.found = true)) setTimeout(() => { toast('WHY IS THE TRUNK FULL OF WATER?', 'THREE CASES OF MEMPHYS WATER BACK THERE. SOMEBODY WAS HYDRATING FOR THE WHOLE BLOCK. +25 HYDRATION', 3200); hyd = Math.min(100, hyd + 25); }, 2300);
+    const hint = ACT_HINT[spec?.id ?? '']; if (hint && v !== rc.car) setTimeout(() => { if (mode === 'car' && cur === v) toast(nm, hint, 2600); }, 2400);
     if (v === bus && !loop.on) setTimeout(() => { if (mode === 'car' && cur === bus && !loop.on) startLoop(); }, 2200);
   }
   function exitCar() {
     const v = cur;
+    if (rc.car && v === rc.car) { endRC('BACK IN THE VAN', 'THE POCKET RUNNER IS PACKED AWAY'); return; }
     let d = doorPos(v);
     if (isBoat(v.model.style.kind)) {
       const out = riverBoat(v) ? riverExit(v.x, v.z) : pondExit(v.x, v.z);
@@ -2813,8 +3146,9 @@ async function boot() {
     $('xhair').style.display = scope > 0.25 ? 'block' : 'none';
     const sh = scope * 0.75;
     const tx = a.x + Math.cos(camYaw) * sh, tz = a.z - Math.sin(camYaw) * sh;
-    const ty = mode === 'car' ? 1.4 + cur.y * 0.8 : 1.1 + P.y * (mode === 'board' ? 0.8 : 0.6) + scope * 0.35;
-    const dist = (mode === 'car' ? 7.5 + cur.model.length * 0.3 + Math.abs(cur.v) * 0.08 : mode === 'board' ? 6.2 : 5.5) * (1 - scope * 0.6);
+    const rcCam = mode === 'car' && cur === rc.car;
+    const ty = rcCam ? 0.4 : mode === 'car' ? 1.4 + cur.y * (flying.has(cur) ? 1 : 0.8) : 1.1 + P.y * (mode === 'board' ? 0.8 : 0.6) + scope * 0.35;
+    const dist = (rcCam ? 3.2 : mode === 'car' ? 7.5 + cur.model.length * 0.3 + Math.abs(cur.v) * 0.08 : mode === 'board' ? 6.2 : 5.5) * (1 - scope * 0.6);
     const yaw = mode === 'car' ? cur.yaw : mode === 'board' ? sk.yaw : P.yaw;
     const vel = mode === 'car' ? cur.v : mode === 'board' ? sk.v : 1;
     const behind = mode === 'car' && driveLook ? yaw + Math.PI + driveLook * Math.PI * 0.5 * -1 + driveLook * 0.25 : vel < -1 ? yaw : yaw + Math.PI;
@@ -2924,7 +3258,7 @@ async function boot() {
     heat, addHeat, washes, fits, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; },
     get idleT() { return idleT; }, set idleT(v: number) { idleT = v; },
     makeClassic, ARCHES, wetHit: (h: WetHit) => wetHit(h), get spills() { return spills.length; }, ffSpills: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { updateSpills(0.05); for (const c of traffic.cars) if (c.spill) c.spill = Math.max(0, c.spill - 0.05); } },
-    damage, flatTire, repair, blue, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
+    damage, flatTire, repair, blue, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, fare, rc, tro, get trolley() { return trolley; }, flying, rideHorn, startFare, chime, launchRC, ff3c: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { stage3cStep(0.05); loopStep(0.05); } }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
     setTime: (h: number) => { gameMin = h * 60; }, setWeather: (w: Weather) => { weather = w; weatherT = 9999; }, get wet() { return wet; }, set wet(v: number) { wet = v; }, get rainK() { return rainK; }, set rainK(v: number) { rainK = v; cloudK = v; },
     simDrive: (n: number, thr: number, steer: number, hand = false) => { if (hand) Input.press('brake'); for (let i = 0; i < n; i++) { Input.y = thr; Input.x = steer; driveCar(1 / 60); } if (hand) Input.release('brake'); Input.x = 0; Input.y = 0; const c = cur; return { x: +c.x.toFixed(1), z: +c.z.toFixed(1), v: +c.v.toFixed(1), lat: +c.lat.toFixed(2), yaw: +c.yaw.toFixed(2), dmg: Math.round(c.dmg), flat: c.flat, door: +c.doorOpen.toFixed(2), dead: c.dead }; },
   };

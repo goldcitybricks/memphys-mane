@@ -72,7 +72,7 @@ Status: **in game** = built and on the streets, **planned** = in the roster data
 | CORNER CAB | in game | Old bulky taxi. Slow steering, soft ride |
 | GATE SHUTTLE | in game | Event coach. Pick up a group, drop them at the gate |
 | YELLOW FARE | in game | Taxi. Switch on the meter, take a fare |
-| MAIN LINE TROLLEY | planned | The main street trolley. It drives itself |
+| MAIN LINE TROLLEY | in game | The main street trolley. It drives itself |
 | CLEAN SWEEP | in game | Garbage truck. Stops at every curb |
 
 ## MISCELLANEOUS
@@ -80,7 +80,7 @@ Status: **in game** = built and on the streets, **planned** = in the roster data
 | Name | Status | What it does |
 |---|---|---|
 | SANDSKIPPER | in game | Open-frame buggy. Long suspension, born for dirt |
-| POCKET RUNNER | planned | The little RC car. Curbs are cliffs |
+| POCKET RUNNER | in game | The little RC car. Curbs are cliffs |
 
 ## GOVERNMENT & EMERGENCY
 
@@ -122,10 +122,10 @@ Status: **in game** = built and on the streets, **planned** = in the roster data
 | Name | Status | What it does |
 |---|---|---|
 | PARCEL HEAVY | in game | Cargo jet overhead |
-| FIELDHOPPER | planned | Little prop plane. Short, playful hops |
+| FIELDHOPPER | in game | Little prop plane. Short, playful hops |
 | FIELDHOPPER HULL | in game | A wrecked fieldhopper |
 | CHANNEL SEVEN | in game | News helicopter overhead |
 | METRO AIR | in game | Police helicopter |
 
-58 of 62 built.
+61 of 62 built.
 
