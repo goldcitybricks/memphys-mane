@@ -17,6 +17,7 @@ export interface Car {
   aether: boolean;
   hold: number; // seconds left stopped (a fender bender)
   pull: number; // seconds left pulled over for a siren
+  spill?: number; // a two-wheeler whose rider got soaked off: seconds left lying in the road
 }
 
 export type PedKind = 'resident' | 'skater' | 'fan';
@@ -143,7 +144,7 @@ export class Traffic {
         if (sig === 'r' || (sig === 'y' && d > 6)) limit = Math.min(limit, Math.max(0, (d - 0.5) * 0.9));
         break;
       }
-      const target = blocked || c.hold > 0 || c.pull > 0 ? 0 : limit;
+      const target = blocked || c.hold > 0 || c.pull > 0 || (c.spill ?? 0) > 0 ? 0 : limit;
       c.speed += Math.sign(target - c.speed) * Math.min(Math.abs(target - c.speed), (blocked ? 22 : 5) * dt);
       if (blocked && !c.pull && c.speed < 0.5 && now > c.honkAt) { c.honkAt = now + 4000 + Math.random() * 4000; onHonk(c); }
 
@@ -177,7 +178,10 @@ export class Traffic {
       c.yaw += dy * (1 - Math.exp(-dt * 6));
       c.bump = Math.max(0, c.bump - dt);
       c.model.root.position.set(c.x, 0, c.z);
-      c.model.root.rotation.set(0, c.yaw, c.bump > 0 ? Math.sin(c.bump * 40) * 0.05 : 0);
+      // a soaked rider wobbles the bike; a spilled bike lies on its side and slides to a stop
+      const two = isTwo(c.model.style.kind);
+      if ((c.spill ?? 0) > 0) { c.spill = Math.max(0, c.spill! - dt); const k = Math.min(1, c.spill! * 2, (6 - c.spill!) * 4); c.model.root.rotation.set(0, c.yaw, 1.3 * k); c.model.root.position.y = -0.05 * k; }
+      else c.model.root.rotation.set(0, c.yaw, c.bump > 0 ? Math.sin(c.bump * (two ? 14 : 40)) * (two ? 0.2 : 0.05) : 0);
       for (const w of c.model.wheels) w.rotation.x += c.speed * dt / 0.38;
       c.model.brake.color.set(blocked ? '#ff2020' : '#8a1010');
     }
