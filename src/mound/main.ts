@@ -1,4 +1,4 @@
-// BONUS: FREE ROAM. A 3D Orange Mound and Midtown you unlock by beating the game: walk around as Mane, drive
+// OPEN WORLD: "MEMPHYS TN". A 3D Memphis (Orange Mound, Midtown and more) you unlock by beating the game: walk around as Mane, drive
 // Big Blue (or ask anybody for a ride), soak the block with water blasters, skate the plaza, run ribs for Uncle T,
 // find the gold cans. Three.js, its own page, loaded only when you go there.
 import * as THREE from 'three';

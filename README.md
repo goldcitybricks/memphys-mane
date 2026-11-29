@@ -43,9 +43,9 @@ What's in Mission 10, the finale: Mane drops down through Memphis, past the city
 
 The shooter's wall textures now face the right way: signs read left to right on every wall (they were mirrored before, in Mission 5 too).
 
-## Open World (Orange Mound)
+## Open World: "MEMPHYS TN"
 
-The title screen asks you to pick a mode. **ARCADE MODE** is the side-scrolling game, starting at Mission 1 (once you've cleared missions it shows the mission picker). **OPEN WORLD** opens `mound.html`, a 3D open-world Orange Mound and Midtown built with Three.js on its own page, so the arcade game doesn't load it. Keys on the title: A for Arcade, O (or B) for Open World.
+The title screen asks you to pick a mode. **ARCADE MODE** is the side-scrolling game, starting at Mission 1 (once you've cleared missions it shows the mission picker). **OPEN WORLD** opens `mound.html`, the open world "MEMPHYS TN" (a 3D Orange Mound and Midtown, with the real Memphis on the way) built with Three.js on its own page, so the arcade game doesn't load it. Keys on the title: A for Arcade, O (or B) for Open World.
 
 - **The look:** photo textures for asphalt, sidewalks, grass, brick, siding, roofs and stucco (each with bump and roughness maps), lit by a real sunny-sky photo (HDR) with soft shadows that match the sun in it; glossy clear-coat car paint, chrome and glass; a light glow on bright things on desktops. Phones get the same textures with lighter shadows and no glow.
 - **From Jack's videos and the flyover:** wooden utility poles with sagging power lines, traffic lights hung on span wires at every intersection (they cycle, and traffic stops at red), fire hydrants, cars parked along the curbs in Cooper-Young and the Square, MEMPHYS billboards on Airways, a yellow-green chimes arch and a love-lock heart wall in the Square, taller new buildings around the Square, a stone zoo-style gate with white elephant and lion statues and a round museum in Overton Park, turf fields at the Fairgrounds, and a strip of big warehouses with rusty roofs along the tracks.
