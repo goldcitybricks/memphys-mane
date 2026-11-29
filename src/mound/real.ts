@@ -186,6 +186,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     gravel: pbr('gravel', { color: '#c8c0b4' }),
     roof: pbr('roof', { vertexColors: true }),
     flatRoof: pbr('asphalt', { color: '#8c8c92' }),
+    parapet: new THREE.MeshStandardMaterial({ color: '#a8a098', vertexColors: true, roughness: 0.9 }),
     water: new THREE.MeshStandardMaterial({ color: '#3a6a80', roughness: 0.1, metalness: 0.35 }),
     paintW: new THREE.MeshStandardMaterial({ color: '#e8e6de', roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     paintY: new THREE.MeshStandardMaterial({ color: '#e0b020', roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
@@ -294,7 +295,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   function buildChunk(i: number, j: number) {
     const g = new THREE.Group();
     const b = buckets.get(key(i, j));
-    const G = { paved: new Geo(), asphalt: new Geo(), walk: new Geo(), curb: new Geo(), paintW: new Geo(), paintY: new Geo(), rail: new Geo(), gravel: new Geo(), roof: new Geo(), flatRoof: new Geo(), grass: new Geo() };
+    const G = { paved: new Geo(), asphalt: new Geo(), walk: new Geo(), curb: new Geo(), paintW: new Geo(), paintY: new Geo(), rail: new Geo(), gravel: new Geo(), roof: new Geo(), flatRoof: new Geo(), parapet: new Geo(), grass: new Geo() };
     const W: Record<string, Geo> = { brick: new Geo(), brick2: new Geo(), stucco: new Geo(), glass: new Geo(), siding: new Geo() };
     // the ground
     const x0 = i * CH, z0 = j * CH;
@@ -442,22 +443,36 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
         const scaled = (s: number) => bd.p.map((v, k) => (k % 2 ? cz0 + (v - cz0) * s : cx0 + (v - cx0) * s));
         const tiers: [number, number, number][] = bd.r === 5 ? [[1, 0, bd.h * 0.8], [0.78, bd.h * 0.8, bd.h * 0.9]] : bd.r === 4 ? [] : [[1, 0, bd.h]];
         if (bd.t) tiers.push([0.3, bd.h, bd.t]);
+        // the highest wall top (the roof everyone sees) and how tall its parapet is; pyramids and their crowns have none
+        const topY = tiers.reduce((a, t) => Math.max(a, t[2]), 0), par = bd.r === 4 || bd.r === 5 ? 0 : bd.h >= 6 ? Math.min(1.1, 0.5 + bd.h * 0.01) : 0.35;
         for (const [sc, y0, y1] of tiers) {
           const p = sc === 1 ? bd.p : scaled(sc), n = p.length / 2, ccw = signedArea(p) > 0;
           let u = 0;
           for (let e = 0; e < n; e++) {
             const ax = p[e * 2], az = p[e * 2 + 1], ex = p[((e + 1) % n) * 2], ez = p[((e + 1) % n) * 2 + 1];
             const len = Math.hypot(ex - ax, ez - az); if (len < 0.05) continue;
-            // outward normal: for a counter-clockwise outline (in x,z with z south) the outside is to the right of travel
-            let nx = (ez - az) / len, nz = -(ex - ax) / len; if (ccw) { nx = -nx; nz = -nz; }
-            const u0 = u / (f.bw * f.cols), u1 = (u + len) / (f.bw * f.cols), v0 = y0 / (f.bh * f.rows), v1 = y1 / (f.bh * f.rows);
-            W[kind].quad([ax, y0, az], [ex, y0, ez], [ex, y1, ez], [ax, y1, az], [u0, v0], [u1, v0], [u1, v1], [u0, v1], [nx, 0, nz], tint);
+            // outward normal. signedArea > 0 means the outline runs clockwise as seen from above (x east, z south),
+            // and then the outside is to the left of travel; otherwise it is to the right
+            let nx = (ez - az) / len, nz = -(ex - ax) / len; if (!ccw) { nx = -nx; nz = -nz; }
+            // the top tier gets a parapet: the wall runs on past the roof, with an inside face, so the roof has a lip
+            const top = y1 === topY && par > 0 ? y1 + par : y1;
+            const u0 = u / (f.bw * f.cols), u1 = (u + len) / (f.bw * f.cols), v0 = y0 / (f.bh * f.rows), v1 = top / (f.bh * f.rows);
+            W[kind].quad([ax, y0, az], [ex, y0, ez], [ex, top, ez], [ax, top, az], [u0, v0], [u1, v0], [u1, v1], [u0, v1], [nx, 0, nz], tint);
+            if (top > y1) {
+              G.parapet.quad([ax, y1, az], [ex, y1, ez], [ex, top, ez], [ax, top, az], [0, 0], [len / 3, 0], [len / 3, par / 3], [0, par / 3], [-nx, 0, -nz], tint);
+              const ix = -nx * 0.3, iz = -nz * 0.3;
+              G.parapet.quad([ax, top, az], [ex, top, ez], [ex + ix, top, ez + iz], [ax + ix, top, az + iz], [0, 0], [len / 3, 0], [len / 3, 0.1], [0, 0.1], UP, tint);
+            }
             u += len;
           }
           const pts: THREE.Vector2[] = []; for (let k = 0; k < n; k++) pts.push(new THREE.Vector2(p[k * 2], p[k * 2 + 1]));
           try {
             for (const [a, bb, cc] of THREE.ShapeUtils.triangulateShape(pts, [])) G.flatRoof.tri([pts[a].x, y1, pts[a].y], [pts[bb].x, y1, pts[bb].y], [pts[cc].x, y1, pts[cc].y], [pts[a].x / 4, pts[a].y / 4], [pts[bb].x / 4, pts[bb].y / 4], [pts[cc].x / 4, pts[cc].y / 4], UP, WHITE);
-          } catch { /* a broken outline: no roof */ }
+          } catch {
+            // a broken outline: close it with a fan from the middle so it never shows an open top
+            const mx = pts.reduce((a, v) => a + v.x, 0) / n, mz = pts.reduce((a, v) => a + v.y, 0) / n;
+            for (let k = 0; k < n; k++) { const a = pts[k], bb = pts[(k + 1) % n]; G.flatRoof.tri([mx, y1, mz], [a.x, y1, a.y], [bb.x, y1, bb.y], [mx / 4, mz / 4], [a.x / 4, a.y / 4], [bb.x / 4, bb.y / 4], UP, WHITE); }
+          }
         }
         if (bd.r === 4 || bd.r === 5) {
           // a pyramid (the Pyramid itself, or the Sterick's crown): every edge slopes to a point
@@ -476,7 +491,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     const shadow = !lowSpec;
     const add = (geo: Geo, m: THREE.Material, cast = false) => { if (!geo.empty) g.add(geo.build(m, cast && shadow)); };
     add(G.grass, M.grass); add(G.paved, M.paved); add(G.asphalt, M.asphalt); add(G.walk, M.walk); add(G.curb, M.walk); add(G.paintW, M.paintW); add(G.paintY, M.paintY);
-    add(G.gravel, M.gravel); add(G.rail, M.rail); add(G.roof, M.roof, true); add(G.flatRoof, M.flatRoof);
+    add(G.gravel, M.gravel); add(G.rail, M.rail); add(G.roof, M.roof, true); add(G.flatRoof, M.flatRoof); add(G.parapet, M.parapet);
     for (const k of Object.keys(W)) add(W[k], wallMat[k as keyof typeof FAC], true);
     // trees: along the neighborhood streets and in the parks
     if (b) addTrees(g, b, i, j);
