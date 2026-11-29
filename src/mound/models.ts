@@ -1,7 +1,7 @@
 // Low-poly characters and cars, built from primitives. Everything faces +z.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { maneTex, memphysCanTex, signTex } from './textures';
+import { memphysCanTex, signTex } from './textures';
 import { makeSkinned, walkSkinned, type PersonOpts, type SkinState } from './people';
 
 const lam = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0, ...o });
@@ -9,36 +9,91 @@ const shade = <T extends THREE.Object3D>(o: T) => { o.traverse((c) => { if ((c a
 
 export interface Rig { root: THREE.Group; body: THREE.Group; armL: THREE.Object3D; armR: THREE.Object3D; legL: THREE.Object3D; legR: THREE.Object3D; glow?: THREE.Mesh; skin?: SkinState }
 
-// MEMPHYS Mane: a cream can with a gold grill, rubber-hose arms, white gloves, gold kicks. About 1.3 m tall.
+// MEMPHYS Mane, after Jack's mascot art: a cream MEMPHYS can with the face printed on it (the label is baked from
+// the art by tools/mound/mane_label.py), black rubber-hose arms and legs, white four-finger cartoon gloves and
+// chunky tan sneakers, with black cartoon outlines. About 1.35 m tall.
+declare const __BUILD__: string;
+let wrapTex: THREE.Texture | null = null;
+function maneWrap() {
+  if (!wrapTex) {
+    wrapTex = new THREE.TextureLoader().load('assets/mound/mane_wrap.jpg?v=' + __BUILD__);
+    wrapTex.colorSpace = THREE.SRGBColorSpace; wrapTex.anisotropy = 4;
+  }
+  return wrapTex;
+}
+const INK = new THREE.MeshBasicMaterial({ color: '#141010', side: THREE.BackSide });
+// a black outline: the same shape a little bigger, drawn inside out behind it
+function inked<T extends THREE.Mesh>(m: T, k = 1.12, kx = k, kz = k) {
+  const o = new THREE.Mesh(m.geometry, INK);
+  o.scale.set(kx, k, kz); o.castShadow = false; o.userData.ink = true;
+  m.add(o);
+  return m;
+}
+function makeGlove(side: 1 | -1) {
+  // hangs down from the wrist (-y), the back of the hand facing out front, four fat fingers, the thumb toward the can
+  const g = new THREE.Group();
+  const white = lam({ color: '#f6f1e2', roughness: 0.55 });
+  const cuff = inked(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.062, 0.05, 14), white), 1.14);
+  cuff.position.y = -0.02; g.add(cuff);
+  const roll = new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.014, 6, 16), white); roll.rotation.x = Math.PI / 2; roll.position.y = -0.045; g.add(roll);
+  const palm = inked(new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 10), white), 1.12);
+  palm.scale.set(1, 1, 0.62); palm.position.y = -0.11; g.add(palm);
+  for (const [i, x] of [[0, 0.045], [1, 0], [2, -0.045]] as const) {
+    const f = inked(new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.045 + (i === 1 ? 0.012 : 0), 3, 8), white), 1.16);
+    f.position.set(x, -0.185 - (i === 1 ? 0.006 : 0), 0); f.rotation.z = x * 3; g.add(f);
+  }
+  const th = inked(new THREE.Mesh(new THREE.CapsuleGeometry(0.026, 0.045, 3, 8), white), 1.16);
+  th.position.set(-0.075, -0.1, 0.01); th.rotation.z = 0.9; g.add(th);
+  g.scale.set(side * 1.3, 1.3, 1.3);
+  return g;
+}
+function makeSneaker() {
+  const g = new THREE.Group();
+  const tan = lam({ color: '#c9a35b', roughness: 0.75 }), sole = lam({ color: '#efe5c8', roughness: 0.8 });
+  // a high top with a big round toe on a thick sole
+  const upper = inked(new THREE.Mesh(new THREE.SphereGeometry(0.1, 16, 10), tan), 1.08);
+  upper.scale.set(1.0, 0.95, 1.2); upper.position.set(0, 0.035, 0.02); g.add(upper);
+  const toe = inked(new THREE.Mesh(new THREE.SphereGeometry(0.095, 16, 10), tan), 1.08);
+  toe.scale.set(1.08, 0.72, 1.1); toe.position.set(0, -0.005, 0.13); g.add(toe);
+  const base = inked(new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.17, 4, 12), sole), 1.06);
+  base.rotation.x = Math.PI / 2; base.scale.set(1.12, 1, 0.42); base.position.set(0, -0.06, 0.08); g.add(base);
+  return g;
+}
 export function makeMane(): Rig {
   const root = new THREE.Group();
   const body = new THREE.Group(); root.add(body);
-  const can = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.86, 16), [lam({ map: maneTex() }), lam({ color: '#d8d2bc' }), lam({ color: '#c9c2a8' })]);
-  can.position.y = 0.78; can.rotation.y = -Math.PI / 2; // puts the face (u = 0.25) toward +z
-  body.add(can);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.04, 4, 16), lam({ color: '#d8d2bc' }));
-  rim.rotation.x = Math.PI / 2; rim.position.y = 1.21; body.add(rim);
-  const tab = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 0.2), lam({ color: '#9a927a' }));
-  tab.position.set(0, 1.22, -0.05); body.add(tab);
-  const hose = lam({ color: '#1a1020' }), glove = lam({ color: '#f4f4f8' }), gold = lam({ color: '#f5c542' });
-  const limb = (len: number, r: number, end: THREE.Mesh, m = hose) => {
+  // the can: a printed body, a metal shoulder and lid, a metal base
+  const R = 0.33, Y0 = 0.36, Y1 = 1.22;
+  const label = inked(new THREE.Mesh(new THREE.CylinderGeometry(R, R, Y1 - Y0, 40, 1, true, Math.PI, Math.PI * 2), lam({ map: maneWrap(), roughness: 0.55, metalness: 0, color: new THREE.Color(1.1, 1.08, 1.03), emissiveMap: maneWrap(), emissive: new THREE.Color(0.42, 0.41, 0.39) })), 1, 1.045, 1.045);
+  label.position.y = (Y0 + Y1) / 2; body.add(label);
+  const metal = lam({ color: '#ece8dc', roughness: 0.35, metalness: 0.45 });
+  const top = inked(new THREE.Mesh(new THREE.LatheGeometry([[R, Y1], [0.318, 1.265], [0.292, 1.295], [0.298, 1.312], [0.286, 1.326], [0.255, 1.32], [0, 1.312]].map(([x, y]) => new THREE.Vector2(x, y)), 40), metal), 1, 1.045, 1.045);
+  const bottom = inked(new THREE.Mesh(new THREE.LatheGeometry([[0, 0.305], [0.24, 0.298], [0.29, 0.312], [0.322, 0.34], [R, Y0]].map(([x, y]) => new THREE.Vector2(x, y)), 40), metal), 1, 1.045, 1.045);
+  body.add(top, bottom);
+  const tab = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.014, 0.17), lam({ color: '#b8b2a2', metalness: 0.7, roughness: 0.3 }));
+  tab.position.set(0, 1.326, -0.04); body.add(tab);
+  const hose = lam({ color: '#17121a', roughness: 0.5 });
+  // a rubber hose with a little bow in it
+  const hoseLimb = (len: number, r: number, bow: number, end: THREE.Object3D) => {
     const g = new THREE.Group();
-    const seg = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 5), m); seg.position.y = -len / 2; g.add(seg);
+    const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(bow, -len / 2, 0), new THREE.Vector3(0, -len, 0));
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 10, r, 7), hose));
     end.position.y = -len; g.add(end);
     return g;
   };
-  const armL = limb(0.42, 0.035, new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), glove));
-  const armR = limb(0.42, 0.035, new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), glove));
-  armL.position.set(0.36, 0.95, 0); armR.position.set(-0.36, 0.95, 0);
+  const armL = hoseLimb(0.36, 0.028, 0.05, makeGlove(1)), armR = hoseLimb(0.36, 0.028, -0.05, makeGlove(-1));
+  // the arms stand off the can a little, like the drawing
+  armL.position.set(0.36, 0.93, 0); armR.position.set(-0.36, 0.93, 0);
+  armL.rotation.z = armL.userData.rz = 0.32; armR.rotation.z = armR.userData.rz = -0.32;
   body.add(armL, armR);
-  const shoe = () => { const s = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.13, 0.34), gold); s.position.z = 0.06; return s; };
-  const legL = limb(0.3, 0.035, shoe()), legR = limb(0.3, 0.035, shoe());
-  legL.position.set(0.14, 0.36, 0); legR.position.set(-0.14, 0.36, 0);
+  const legL = hoseLimb(0.26, 0.032, 0.02, makeSneaker()), legR = hoseLimb(0.26, 0.032, -0.02, makeSneaker());
+  legL.position.set(0.13, 0.36, 0); legR.position.set(-0.13, 0.36, 0);
+  for (const l of [legL, legR]) l.children[1].position.y = -0.255;
   body.add(legL, legR);
   // Mane Mode glow
   const glow = new THREE.Mesh(new THREE.SphereGeometry(0.9, 12, 8), new THREE.MeshBasicMaterial({ color: '#f5c542', transparent: true, opacity: 0.25, depthWrite: false }));
   glow.position.y = 0.8; glow.visible = false; root.add(glow);
-  shade(body);
+  body.traverse((c) => { if ((c as THREE.Mesh).isMesh && !c.userData.ink) { c.castShadow = true; c.receiveShadow = true; } });
   return { root, body, armL, armR, legL, legR, glow };
 }
 
