@@ -30,7 +30,7 @@ import { ROADS, SIDEWALK, type Road } from './layout';
 import { RAMPS, makeRamp, rampAt, rampY } from './stunts';
 import { Services, flash, makeEngine } from './city';
 import { FAMILY_NAMES, VEHICLES, isBoat, isTwo, makeVehicle } from './vehicles';
-import { CAT_NAMES, COLLECTIBLE, ROSTER, SPEC, nearestZone, pickSpec, specOf, styleOf } from './roster';
+import { CAT_NAMES, COLLECTIBLE, ROSTER, SPEC, makeFieldhopper, makeHeli, makeParcelHeavy, nearestZone, pickSpec, specOf, styleOf } from './roster';
 import { streetClock } from './traffic';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -712,6 +712,7 @@ async function boot() {
     // cars sit where they were left
     for (const v of vehicles) { v.model.root.position.set(v.x, v.y, v.z); v.model.root.rotation.set(v.pitch, v.yaw, v.roll, 'YXZ'); if (v.hy) liftBody(v, dt); }
     loopStep(dt);
+    aircraftStep(dt, now);
 
     const actor = actorPos();
     // Rib Run: step (or drive) into the red ring to start; you have to leave it before it'll start again
@@ -1509,6 +1510,113 @@ async function boot() {
       const t = makeTag('MUD ISLAND LAUNCH · MUDLARK', '#bff4ff'); t.position.set(x + 4, 2.8, z); scene.add(t);
       rosterVeh('mudlark', x - 6, z + 3.2, -Math.PI / 2);
       mudLaunch = { x: x + 4, z };
+    }
+  }
+  // the other boats: the Wake Breaker and River Watch tied up off the launch, the Backwater somewhere quieter down the bank
+  if (mudLaunch && world.waterAt) {
+    const wx = mudLaunch.x - 10, wz = mudLaunch.z;
+    if (world.waterAt(wx, wz - 3.4)) rosterVeh('wake-breaker', wx, wz - 3.4, -Math.PI / 2);
+    if (world.waterAt(wx - 9, wz)) rosterVeh('river-watch', wx - 9, wz, -Math.PI / 2);
+    for (const dz of [2200, -2200, 1400, -1400]) {
+      let x = mudLaunch.x; const z = mudLaunch.z + dz;
+      for (let k = 0; k < 600 && !world.waterAt(x, z); k++) x -= 1;
+      // out past the shallows: open water all around the hull
+      const bx = x - 20, wet = (px: number, pz: number) => world.waterAt!(px, pz);
+      if (wet(bx, z) && wet(bx + 8, z) && wet(bx - 8, z) && wet(bx, z + 6) && wet(bx, z - 6)) { rosterVeh('backwater', bx, z, -Math.PI / 2); break; }
+    }
+  } else if (!REAL) addVeh(makeVehicle(styleOf(SPEC.get('wake-breaker')!)), -100, 104, Math.PI, 'WAKE BREAKER');
+
+  // ---------- off the road: a spot on the sidewalk side of a curb near `a`, clear of walls, for things that don't drive
+  function offCurb(a: { x: number; z: number }, d1: number, room = 3.5) {
+    const p = curbNear(a, 0, d1, 7);
+    if (!p) return null;
+    const sx = Math.cos(p.yaw), sz = -Math.sin(p.yaw);
+    for (const k of [9, 7, 5]) {
+      const x = p.x - sx * k, z = p.z - sz * k;
+      if (C.free(x - room, z - room, x + room, z + room) && !world.waterAt?.(x, z)) return { x, z, yaw: p.yaw };
+    }
+    return p;
+  }
+  // the Fieldhopper Hull: a wrecked prop plane off by the Fairgrounds, left where it came down. Not a ride
+  {
+    const p = offCurb(REAL ? { x: 1900, z: 850 } : { x: -40, z: 130 }, 260);
+    if (p) {
+      const m = makeFieldhopper(styleOf(SPEC.get('fieldhopper-hull')!), true);
+      m.root.position.set(p.x, 0, p.z); m.root.rotation.y = p.yaw + 0.7; scene.add(m.root);
+      C.addCircle(p.x, p.z, 2.2);
+      const t = makeTag('FIELDHOPPER HULL', '#e8d7a0'); t.position.set(p.x, 3.4, p.z); scene.add(t);
+    }
+  }
+  // the Sandskipper: one dune buggy, parked off by the Fairgrounds lot
+  {
+    const p = curbNear(REAL ? { x: 1900, z: 850 } : { x: -40, z: 130 }, 20, 300);
+    if (p) rosterVeh('sandskipper', p.x, p.z, p.yaw);
+  }
+
+  // ---------- the sky: the Parcel Heavy crossing over now and then, Channel Seven circling whatever's going on,
+  // Metro Air over you once the heat gets high. None of them land or can be shot down; they're the city's background
+  const sky = {
+    jet: null as THREE.Group | null, jetT: 25 + Math.random() * 30, jv: { x: 0, z: 0 }, jetPassed: false,
+    news: makeHeli('news'), newsA: 0, newsC: { x: 0, z: 0 },
+    air: makeHeli('police'), airA: 0, airOn: 0,
+    beam: null as THREE.Mesh | null,
+  };
+  {
+    const c = sky.air.userData.cone as THREE.Mesh; sky.air.remove(c); sky.beam = c; c.position.set(0, 0, 0); c.visible = false; scene.add(c);
+    sky.air.visible = false; scene.add(sky.news, sky.air);
+    // where the news crew hangs out when nothing's on: the busiest part of town
+    sky.newsC = REAL ? { x: -4760, z: -1060 } : { x: 60, z: 60 };
+    sky.news.position.set(sky.newsC.x, 70, sky.newsC.z);
+  }
+  const spinHeli = (h: THREE.Group, dt: number, now: number) => {
+    (h.userData.rotor as THREE.Object3D).rotation.y += dt * 28; (h.userData.tail as THREE.Object3D).rotation.x += dt * 40;
+    const on = Math.floor(now / 450) % 2 === 0; (h.userData.red as THREE.MeshBasicMaterial).color.set(on ? '#ff2a2a' : '#300000'); (h.userData.blue as THREE.MeshBasicMaterial).color.set(on ? '#200000' : (h === sky.news ? '#ffffff' : '#2a6aff'));
+  };
+  function aircraftStep(dt: number, now: number) {
+    const a = actorPos();
+    // the cargo jet: in from one side, low over the skyline, out the other
+    if (!sky.jet) {
+      sky.jetT -= dt;
+      if (sky.jetT <= 0) {
+        const g = makeParcelHeavy(), ang = Math.random() * Math.PI * 2, off = (Math.random() - 0.5) * 260;
+        const dx = Math.sin(ang), dz = Math.cos(ang);
+        g.position.set(a.x - dx * 1100 + dz * off, 150 + Math.random() * 40, a.z - dz * 1100 - dx * off);
+        g.rotation.y = ang; scene.add(g); sky.jet = g; sky.jv = { x: dx * 75, z: dz * 75 }; sky.jetPassed = false;
+      }
+    } else {
+      const g = sky.jet; g.position.x += sky.jv.x * dt; g.position.z += sky.jv.z * dt;
+      (g.userData.blink as THREE.MeshBasicMaterial).color.set(Math.floor(now / 600) % 2 ? '#ff2a2a' : '#300000');
+      const d = Math.hypot(g.position.x - a.x, g.position.z - a.z);
+      if (!sky.jetPassed && d < 260) { sky.jetPassed = true; Sound.sfx('boost', 0.22, 0.3); }
+      if (sky.jetPassed && d > 1300) { scene.remove(g); sky.jet = null; sky.jetT = 80 + Math.random() * 70; }
+    }
+    // Channel Seven: over whatever's happening (a run, a jam, a chase) or over downtown when it's quiet
+    const ev = run.on || jam.on || heat.level >= 2 ? { x: a.x, z: a.z } : sky.newsC;
+    sky.newsA += dt * 0.18;
+    const nx = ev.x + Math.sin(sky.newsA) * 70, nz = ev.z + Math.cos(sky.newsA) * 70;
+    const h = sky.news.position, k = Math.min(1, dt * 0.4);
+    h.x += (nx - h.x) * k; h.z += (nz - h.z) * k; h.y += (75 - h.y) * k;
+    sky.news.rotation.y = sky.newsA + Math.PI / 2; sky.news.rotation.z = -0.12;
+    spinHeli(sky.news, dt, now);
+    // Metro Air: heat 4 and up. It flies in from out of town and keeps its light on you
+    const want = heat.level >= 4;
+    if (want && !sky.air.visible) { sky.air.visible = true; sky.air.position.set(a.x + 400, 60, a.z + 400); toast('METRO AIR', 'THE PATROL HELICOPTER IS UP', 1600); }
+    if (sky.air.visible) {
+      sky.airA += dt * 0.35;
+      const tx = want ? a.x + Math.sin(sky.airA) * 22 : a.x + 900, tz = want ? a.z + Math.cos(sky.airA) * 22 : a.z + 900;
+      const q = sky.air.position, kk = Math.min(1, dt * (want ? 0.7 : 0.25));
+      q.x += (tx - q.x) * kk; q.z += (tz - q.z) * kk; q.y += (48 - q.y) * kk;
+      sky.air.rotation.y = Math.atan2(a.x - q.x, a.z - q.z); sky.air.rotation.x = 0.1;
+      spinHeli(sky.air, dt, now);
+      const b = sky.beam!, close = Math.hypot(q.x - a.x, q.z - a.z) < 80;
+      b.visible = want && close;
+      if (b.visible) {
+        // the searchlight: from the helicopter's belly down onto you
+        const top = new THREE.Vector3(q.x, q.y - 1.4, q.z), bot = new THREE.Vector3(a.x, 0, a.z), len = top.distanceTo(bot);
+        b.position.copy(top).add(bot).multiplyScalar(0.5); b.scale.set(0.45, len / 50, 0.45);
+        b.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), top.clone().sub(bot).normalize());
+      }
+      if (!want && Math.hypot(q.x - a.x, q.z - a.z) > 800) sky.air.visible = false;
     }
   }
 
@@ -2816,7 +2924,7 @@ async function boot() {
     heat, addHeat, washes, fits, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; },
     get idleT() { return idleT; }, set idleT(v: number) { idleT = v; },
     makeClassic, ARCHES, wetHit: (h: WetHit) => wetHit(h), get spills() { return spills.length; }, ffSpills: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { updateSpills(0.05); for (const c of traffic.cars) if (c.spill) c.spill = Math.max(0, c.spill - 0.05); } },
-    damage, flatTire, repair, blue, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
+    damage, flatTire, repair, blue, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
     setTime: (h: number) => { gameMin = h * 60; }, setWeather: (w: Weather) => { weather = w; weatherT = 9999; }, get wet() { return wet; }, set wet(v: number) { wet = v; }, get rainK() { return rainK; }, set rainK(v: number) { rainK = v; cloudK = v; },
     simDrive: (n: number, thr: number, steer: number, hand = false) => { if (hand) Input.press('brake'); for (let i = 0; i < n; i++) { Input.y = thr; Input.x = steer; driveCar(1 / 60); } if (hand) Input.release('brake'); Input.x = 0; Input.y = 0; const c = cur; return { x: +c.x.toFixed(1), z: +c.z.toFixed(1), v: +c.v.toFixed(1), lat: +c.lat.toFixed(2), yaw: +c.yaw.toFixed(2), dmg: Math.round(c.dmg), flat: c.flat, door: +c.doorOpen.toFixed(2), dead: c.dead }; },
   };

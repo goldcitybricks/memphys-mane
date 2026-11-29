@@ -7,13 +7,16 @@ import type { StreetNav } from './nav';
 import { BOUNDS, ROADS, crossings, type Road } from './layout';
 import { animateWalk, makeCar, makePerson, optimizeCar, type CarModel, type Rig } from './models';
 import type { Colliders } from './collide';
+import { makeBastion, makeReserveHauler, makeSlateInterceptor } from './roster';
 
 export const HEAT_MAX = 6;
 // points needed for each level
 const NEED = [0, 2, 7, 16, 32, 56, 90];
 export const HEAT_TITLES = ['', 'BLOCK PATROL IS CURIOUS', 'BLOCK PATROL WANTS A WORD', 'PATROL BACKUP ROLLING', 'ROADBLOCKS GOING UP', 'SPLASH SQUAD DEPLOYED', 'THE HYDRO GUARD IS HERE'];
 
-type Kind = 'patrol' | 'squad' | 'guard';
+// patrol = Metro Patrol, interceptor = Slate Interceptor, squad = Shield Van, hauler = Reserve Hauler, guard = the
+// Hydro Guard's tanker, bastion = the Bastion (the MEMPHYS roster names, roster.ts)
+type Kind = 'patrol' | 'squad' | 'guard' | 'interceptor' | 'hauler' | 'bastion';
 interface Officer { rig: Rig; x: number; z: number; yaw: number; phase: number; back: boolean; said: number }
 export interface Unit {
   kind: Kind; model: CarModel; x: number; z: number; yaw: number; v: number;
@@ -120,13 +123,13 @@ export class Heat {
   }
 
   private makeUnit(kind: Kind, x: number, z: number, yaw: number, road: Road, parked = false): Unit {
-    const style = kind === 'patrol' ? { body: '#f4f4f6', roof: '#1d2f66', kind: 'sedan' as const } : kind === 'squad' ? { body: '#1d2f66', roof: '#f4f4f6', kind: 'van' as const } : { body: '#2a8ad4', kind: 'pickup' as const };
-    const model = optimizeCar(makeCar(style));
-    const P = { sedan: 1.45, van: 2.1, pickup: 1.85 }[style.kind];
+    const style = kind === 'patrol' ? { body: '#f4f4f6', roof: '#1d2f66', kind: 'sedan' as const, name: 'METRO PATROL', id: 'metro-patrol' } : kind === 'squad' ? { body: '#1d2f66', roof: '#f4f4f6', kind: 'van' as const, name: 'SHIELD VAN', id: 'shield-van' } : { body: '#2a8ad4', kind: 'pickup' as const, name: 'HYDRO GUARD TANKER' };
+    const special = kind === 'interceptor' ? makeSlateInterceptor() : kind === 'hauler' ? makeReserveHauler() : kind === 'bastion' ? makeBastion() : null;
+    const model = special ?? optimizeCar(makeCar(style));
+    const P = kind === 'interceptor' ? 1.45 : kind === 'hauler' ? 2.6 : kind === 'bastion' ? 2.38 : { sedan: 1.45, van: 2.1, pickup: 1.85 }[style.kind];
     const lam = (c: string) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.45 });
     // a band down each side, the city's colors
-    const band = new THREE.Mesh(new THREE.BoxGeometry(model.width + 0.03, 0.14, model.length * 0.7), lam(kind === 'patrol' ? '#1d2f66' : '#f5c542'));
-    band.position.y = 0.72; model.root.add(band);
+    if (!special) { const band = new THREE.Mesh(new THREE.BoxGeometry(model.width + 0.03, 0.14, model.length * 0.7), lam(kind === 'patrol' ? '#1d2f66' : '#f5c542')); band.position.y = 0.72; model.root.add(band); }
     // the light bar: red and blue (amber and blue on the tankers), flashed from update()
     const bar = new THREE.Group();
     const base = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.26), lam('#1a1a22')); bar.add(base);
@@ -135,9 +138,11 @@ export class Heat {
       const m = new THREE.MeshBasicMaterial({ color: c, toneMapped: false });
       const l = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.22), m); l.position.set(sx, 0.09, 0); bar.add(l); lights.push(m);
     }
-    bar.position.set(0, P + 0.06, 0);
+    bar.position.set(0, P + 0.06, kind === 'hauler' ? model.length / 2 - 1.1 : 0);
+    // the unmarked car's lights hide behind the grille
+    if (kind === 'interceptor') { base.visible = false; bar.scale.setScalar(0.55); bar.position.set(0, 0.72, model.length / 2 + 0.06); }
     model.root.add(bar);
-    if (kind !== 'patrol') {
+    if (kind === 'squad' || kind === 'guard' || kind === 'bastion') {
       // the water cannon on the roof (and a tank in the tanker's bed)
       const cannon = new THREE.Group();
       const tur = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.22, 12), lam('#c8c8d0')); cannon.add(tur);
@@ -145,6 +150,7 @@ export class Heat {
       cannon.position.set(0, P + 0.16, kind === 'squad' ? -0.9 : 1.0);
       bar.position.z = kind === 'squad' ? 0.9 : 0.2;
       model.root.add(cannon);
+      if (kind === 'bastion') { cannon.scale.setScalar(1.8); cannon.position.set(0, 2.5, 0.2); bar.position.set(0, P + 0.02, -1.1); }
       if (kind === 'guard') {
         const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 2.1, 16), new THREE.MeshStandardMaterial({ color: '#d8dce4', metalness: 0.8, roughness: 0.25 }));
         tank.rotation.x = Math.PI / 2; tank.position.set(0, 1.45, -1.55); tank.castShadow = true; model.root.add(tank);
@@ -164,7 +170,13 @@ export class Heat {
   // a unit shows up on a street 90 to 150 m away
   private spawn(s: Suspect) {
     const chasing = this.units.filter((u) => !u.parked && !u.leave).length;
-    const kind: Kind = this.level >= 6 && chasing % 3 === 0 ? 'guard' : this.level >= 5 && chasing % 2 === 0 ? 'squad' : 'patrol';
+    // the response grows with the heat: Metro Patrol, then Slate Interceptors, Shield Vans, and at the top the Hydro
+    // Guard's tankers, a Reserve Hauler and (one at a time) the Bastion
+    const has = (k: Kind) => this.units.some((u) => u.kind === k && !u.leave);
+    const kind: Kind = this.level >= 6 && chasing % 3 === 0 ? (has('bastion') || this.R() > 0.4 ? 'guard' : 'bastion')
+      : this.level >= 6 && chasing % 4 === 1 && !has('hauler') ? 'hauler'
+      : this.level >= 5 && chasing % 2 === 0 ? 'squad'
+      : this.level >= 3 && chasing % 3 === 1 ? 'interceptor' : 'patrol';
     if (this.nav) { const p = this.nav.navSpawn(s.x, s.z, 90, 160); if (p) this.makeUnit(kind, p.x, p.z, p.yaw, ROADS[0]); return; }
     for (let k = 0; k < 30; k++) {
       const road = ROADS[Math.floor(this.R() * ROADS.length)];
@@ -284,11 +296,11 @@ export class Heat {
       if (s.inCar && Math.abs(s.v) < 1.6 && d < 6) close = true;
 
       // the hose vans and tankers spray you down when they're close
-      if ((u.kind === 'squad' || u.kind === 'guard') && d < 24 && d > 3) {
+      if ((u.kind === 'squad' || u.kind === 'guard' || u.kind === 'bastion') && d < 24 && d > 3) {
         u.spray -= dt;
-        const k = u.kind === 'guard' ? 1.6 : 1;
+        const k = u.kind === 'bastion' ? 1.9 : u.kind === 'guard' ? 1.6 : 1;
         const nx = dx / d, nz = dz / d;
-        const y0 = u.kind === 'guard' ? 2.6 : 2.4;
+        const y0 = u.kind === 'bastion' ? 2.7 : u.kind === 'guard' ? 2.6 : 2.4;
         if (u.spray <= 0) {
           u.spray = 0.04;
           const up = 0.12 + d * 0.012;
@@ -307,7 +319,7 @@ export class Heat {
   // drive a unit after you: along the streets when you're far, straight at you when you're close
   private drive(u: Unit, s: Suspect, d: number, dt: number) {
     let hit = false;
-    const top = u.kind === 'guard' ? 27 : u.kind === 'squad' ? 24 : 20 + Math.min(4, this.level) * 2.5;
+    const top = u.kind === 'bastion' ? 13 : u.kind === 'hauler' ? 19 : u.kind === 'interceptor' ? 31 : u.kind === 'guard' ? 27 : u.kind === 'squad' ? 24 : 20 + Math.min(4, this.level) * 2.5;
     let tx = s.x, tz = s.z;
     if (u.leave) { tx = u.x + (u.x - s.x) * 4; tz = u.z + (u.z - s.z) * 4; }
     let want = 1;

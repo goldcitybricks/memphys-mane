@@ -6,7 +6,7 @@ import type { StreetNav } from './nav';
 import { BOUNDS, ROADS, SIDEWALK, type Road } from './layout';
 import { animateWalk, makeCar, makePerson, optimizeCar, type CarModel, type Rig } from './models';
 import { setPose } from './people';
-import { makeEngine9Body } from './roster';
+import { makeEngine9Body, makeMedicOneBody } from './roster';
 import { nearestRoad, route } from './heat';
 import type { Colliders } from './collide';
 
@@ -42,9 +42,9 @@ export function makeEngine(): Rig3 {
   model.top = 22; model.accel = 7;
   return { model, lights, nozzle: turret };
 }
-// the medics: a white box van with a red stripe and a red cross on the back doors
+// Medic One: a white box ambulance with a red stripe, MEDIC ONE on the sides and a red cross on the back doors
 export function makeMedics(): Rig3 {
-  const model = optimizeCar(makeCar({ body: '#f2f2f4', roof: '#f2f2f4', kind: 'van', name: 'MEDICS' }));
+  const model = makeMedicOneBody();
   const band = new THREE.Mesh(new THREE.BoxGeometry(model.width + 0.03, 0.2, model.length * 0.85), lam('#d42a2a')); band.position.y = 0.85; model.root.add(band);
   for (const [w, h] of [[0.5, 0.16], [0.16, 0.5]]) { const c = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.03), lam('#d42a2a')); c.position.set(0, 1.35, -model.length / 2 - 0.02); model.root.add(c); }
   const { bar, lights } = lightBar('med'); bar.position.set(0, 2.16, model.length / 2 - 1.2); model.root.add(bar);

@@ -79,30 +79,30 @@ Status: **in game** = built and on the streets, **planned** = in the roster data
 
 | Name | Status | What it does |
 |---|---|---|
-| SANDSKIPPER | planned | Open-frame buggy. Long suspension, born for dirt |
+| SANDSKIPPER | in game | Open-frame buggy. Long suspension, born for dirt |
 | POCKET RUNNER | planned | The little RC car. Curbs are cliffs |
 
 ## GOVERNMENT & EMERGENCY
 
 | Name | Status | What it does |
 |---|---|---|
-| MEDIC ONE | planned | Ambulance. Lights, siren, a crew that helps |
-| RESERVE HAULER | planned | Heavy troop carrier. Slow and tall |
-| SHIELD VAN | planned | Armored response van |
-| SLATE INTERCEPTOR | planned | Unmarked pursuit sedan. Hidden lights, big pull |
+| MEDIC ONE | in game | Ambulance. Lights, siren, a crew that helps |
+| RESERVE HAULER | in game | Heavy troop carrier. Rolls out at top heat |
+| SHIELD VAN | in game | Armored response van with a roof hose. Heat 5 and up |
+| SLATE INTERCEPTOR | in game | Unmarked pursuit sedan. Hidden lights, big pull. Heat 3 and up |
 | ENGINE 9 | in game | Fire engine. Hold fire for the roof cannon, horn for the siren |
-| METRO PATROL | in game | Marked patrol sedan |
-| BASTION | planned | Tracked armor. Slow, heavy, unstoppable |
+| METRO PATROL | in game | Marked patrol sedan. The first one on your tail |
+| BASTION | in game | The hydro guard's tracked water tank. Only at top heat |
 | BASTION CHASSIS | planned | Test chassis |
 
 ## BOAT
 
 | Name | Status | What it does |
 |---|---|---|
-| BACKWATER | planned | Rare utility launch |
-| RIVER WATCH | planned | Fast patrol launch |
+| BACKWATER | in game | Rare utility launch |
+| RIVER WATCH | in game | Fast patrol launch |
 | MUDLARK | in game | Slow fishing boat. Easy to dock. Steer to the bank to get out |
-| WAKE BREAKER | planned | Quick speedboat. Wide arcs, big wake |
+| WAKE BREAKER | in game | Quick speedboat. Wide arcs, big wake |
 
 ## CREW & FLEET
 
@@ -121,11 +121,11 @@ Status: **in game** = built and on the streets, **planned** = in the roster data
 
 | Name | Status | What it does |
 |---|---|---|
-| PARCEL HEAVY | planned | Cargo jet overhead |
+| PARCEL HEAVY | in game | Cargo jet overhead |
 | FIELDHOPPER | planned | Little prop plane. Short, playful hops |
-| FIELDHOPPER HULL | planned | A wrecked fieldhopper |
-| CHANNEL SEVEN | planned | News helicopter overhead |
-| METRO AIR | planned | Police helicopter |
+| FIELDHOPPER HULL | in game | A wrecked fieldhopper |
+| CHANNEL SEVEN | in game | News helicopter overhead |
+| METRO AIR | in game | Police helicopter |
 
-45 of 62 built.
+58 of 62 built.
 

@@ -538,6 +538,179 @@ function makeColdChain(style: CarStyle) {
   return optimizeCar(c);
 }
 
+// MEDIC ONE's body: a van cab on a tall white box, the name down the sides (city.ts adds the stripe, cross and lights)
+export function makeMedicOneBody() {
+  const c = makeCar({ body: '#f2f2f4', roof: '#f2f2f4', kind: 'van', name: 'MEDIC ONE', id: 'medic-one', prof: { L: 6.0, W: 2.2, cabin: [0.9, 1.0, 1.9, 2.4], roof: 2.1 }, wheel: 0.42 });
+  c.root.add(box(c.width - 0.02, 1.25, 3.6, lam('#f2f2f4', { roughness: 0.4 }), 0, 1.75, -1.05));
+  sideSign(c, 'MEDIC ONE', '#f2f2f4', '#d42a2a', 1.95, -1.05, 2.4, 0.4, c.width / 2 + 0.0);
+  return optimizeCar(c);
+}
+// ---------- more boats: a shared hull, then what's on deck
+function hull(style: CarStyle, L: number, W: number, deep: number, stripe: string, top: number, accel: number) {
+  const root = new THREE.Group();
+  const sh = new THREE.Shape();
+  sh.moveTo(-L / 2, deep); sh.lineTo(L / 2 - L * 0.18, deep); sh.quadraticCurveTo(L / 2, deep + 0.05, L / 2, deep - 0.3); sh.lineTo(L / 2 - L * 0.16, -0.1); sh.lineTo(-L / 2, -0.1); sh.closePath();
+  const hg = new THREE.ExtrudeGeometry(sh, { depth: W, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 2 }); hg.translate(0, 0, -W / 2); hg.rotateY(-Math.PI / 2);
+  root.add(new THREE.Mesh(hg, lam(style.body, { roughness: 0.35, metalness: 0.15 })));
+  root.add(box(W + 0.14, 0.12, L * 0.82, lam(stripe), 0, deep - 0.2, -0.1));
+  const brake = new THREE.MeshStandardMaterial({ color: '#8a1010', emissive: '#600000', emissiveIntensity: 0.6, roughness: 0.2 });
+  const hl = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), new THREE.MeshStandardMaterial({ color: '#fff8e0', emissive: '#fff3c8', emissiveIntensity: 0.6 })); hl.position.set(0, deep + 0.05, L / 2 - 0.15); root.add(hl);
+  root.add(box(0.1, 0.06, 0.04, brake, 0, deep, -L / 2 + 0.05));
+  root.add(box(0.4, 0.7, 0.4, lam('#1a1a1e'), 0, deep, -L / 2 - 0.15)); // the outboard
+  root.userData.seat = deep + 0.25;
+  return { root, wheels: [], front: [hl], brake, length: L, width: W, style, top, accel } as CarModel;
+}
+const finish = (c: CarModel) => { c.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; }); return c; };
+// WAKE BREAKER: the quick speedboat. A long pointed nose, a wraparound windscreen, two-tone stripes
+function makeWakeBreaker(style: CarStyle) {
+  const c = hull(style, 5.6, 2.0, 0.6, '#d42a2a', 28, 11);
+  c.root.add(box(1.7, 0.4, 0.06, new THREE.MeshStandardMaterial({ color: '#1a2230', metalness: 0.9, roughness: 0.05, transparent: true, opacity: 0.7 }), 0, 0.85, 0.5));
+  c.root.add(box(1.6, 0.06, 2.4, lam('#f2ead8'), 0, 0.62, -1.0), box(1.3, 0.35, 0.5, lam('#d42a2a'), 0, 0.8, -1.6));
+  return finish(c);
+}
+// RIVER WATCH: the fast patrol launch. A cabin with a light bar, RIVER WATCH on the hull, a big blue band
+function makeRiverWatch(style: CarStyle) {
+  const c = hull(style, 6.6, 2.3, 0.75, '#1d2f66', 26, 10);
+  c.root.add(box(1.8, 1.0, 1.9, lam('#f4f4f6'), 0, 1.25, 0.0), box(1.82, 0.38, 1.92, new THREE.MeshStandardMaterial({ color: '#1a2230', metalness: 0.9, roughness: 0.06 }), 0, 1.45, 0.0));
+  const red = new THREE.MeshBasicMaterial({ color: '#ff2a2a', toneMapped: false }), blue = new THREE.MeshBasicMaterial({ color: '#2a6aff', toneMapped: false });
+  c.root.add(box(0.5, 0.12, 0.2, red, -0.3, 1.82, 0.2), box(0.5, 0.12, 0.2, blue, 0.3, 1.82, 0.2));
+  sideSign(c, 'RIVER WATCH', '#f4f4f6', '#1d2f66', 0.45, -0.6, 2.6, 0.32, 1.2);
+  return finish(c);
+}
+// BACKWATER: the rare utility launch. A flat-bottomed work boat, dull green, a canopy on poles, a coil of line
+function makeBackwater(style: CarStyle) {
+  const c = hull(style, 5.0, 2.2, 0.55, '#8a7a4a', 20, 7);
+  const pole = lam('#3a3a30', { metalness: 0.5 });
+  for (const x of [-0.85, 0.85]) for (const z of [-1.4, 0.2]) c.root.add(box(0.06, 1.3, 0.06, pole, x, 1.2, z));
+  c.root.add(box(1.9, 0.06, 1.9, lam('#5a5a3a', { roughness: 0.95 }), 0, 1.86, -0.6));
+  const coil = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.07, 6, 14), lam('#c8b088')); coil.rotation.x = Math.PI / 2; coil.position.set(0.5, 0.68, 1.3); c.root.add(coil);
+  return finish(c);
+}
+// ---------- aircraft
+// PARCEL HEAVY: the background cargo jet. White, a teal belly band and a gold tail, no windows down the side
+export function makeParcelHeavy() {
+  const g = new THREE.Group(), white = lam('#f4f4f6', { roughness: 0.4 }), teal = lam('#1c6f78'), gold = lam('#f5c542');
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(2.4, 34, 6, 14).rotateX(Math.PI / 2), white); g.add(body);
+  g.add(box(4.9, 1.0, 30, teal, 0, -1.6, 0));
+  const wing = new THREE.Mesh(new THREE.BoxGeometry(44, 0.5, 6), white); wing.position.set(0, -0.8, 1); g.add(wing);
+  for (const sx of [-1, 1]) { const e = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 4.5, 12).rotateX(Math.PI / 2), lam('#c8ccd4', { metalness: 0.6 })); e.position.set(sx * 9, -2.2, 3); g.add(e); }
+  g.add(box(16, 0.4, 3.5, white, 0, 1.5, -17.5), box(0.5, 7, 5, gold, 0, 4.5, -17.5));
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(18, 1.6), new THREE.MeshBasicMaterial({ map: signTex('PARCEL HEAVY · AIR FREIGHT', '#f4f4f6', '#1c6f78', { w: 512, h: 46 }), transparent: true }));
+  for (const sx of [-1, 1]) { const s2 = sign.clone(); s2.rotation.y = sx * Math.PI / 2; s2.position.set(sx * 2.42, 0.6, 2); g.add(s2); }
+  const blink = new THREE.MeshBasicMaterial({ color: '#ff2a2a', toneMapped: false }); g.add(box(0.5, 0.5, 0.5, blink, 0, -2.5, 0));
+  g.userData.blink = blink;
+  return g;
+}
+// a helicopter: a rounded cabin, a tail boom, a two-blade main rotor and a tail rotor. CHANNEL SEVEN is white and blue
+// with a 7 on the side; METRO AIR is navy with the patrol's gold band and a searchlight cone underneath
+export function makeHeli(kind: 'news' | 'police') {
+  const g = new THREE.Group();
+  const body = lam(kind === 'news' ? '#f4f4f6' : '#1d2f66', { roughness: 0.35, metalness: 0.2 }), trim = lam(kind === 'news' ? '#2a5bb8' : '#f5c542');
+  const cab = new THREE.Mesh(new THREE.SphereGeometry(1.3, 14, 10), body); cab.scale.set(1, 0.95, 1.5); g.add(cab);
+  g.add(box(1.6, 0.6, 0.06, new THREE.MeshStandardMaterial({ color: '#1a2230', metalness: 0.9, roughness: 0.05 }), 0, 0.3, 1.85));
+  g.add(box(0.4, 0.4, 4.6, body, 0, 0.3, -3.6), box(0.1, 1.2, 0.8, trim, 0, 0.9, -5.7));
+  for (const sx of [-1, 1]) g.add(box(0.08, 0.08, 2.6, lam('#2a2a30'), sx * 0.8, -1.35, 0));
+  g.add(box(2.64, 0.3, 1.6, trim, 0, -0.1, 0.2));
+  const rotor = new THREE.Group(); rotor.add(box(9, 0.06, 0.32, lam('#2a2a30'), 0, 0, 0), box(0.32, 0.06, 9, lam('#2a2a30'), 0, 0, 0)); rotor.position.y = 1.45; g.add(rotor);
+  const tail = new THREE.Group(); tail.add(box(0.05, 1.4, 0.16, lam('#2a2a30'), 0, 0, 0)); tail.position.set(0.25, 0.4, -5.7); g.add(tail);
+  if (kind === 'news') {
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.9), new THREE.MeshBasicMaterial({ map: signTex('7', '#2a5bb8', '#f4f4f6', { w: 64, h: 40 }) }));
+    for (const sx of [-1, 1]) { const s2 = sign.clone(); s2.rotation.y = sx * Math.PI / 2; s2.position.set(sx * 1.32, 0.15, -0.2); g.add(s2); }
+  } else {
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(9, 50, 20, 1, true), new THREE.MeshBasicMaterial({ color: '#fff6d0', transparent: true, opacity: 0.08, depthWrite: false, side: THREE.DoubleSide }));
+    cone.position.set(0, -26, 0.6); g.add(cone); g.userData.cone = cone;
+  }
+  const red = new THREE.MeshBasicMaterial({ color: '#ff2a2a', toneMapped: false }), blue = new THREE.MeshBasicMaterial({ color: kind === 'news' ? '#ffffff' : '#2a6aff', toneMapped: false });
+  g.add(box(0.2, 0.2, 0.2, red, -0.6, -1.0, 1.2), box(0.2, 0.2, 0.2, blue, 0.6, -1.0, 1.2));
+  g.userData = { ...g.userData, rotor, tail, red, blue };
+  return g;
+}
+// FIELDHOPPER: the little high-wing prop plane, yellow with a red nose, two wheels and a tail dragger. The HULL is the
+// same airframe wrecked: a wing torn off, the prop bent, the paint gone dull
+export function makeFieldhopper(style: CarStyle, hullOnly = false): CarModel {
+  const root = new THREE.Group();
+  const paint = lam(hullOnly ? '#a88a3a' : style.body, { roughness: hullOnly ? 0.9 : 0.4 }), red = lam(hullOnly ? '#6a3a2a' : '#d42a2a'), dark = lam('#1a1a1e');
+  const fus = new THREE.Mesh(new THREE.CapsuleGeometry(0.55, 4.2, 6, 12).rotateX(Math.PI / 2), paint); fus.position.y = 1.35; root.add(fus);
+  root.add(box(1.0, 0.55, 1.1, new THREE.MeshStandardMaterial({ color: '#1a2230', metalness: 0.9, roughness: 0.06 }), 0, 1.85, 0.5));
+  const wingL = box(4.2, 0.12, 1.4, paint, -2.4, 2.15, 0.4), wingR = box(4.2, 0.12, 1.4, paint, 2.4, 2.15, 0.4);
+  root.add(wingL); if (!hullOnly) root.add(wingR); else { wingR.position.set(3.2, 0.1, -1.0); wingR.rotation.set(0.2, 0.6, 0.15); root.add(wingR); }
+  root.add(box(2.6, 0.08, 0.8, paint, 0, 1.55, -2.6), box(0.08, 1.0, 0.8, red, 0, 2.0, -2.7));
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.6, 12).rotateX(Math.PI / 2), red); nose.position.set(0, 1.35, 2.75); root.add(nose);
+  const prop = new THREE.Group(); prop.add(box(0.12, 2.0, 0.06, dark, 0, 0, 0)); prop.position.set(0, 1.35, 3.1); if (hullOnly) prop.rotation.set(0.5, 0, 0.9); root.add(prop);
+  const wheels: THREE.Object3D[] = [];
+  for (const sx of [-0.85, 0.85]) { const w = new THREE.Group(); w.add(new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.18, 12).rotateZ(Math.PI / 2), dark)); w.position.set(sx, 0.33, 1.0); root.add(w); wheels.push(w); root.add(box(0.06, 0.7, 0.06, lam('#3a3a40'), sx * 0.8, 0.75, 1.0)); }
+  const tw = new THREE.Group(); tw.add(new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.1, 10).rotateZ(Math.PI / 2), dark)); tw.position.set(0, 0.15, -2.6); root.add(tw);
+  const brake = new THREE.MeshStandardMaterial({ color: '#8a1010', emissive: '#600000', emissiveIntensity: 0.6, roughness: 0.2 });
+  root.add(box(0.12, 0.12, 0.05, brake, 0, 1.5, -3.0));
+  root.userData.prop = prop;
+  if (hullOnly) root.rotation.z = 0.12;
+  root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+  return { root, wheels, front: [], brake, length: 6.0, width: 2.2, style, top: 30, accel: 8 };
+}
+// SANDSKIPPER: the open-frame dune buggy. A tube cage, a bucket seat, the engine out back, long-travel balloon tires
+function makeSandskipper(style: CarStyle) {
+  const root = new THREE.Group();
+  const tube = lam(style.body, { metalness: 0.4, roughness: 0.35 }), dark = lam('#1a1a1e'), L = 3.6, W = 1.9;
+  root.add(box(1.3, 0.12, 2.6, lam('#3a3a40', { metalness: 0.5 }), 0, 0.55, 0));
+  const bar = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
+    const a = new THREE.Vector3(x0, y0, z0), b = new THREE.Vector3(x1, y1, z1), len = a.distanceTo(b);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, len, 6), tube); m.position.copy(a).add(b).multiplyScalar(0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); root.add(m);
+  };
+  for (const sx of [-0.6, 0.6]) { bar(sx, 0.6, 1.4, sx, 1.5, 0.2); bar(sx, 1.5, 0.2, sx, 1.5, -0.7); bar(sx, 1.5, -0.7, sx, 0.6, -1.3); bar(sx, 0.6, 1.4, sx, 0.6, -1.3); }
+  bar(-0.6, 1.5, 0.2, 0.6, 1.5, 0.2); bar(-0.6, 1.5, -0.7, 0.6, 1.5, -0.7);
+  root.add(box(0.55, 0.6, 0.5, dark, 0, 0.9, -0.2)); // the seat
+  root.add(box(0.9, 0.5, 0.7, lam('#c8ccd4', { metalness: 0.7 }), 0, 0.85, -1.35)); // the engine
+  const wheels: THREE.Object3D[] = [];
+  for (const sx of [-1, 1]) for (const z of [1.25, -1.2]) { const w = new THREE.Group(); w.add(new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.42, 14).rotateZ(Math.PI / 2), dark)); w.add(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.44, 10).rotateZ(Math.PI / 2), tube)); w.position.set(sx * (W / 2), 0.45, z); root.add(w); wheels.push(w); }
+  const brake = new THREE.MeshStandardMaterial({ color: '#8a1010', emissive: '#600000', emissiveIntensity: 0.6, roughness: 0.2 });
+  const hl = box(0.5, 0.14, 0.06, new THREE.MeshStandardMaterial({ color: '#fff8e0', emissive: '#fff3c8', emissiveIntensity: 0.6 }), 0, 1.55, 0.25); root.add(hl);
+  root.add(box(0.3, 0.1, 0.05, brake, 0, 0.7, -L / 2));
+  root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+  root.userData.seat = 0.95; // Mane rides out in the open
+  return { root, wheels, front: [hl], brake, length: L, width: W, style, top: 27, accel: 12 } as CarModel;
+}
+
+// ---------- the patrol's bigger and stranger units (heat.ts adds the light bars and cannons)
+// SLATE INTERCEPTOR: unmarked. A plain dark sedan, steel wheels, a spotlight by the mirror; its lights hide in the grille
+export function makeSlateInterceptor() {
+  const c = makeCar({ body: '#3a3e44', kind: 'sedan', name: 'SLATE INTERCEPTOR', id: 'slate-interceptor', prof: { L: 4.95, W: 1.88, belt: 1.0, roof: 1.46, cabin: [-1.5, -1.0, 0.4, 1.35] }, wheel: 0.37 });
+  for (const w of c.wheels) w.add(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.29, 12).rotateZ(Math.PI / 2), lam('#1a1a1e', { metalness: 0.5 })));
+  const spot = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.16, 8).rotateX(Math.PI / 2), chromeM()); spot.position.set(c.width / 2 - 0.05, 1.12, 1.15); c.root.add(spot);
+  const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.7), lam('#111114')); ant.position.set(0, 1.8, -1.6); c.root.add(ant);
+  return optimizeCar(c);
+}
+// RESERVE HAULER: the heavy troop carrier. Olive drab cab-over with a canvas-topped cargo bed and big singles
+export function makeReserveHauler() {
+  const c = cabOver({ body: '#4a5a3a', kind: 'truck', name: 'RESERVE HAULER', id: 'reserve-hauler' }, 8.2, 2.5, '#4a5a3a');
+  for (const w of c.wheels) w.scale.set(1.3, 1.15, 1.15);
+  c.root.add(box(2.5, 0.5, 5.4, lam('#4a5a3a'), 0, 1.55, -1.3), box(2.4, 1.5, 5.3, lam('#6a6a4a', { roughness: 0.95 }), 0, 2.55, -1.3));
+  for (let k = 0; k < 5; k++) c.root.add(box(2.45, 0.05, 0.08, lam('#4a4a34'), 0, 3.3, -3.6 + k * 1.15));
+  sideSign(c, 'BLUFF CITY RESERVE', '#4a5a3a', '#f2ead8', 1.55, -1.3, 3.0, 0.3, 1.26);
+  return optimizeCar(c);
+}
+// BASTION: the Hydro Guard's tracked water tank. A low armored hull on two long tracks, a turret with a water cannon
+export function makeBastion(): CarModel {
+  const root = new THREE.Group();
+  const hullM = lam('#4a5a3a', { metalness: 0.3, roughness: 0.6 }), dark = lam('#1a1a1e', { roughness: 0.85 }), gold = lam('#f5c542');
+  const L = 7.0, W = 3.2;
+  root.add(box(W - 0.9, 1.0, L - 0.6, hullM, 0, 1.15, 0));
+  const glacis = box(W - 0.9, 0.12, 1.4, hullM, 0, 1.45, L / 2 - 0.85); glacis.rotation.x = 0.45; root.add(glacis);
+  const wheels: THREE.Object3D[] = [];
+  for (const sx of [-1, 1]) {
+    root.add(box(0.7, 0.95, L, dark, sx * (W / 2 - 0.35), 0.5, 0));
+    root.add(box(0.75, 0.08, L - 0.4, hullM, sx * (W / 2 - 0.35), 1.02, 0)); // the fender over the track
+    for (let k = 0; k < 6; k++) { const w = new THREE.Group(); w.add(new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.72, 12).rotateZ(Math.PI / 2), lam('#2a2a30', { metalness: 0.4 }))); w.position.set(sx * (W / 2 - 0.35), 0.4, -L / 2 + 0.7 + k * (L - 1.4) / 5); root.add(w); wheels.push(w); }
+  }
+  root.add(box(1.9, 0.75, 2.2, hullM, 0, 2.0, -0.3)); // the turret
+  for (const sx of [-1, 1]) root.add(box(0.02, 0.18, 2.6, gold, sx * (W / 2 - 0.44), 1.35, 0));
+  const brake = new THREE.MeshStandardMaterial({ color: '#8a1010', emissive: '#600000', emissiveIntensity: 0.6, roughness: 0.2 });
+  const front: THREE.Object3D[] = [];
+  for (const sx of [-0.8, 0.8]) { const hl = box(0.3, 0.16, 0.06, new THREE.MeshStandardMaterial({ color: '#fff8e0', emissive: '#fff3c8', emissiveIntensity: 0.6 }), sx, 1.4, L / 2 - 0.3); root.add(hl); front.push(hl); root.add(box(0.28, 0.12, 0.05, brake, sx, 1.2, -L / 2 + 0.28)); }
+  root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+  return { root, wheels, front, brake, length: L, width: W, style: { body: '#4a5a3a', kind: 'truck', name: 'BASTION', id: 'bastion' }, top: 12, accel: 3 };
+}
+
 // ---------- the roster: 62 slots, in the order of Jack's list
 
 const S = (id: string, name: string, cat: Cat, base: CarStyle['kind'], paints: string[], tip: string, h: Handling, more: Partial<Spec> = {}): Spec => ({ id, name, cat, base, paints, tip, h, built: false, ...more });
@@ -592,22 +765,22 @@ export const ROSTER: Spec[] = [
   S('main-line-trolley', 'MAIN LINE TROLLEY', 'SERVICE', 'truck', ['#2a6a3a'], 'THE MAIN STREET TROLLEY. IT DRIVES ITSELF', { top: 12, accel: 2, turn: 0, grip: 1, tough: 3 }, { where: { traffic: 0 }, ride: false }),
   S('clean-sweep', 'CLEAN SWEEP', 'SERVICE', 'truck', ['#3a7a3a'], 'GARBAGE TRUCK. STOPS AT EVERY CURB', { top: 18, accel: 4.5, turn: 0.55, grip: 0.8, tough: 2.3 }, { built: true, make: makeCleanSweep, where: { traffic: 0.3, day: 1, night: 0 } }),
   // Miscellaneous · 2
-  S('sandskipper', 'SANDSKIPPER', 'MISC', 'coupe', ['#f5c542', '#ff6a1a'], 'OPEN-FRAME BUGGY. LONG SUSPENSION, BORN FOR DIRT', { top: 27, accel: 12, turn: 1.3, grip: 0.8, tough: 0.9 }, { where: { traffic: 0 } }),
+  S('sandskipper', 'SANDSKIPPER', 'MISC', 'coupe', ['#f5c542', '#ff6a1a'], 'OPEN-FRAME BUGGY. LONG SUSPENSION, BORN FOR DIRT', { top: 27, accel: 12, turn: 1.3, grip: 0.8, tough: 0.9 }, { built: true, make: makeSandskipper, where: { traffic: 0 } }),
   S('pocket-runner', 'POCKET RUNNER', 'MISC', 'coupe', ['#d42a2a'], 'THE LITTLE RC CAR. CURBS ARE CLIFFS', { top: 14, accel: 14, turn: 1.6, grip: 1.1, tough: 0.3 }, { where: { traffic: 0 } }),
   // Government and emergency · 8
-  S('medic-one', 'MEDIC ONE', 'EMERGENCY', 'van', ['#f2f2f4'], 'AMBULANCE. LIGHTS, SIREN, A CREW THAT HELPS', { top: 26, accel: 9, turn: 0.8, grip: 0.9, tough: 1.5 }, { where: { traffic: 0 } }),
-  S('reserve-hauler', 'RESERVE HAULER', 'EMERGENCY', 'truck', ['#4a5a3a'], 'HEAVY TROOP CARRIER. SLOW AND TALL', { top: 19, accel: 4.5, turn: 0.5, grip: 0.85, tough: 2.6 }, { where: { traffic: 0 } }),
-  S('shield-van', 'SHIELD VAN', 'EMERGENCY', 'van', ['#1d2f66'], 'ARMORED RESPONSE VAN', { top: 24, accel: 8, turn: 0.72, grip: 0.9, tough: 2.2 }, { where: { traffic: 0 } }),
-  S('slate-interceptor', 'SLATE INTERCEPTOR', 'EMERGENCY', 'sedan', ['#3a3e44'], 'UNMARKED PURSUIT SEDAN. HIDDEN LIGHTS, BIG PULL', { top: 34, accel: 14, turn: 1.1, grip: 1.1, tough: 1.3 }, { where: { traffic: 0 } }),
+  S('medic-one', 'MEDIC ONE', 'EMERGENCY', 'van', ['#f2f2f4'], 'AMBULANCE. LIGHTS, SIREN, A CREW THAT HELPS', { top: 26, accel: 9, turn: 0.8, grip: 0.9, tough: 1.5 }, { built: true, ride: false, where: { traffic: 0 } }),
+  S('reserve-hauler', 'RESERVE HAULER', 'EMERGENCY', 'truck', ['#4a5a3a'], 'HEAVY TROOP CARRIER. ROLLS OUT AT TOP HEAT', { top: 19, accel: 4.5, turn: 0.5, grip: 0.85, tough: 2.6 }, { built: true, ride: false, where: { traffic: 0 } }),
+  S('shield-van', 'SHIELD VAN', 'EMERGENCY', 'van', ['#1d2f66'], 'ARMORED RESPONSE VAN WITH A ROOF HOSE. HEAT 5 AND UP', { top: 24, accel: 8, turn: 0.72, grip: 0.9, tough: 2.2 }, { built: true, ride: false, where: { traffic: 0 } }),
+  S('slate-interceptor', 'SLATE INTERCEPTOR', 'EMERGENCY', 'sedan', ['#3a3e44'], 'UNMARKED PURSUIT SEDAN. HIDDEN LIGHTS, BIG PULL. HEAT 3 AND UP', { top: 34, accel: 14, turn: 1.1, grip: 1.1, tough: 1.3 }, { built: true, ride: false, where: { traffic: 0 } }),
   S('engine-9', 'ENGINE 9', 'EMERGENCY', 'van', ['#c8202a'], 'FIRE ENGINE. HOLD FIRE FOR THE ROOF CANNON, HORN FOR THE SIREN', { top: 22, accel: 7, turn: 0.66, grip: 0.85, tough: 1.9, brake: 0.8 }, { built: true }),
-  S('metro-patrol', 'METRO PATROL', 'EMERGENCY', 'sedan', ['#f4f4f6'], 'MARKED PATROL SEDAN', { top: 30, accel: 12, turn: 1.05, grip: 1.05, tough: 1.3 }, { built: true }),
-  S('bastion', 'BASTION', 'EMERGENCY', 'truck', ['#4a5a3a'], 'TRACKED ARMOR. SLOW, HEAVY, UNSTOPPABLE', { top: 12, accel: 3, turn: 0.6, grip: 1.2, tough: 5 }, { where: { traffic: 0 } }),
+  S('metro-patrol', 'METRO PATROL', 'EMERGENCY', 'sedan', ['#f4f4f6'], 'MARKED PATROL SEDAN. THE FIRST ONE ON YOUR TAIL', { top: 30, accel: 12, turn: 1.05, grip: 1.05, tough: 1.3 }, { built: true, ride: false }),
+  S('bastion', 'BASTION', 'EMERGENCY', 'truck', ['#4a5a3a'], 'THE HYDRO GUARD\'S TRACKED WATER TANK. ONLY AT TOP HEAT', { top: 12, accel: 3, turn: 0.6, grip: 1.2, tough: 5 }, { built: true, ride: false, where: { traffic: 0 } }),
   S('bastion-chassis', 'BASTION CHASSIS', 'EMERGENCY', 'truck', ['#4a5a3a'], 'TEST CHASSIS', { top: 12, accel: 3, turn: 0.6, grip: 1.2, tough: 5 }, { hidden: true, ride: false }),
   // Boats · 4
-  S('backwater', 'BACKWATER', 'BOAT', 'boat', ['#3a4a3a'], 'RARE UTILITY LAUNCH', { top: 20, accel: 7, turn: 0.9, grip: 0.25, tough: 2 }),
-  S('river-watch', 'RIVER WATCH', 'BOAT', 'boat', ['#f4f4f6'], 'FAST PATROL LAUNCH', { top: 26, accel: 10, turn: 0.95, grip: 0.25, tough: 2.2 }),
+  S('backwater', 'BACKWATER', 'BOAT', 'boat', ['#3a4a3a'], 'RARE UTILITY LAUNCH', { top: 20, accel: 7, turn: 0.9, grip: 0.25, tough: 2 }, { built: true, make: makeBackwater }),
+  S('river-watch', 'RIVER WATCH', 'BOAT', 'boat', ['#f4f4f6'], 'FAST PATROL LAUNCH', { top: 26, accel: 10, turn: 0.95, grip: 0.25, tough: 2.2 }, { built: true, make: makeRiverWatch }),
   S('mudlark', 'MUDLARK', 'BOAT', 'boat', ['#e8e0c8'], 'SLOW FISHING BOAT. EASY TO DOCK. STEER TO THE BANK TO GET OUT', { top: 13, accel: 5, turn: 1.0, grip: 0.3, tough: 2.2 }, { built: true, make: makeMudlark }),
-  S('wake-breaker', 'WAKE BREAKER', 'BOAT', 'boat', ['#f4f4f6'], 'QUICK SPEEDBOAT. WIDE ARCS, BIG WAKE', { top: 28, accel: 11, turn: 0.85, grip: 0.2, tough: 1.6 }),
+  S('wake-breaker', 'WAKE BREAKER', 'BOAT', 'boat', ['#f4f4f6'], 'QUICK SPEEDBOAT. WIDE ARCS, BIG WAKE', { top: 28, accel: 11, turn: 0.85, grip: 0.2, tough: 1.6 }, { built: true, make: makeWakeBreaker }),
   // Crew and specialty fleet vehicles · 8 (fictional crews and companies, never a real neighborhood)
   S('switchyard-crew-cab', 'SWITCHYARD CREW CAB', 'CREW', 'pickup', ['#e8641a', '#2a2a30'], 'LIFTED FOUR-DOOR PICKUP FOR A WORK CREW', { top: 25, accel: 9, turn: 0.8, grip: 0.9, tough: 1.7 }, { built: true, make: makeSwitchyard, where: { traffic: 0.2 } }),
   S('backbeat-six', 'BACKBEAT SIX', 'CREW', 'coupe', ['#3a1a4a'], 'THE MEET-NIGHT BACKBEAT. LOWER, LOUDER, QUICKER', { top: 34, accel: 15, turn: 1.12, grip: 0.76, tough: 1.1, loose: 0.6 }, { built: true, make: makeBackbeatSix, where: { traffic: 0.15, night: 4, day: 0 } }),
@@ -619,11 +792,11 @@ export const ROSTER: Spec[] = [
   S('porchlight', 'PORCHLIGHT', 'CREW', 'boxy', ['#5a2a8a', '#1c6f78', '#8a1a3a', '#c8901e'], 'LOWRIDER. HOLD FIRE TO LIFT THE FRONT, SWAP TO LIFT THE BACK, BOTH TO HOP', { top: 24, accel: 8, turn: 0.85, grip: 0.85, tough: 1.3 },
     { built: true, make: makePorchlight, where: { traffic: 0.25, parked: 0.2, zones: { 'OVERTON SQUARE': 2, 'BEALE STREET': 2, 'COOPER-YOUNG': 1.5 }, day: 0.4, night: 2.5 } }),
   // Aircraft · 5
-  S('parcel-heavy', 'PARCEL HEAVY', 'AIR', 'truck', ['#f4f4f6'], 'CARGO JET OVERHEAD', { top: 0, accel: 0, turn: 0, grip: 0, tough: 9 }, { ride: false }),
+  S('parcel-heavy', 'PARCEL HEAVY', 'AIR', 'truck', ['#f4f4f6'], 'CARGO JET OVERHEAD', { top: 0, accel: 0, turn: 0, grip: 0, tough: 9 }, { ride: false , built: true }),
   S('fieldhopper', 'FIELDHOPPER', 'AIR', 'truck', ['#f5c542'], 'LITTLE PROP PLANE. SHORT, PLAYFUL HOPS', { top: 30, accel: 8, turn: 0.9, grip: 0.4, tough: 0.8 }),
-  S('fieldhopper-hull', 'FIELDHOPPER HULL', 'AIR', 'truck', ['#a88a3a'], 'A WRECKED FIELDHOPPER', { top: 0, accel: 0, turn: 0, grip: 0, tough: 9 }, { ride: false }),
-  S('channel-seven', 'CHANNEL SEVEN', 'AIR', 'truck', ['#2a5bb8'], 'NEWS HELICOPTER OVERHEAD', { top: 0, accel: 0, turn: 0, grip: 0, tough: 9 }, { ride: false }),
-  S('metro-air', 'METRO AIR', 'AIR', 'truck', ['#1d2f66'], 'POLICE HELICOPTER', { top: 0, accel: 0, turn: 0, grip: 0, tough: 9 }, { ride: false }),
+  S('fieldhopper-hull', 'FIELDHOPPER HULL', 'AIR', 'truck', ['#a88a3a'], 'A WRECKED FIELDHOPPER', { top: 0, accel: 0, turn: 0, grip: 0, tough: 9 }, { ride: false , built: true, make: (st: CarStyle) => makeFieldhopper(st, true) }),
+  S('channel-seven', 'CHANNEL SEVEN', 'AIR', 'truck', ['#2a5bb8'], 'NEWS HELICOPTER OVERHEAD', { top: 0, accel: 0, turn: 0, grip: 0, tough: 9 }, { ride: false , built: true }),
+  S('metro-air', 'METRO AIR', 'AIR', 'truck', ['#1d2f66'], 'POLICE HELICOPTER', { top: 0, accel: 0, turn: 0, grip: 0, tough: 9 }, { ride: false , built: true }),
 ];
 export const SPEC = new Map(ROSTER.map((s) => [s.id, s]));
 
