@@ -1,0 +1,50 @@
+// Loads the free-roam level's photo textures and sky (all CC0 from Poly Haven, prepared by tools/mound/assets.py).
+// Each surface has a color photo, a normal map (bumps) and a roughness map. The sky is an HDR photo that lights
+// the whole scene, plus a small JPG of it to show behind everything.
+import * as THREE from 'three';
+import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
+
+declare const __BUILD__: string;
+const BASE = 'assets/mound/';
+const v = () => '?v=' + __BUILD__;
+
+export type Surface = 'asphalt' | 'sidewalk' | 'grass' | 'brick' | 'siding' | 'roof' | 'stucco';
+export const SURFACES: Surface[] = ['asphalt', 'sidewalk', 'grass', 'brick', 'siding', 'roof', 'stucco'];
+
+export interface PBRSet { color: HTMLImageElement; normal: THREE.Texture; rough: THREE.Texture }
+export interface Assets { surf: Record<Surface, PBRSet>; env: THREE.Texture; sky: THREE.Texture }
+
+function img(url: string) {
+  return new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+}
+
+export async function loadAssets(renderer: THREE.WebGLRenderer, onProgress: (f: number) => void): Promise<Assets> {
+  const tl = new THREE.TextureLoader();
+  let done = 0; const total = SURFACES.length * 3 + 2;
+  const tick = <T>(p: Promise<T>) => p.then((x) => { onProgress(++done / total); return x; });
+  const tex = (url: string, srgb = false) => tick(tl.loadAsync(url).then((t) => {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }));
+  const entries = await Promise.all(SURFACES.map(async (s) => {
+    const [color, normal, rough] = await Promise.all([tick(img(`${BASE}${s}_diff.jpg${v()}`)), tex(`${BASE}${s}_nor.jpg${v()}`), tex(`${BASE}${s}_arm.jpg${v()}`)]);
+    return [s, { color, normal, rough }] as const;
+  }));
+  const [hdr, sky] = await Promise.all([
+    tick(new HDRLoader().loadAsync(`${BASE}sky_1k.hdr${v()}`)),
+    tick(tl.loadAsync(`${BASE}sky.jpg${v()}`)),
+  ]);
+  hdr.mapping = THREE.EquirectangularReflectionMapping;
+  const pm = new THREE.PMREMGenerator(renderer);
+  const env = pm.fromEquirectangular(hdr).texture;
+  hdr.dispose(); pm.dispose();
+  sky.mapping = THREE.EquirectangularReflectionMapping; sky.colorSpace = THREE.SRGBColorSpace;
+  return { surf: Object.fromEntries(entries) as Record<Surface, PBRSet>, env, sky };
+}
+
+// the sun in that sky photo: 48 degrees up, toward +x/+z in three's equirect layout (measured from the HDR)
+export const SUN_DIR = (() => {
+  const u = 0.595, elev = (48 * Math.PI) / 180, phi = (u - 0.5) * Math.PI * 2;
+  return new THREE.Vector3(Math.cos(phi) * Math.cos(elev), Math.sin(elev), Math.sin(phi) * Math.cos(elev)).normalize();
+})();

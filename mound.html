@@ -32,6 +32,15 @@
     #toast small { display: block; font-size: 14px; color: #fff; margin-top: 6px; }
     #speedo { position: absolute; left: max(14px, env(safe-area-inset-left)); bottom: 12px; font-size: 30px; color: var(--goldHi); display: none; }
     #speedo small { font-size: 12px; color: var(--cream); }
+    #wpn { position: absolute; left: max(14px, env(safe-area-inset-left)); bottom: 14px; font-size: 14px; color: var(--goldHi); }
+    #ammo { width: 120px; height: 8px; border: 2px solid #000; background: #333; margin-top: 4px; }
+    #ammo i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #2a8ad4, #8fe8ff); }
+    #chg { width: 120px; height: 5px; margin-top: 3px; background: transparent; }
+    #chg i { display: block; height: 100%; width: 0; background: #f5c542; }
+    #trick { position: absolute; left: 50%; bottom: 34%; transform: translateX(-50%); text-align: center; color: #fff; font-size: 15px; width: 90vw; }
+    #trick b { display: block; color: var(--goldHi); font-size: 22px; }
+    #bal { position: absolute; left: 50%; bottom: 44%; width: 170px; height: 10px; margin-left: -85px; border: 2px solid #000; background: linear-gradient(90deg, #d43a3a, #f5c542 30%, #3e8a4a 45%, #3e8a4a 55%, #f5c542 70%, #d43a3a); display: none; }
+    #bal i { position: absolute; top: -5px; width: 4px; height: 20px; background: #fff; border: 1px solid #000; left: 50%; margin-left: -2px; }
     #radio { position: absolute; left: 50%; top: 16%; transform: translateX(-50%); color: #5ce1ff; font-size: 16px; opacity: 0; transition: opacity 0.5s; }
     .bubble { position: absolute; transform: translate(-50%, -100%); background: #fff; color: #1a1020; text-shadow: none; padding: 5px 8px; border: 2px solid #1a1020; border-radius: 6px; font-size: 12px; max-width: 220px; text-align: center; white-space: normal; }
     .bubble b { color: #a8701a; display: block; font-size: 11px; }
@@ -43,6 +52,9 @@
     #bJump { right: calc(max(24px, env(safe-area-inset-right)) + 80px); bottom: 26px; }
     #bSprint { right: max(24px, env(safe-area-inset-right)); bottom: 18px; width: 58px; height: 58px; }
     #bRadio { right: calc(max(24px, env(safe-area-inset-right)) + 88px); bottom: 110px; width: 52px; height: 52px; font-size: 10px; display: none; }
+    #bSwap { right: calc(max(24px, env(safe-area-inset-right)) + 88px); bottom: 110px; width: 52px; height: 52px; font-size: 10px; }
+    #bFire { right: calc(max(24px, env(safe-area-inset-right)) + 162px); bottom: 56px; width: 70px; height: 70px; border-color: #5ce1ff; color: #bff4ff; }
+    #bBoard { right: max(24px, env(safe-area-inset-right)); bottom: 176px; width: 52px; height: 52px; font-size: 10px; }
     #bMenu { left: 50%; transform: translateX(-50%); top: 6px; width: 64px; height: 30px; border-radius: 8px; font-size: 11px; bottom: auto; }
     #stick { position: absolute; width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%; border: 3px solid rgba(245,197,66,0.6); background: rgba(7,10,28,0.3); display: none; }
     #stick i { position: absolute; left: 30px; top: 30px; width: 44px; height: 44px; border-radius: 50%; background: rgba(245,197,66,0.7); }
@@ -68,6 +80,9 @@
     <div id="prompt"></div>
     <div id="toast"></div>
     <div id="radio"></div>
+    <div id="wpn"><span id="wpnN">DRIZZLER</span><div id="ammo"><i></i></div><div id="chg"><i></i></div></div>
+    <div id="trick"></div>
+    <div id="bal"><i></i></div>
     <div id="speedo"><span id="mph">0</span> <small>MPH</small></div>
     <div id="bubbles"></div>
   </div>
@@ -77,9 +92,12 @@
     <div class="btn" id="bJump">JUMP</div>
     <div class="btn" id="bSprint">RUN</div>
     <div class="btn" id="bRadio">RADIO</div>
+    <div class="btn" id="bSwap">SWAP</div>
+    <div class="btn" id="bFire">FIRE</div>
+    <div class="btn" id="bBoard">BOARD</div>
     <div class="btn" id="bMenu">MENU</div>
   </div>
-  <div class="overlay" id="loading"><h1>ORANGE MOUND</h1><p>LOADING THE NEIGHBORHOOD...</p></div>
+  <div class="overlay" id="loading"><h1>ORANGE MOUND</h1><p id="loadP">LOADING THE NEIGHBORHOOD...</p></div>
   <div class="overlay" id="locked">
     <h1>FREE ROAM IS LOCKED</h1>
     <p>BEAT MISSION 10, THE SOURCE, TO OPEN UP ORANGE MOUND AND MIDTOWN.</p>

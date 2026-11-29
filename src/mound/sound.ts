@@ -35,7 +35,7 @@ export const Sound = {
     ctx = new AC();
     master = ctx.createGain(); master.gain.value = muted ? 0 : 1; master.connect(ctx.destination);
     musicGain = ctx.createGain(); musicGain.gain.value = 0.35; musicGain.connect(master);
-    for (const s of ['blip', 'select', 'sip', 'ding', 'horn', 'crash', 'jump', 'land', 'skid', 'boost', 'maneMode', 'bark', 'radio', 'eat', 'whiff']) void load(s);
+    for (const s of ['blip', 'select', 'sip', 'ding', 'horn', 'crash', 'jump', 'land', 'skid', 'boost', 'maneMode', 'bark', 'radio', 'eat', 'whiff', 'splash', 'spray', 'pour', 'burst', 'recalc', 'throw', 'tonk', 'clang', 'spin', 'ooh', 'hydrate']) void load(s);
   },
   toggleMute() {
     muted = !muted;
