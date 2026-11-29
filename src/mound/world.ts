@@ -22,6 +22,7 @@ export interface World {
   runStart: { x: number; z: number };
   smoke: { x: number; y: number; z: number };
   animate(t: number): void;
+  waterAt?: (x: number, z: number) => boolean; // the real map's river and harbor, where boats can go
   minimap: HTMLCanvasElement; // top-down picture of the streets for the HUD
   hydrants: { x: number; z: number }[]; // refill your blaster here
   shops: { x: number; z: number; yaw: number }[]; // the sidewalk in front of each shop door, facing out

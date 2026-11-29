@@ -6,6 +6,7 @@ import type { StreetNav } from './nav';
 import { BOUNDS, ROADS, SIDEWALK, type Road } from './layout';
 import { animateWalk, makeCar, makePerson, optimizeCar, type CarModel, type Rig } from './models';
 import { setPose } from './people';
+import { makeEngine9Body, makeMedicOneBody } from './roster';
 import { nearestRoad, route } from './heat';
 import type { Colliders } from './collide';
 
@@ -25,26 +26,25 @@ function lightBar(kind: CallKind) {
 export interface Rig3 { model: CarModel; lights: THREE.MeshBasicMaterial[]; nozzle: THREE.Object3D | null }
 // the fire engine: a long red box truck with a ladder on top and a water cannon you can aim (Engine 9)
 export function makeEngine(): Rig3 {
-  const model = optimizeCar(makeCar({ body: '#c8202a', roof: '#f2f2f2', kind: 'van', name: 'ENGINE 9' }));
-  const H = 2.1;
-  const band = new THREE.Mesh(new THREE.BoxGeometry(model.width + 0.03, 0.16, model.length * 0.8), lam('#f5c542')); band.position.y = 0.8; model.root.add(band);
-  const ladder = new THREE.Group();
+  const model = makeEngine9Body();
+  const H = 2.5;
+    const ladder = new THREE.Group();
   for (const sx of [-0.35, 0.35]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, model.length * 0.8), lam('#d8d8e0', { metalness: 0.8, roughness: 0.3 })); rail.position.x = sx; ladder.add(rail); }
   for (let i = 0; i < 9; i++) { const rung = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.04, 0.04), lam('#d8d8e0', { metalness: 0.8 })); rung.position.z = -model.length * 0.38 + i * model.length * 0.095; ladder.add(rung); }
-  ladder.position.set(0, H + 0.12, -0.2); model.root.add(ladder);
-  const { bar, lights } = lightBar('fire'); bar.position.set(0, H + 0.06, model.length / 2 - 1.1); model.root.add(bar);
+  ladder.position.set(0, H + 0.12, -1.3); ladder.scale.z = 0.75; model.root.add(ladder);
+  const { bar, lights } = lightBar('fire'); bar.position.set(0, 2.6, model.length / 2 - 0.6); model.root.add(bar);
   const turret = new THREE.Group();
   turret.add(new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.24, 12), lam('#c8c8d0', { metalness: 0.7 })));
   const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.8, 8), lam('#e0c050', { metalness: 0.8, roughness: 0.3 }));
   nozzle.rotation.x = Math.PI / 2 - 0.15; nozzle.position.set(0, 0.1, 0.35); turret.add(nozzle);
-  turret.position.set(0, H + 0.2, model.length / 2 - 2); model.root.add(turret);
+  turret.position.set(0, H + 0.2, 0.75); model.root.add(turret);
   model.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
   model.top = 22; model.accel = 7;
   return { model, lights, nozzle: turret };
 }
-// the medics: a white box van with a red stripe and a red cross on the back doors
+// Medic One: a white box ambulance with a red stripe, MEDIC ONE on the sides and a red cross on the back doors
 export function makeMedics(): Rig3 {
-  const model = optimizeCar(makeCar({ body: '#f2f2f4', roof: '#f2f2f4', kind: 'van', name: 'MEDICS' }));
+  const model = makeMedicOneBody();
   const band = new THREE.Mesh(new THREE.BoxGeometry(model.width + 0.03, 0.2, model.length * 0.85), lam('#d42a2a')); band.position.y = 0.85; model.root.add(band);
   for (const [w, h] of [[0.5, 0.16], [0.16, 0.5]]) { const c = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.03), lam('#d42a2a')); c.position.set(0, 1.35, -model.length / 2 - 0.02); model.root.add(c); }
   const { bar, lights } = lightBar('med'); bar.position.set(0, 2.16, model.length / 2 - 1.2); model.root.add(bar);
