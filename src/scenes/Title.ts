@@ -39,7 +39,7 @@ export class Title extends Phaser.Scene {
     const start = px(this, W / 2, 194, 'CHOOSE A MODE', COLORS.goldHi).setOrigin(0.5);
     this.tweens.add({ targets: start, alpha: 0.25, duration: 500, yoyo: true, repeat: -1 });
     this.picked = picker ? open[open.length - 1].scene : 'Mission1';
-    // first choice: ARCADE MODE (the side-scrolling missions, from Mission 1) or OPEN WORLD (3D Orange Mound, mound.html)
+    // first choice: ARCADE MODE (the side-scrolling missions, from Mission 1) or OPEN WORLD ("MEMPHYS TN", mound.html)
     let stage: 'mode' | 'missions' = 'mode';
     const modeCards: Phaser.GameObjects.GameObject[] = [];
     const modeCard = (x: number, title: string, sub: string, hot: boolean, onPick: () => void) => {
@@ -61,7 +61,7 @@ export class Title extends Phaser.Scene {
       this.time.delayedCall(320, () => { window.location.href = 'mound.html'; });
     };
     modeCard(W / 2 - 92, 'ARCADE MODE', picker ? 'THE MISSIONS' : 'START AT MISSION 1', true, pickArcade);
-    modeCard(W / 2 + 92, 'OPEN WORLD', '3D ORANGE MOUND', false, pickWorld);
+    modeCard(W / 2 + 92, 'OPEN WORLD', 'MEMPHYS TN', false, pickWorld);
     this.input.keyboard?.on('keydown-A', pickArcade);
     this.input.keyboard?.on('keydown-O', pickWorld);
     this.input.keyboard?.on('keydown-B', pickWorld);
