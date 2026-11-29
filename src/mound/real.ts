@@ -7,6 +7,7 @@
 // x runs east, z runs south, one unit is one meter.
 import * as THREE from 'three';
 import { Colliders } from './collide';
+import { parkAirwaysSigns } from './landmarks';
 import { BOUNDS } from './layout';
 import * as T from './textures';
 import type { Assets, Surface } from './assets';
@@ -252,6 +253,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     // the Mississippi: everything west of the riverbank polygon edge is water anyway; a big sheet under the city
     const river = new Geo(); river.flat([[bx0 - 3000, bz0 - 3000], [bx0 - 3000, bz1 + 3000], [bx0 + 300, bz1 + 3000], [bx0 + 300, bz0 - 3000]], -0.6, 20);
     const rm = river.build(M.water); root.add(rm);
+    root.add(parkAirwaysSigns(C)); // honorary 8Ball Boulevard and MJG Avenue signs
   }
 
   // ---------- building one chunk
