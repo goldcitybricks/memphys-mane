@@ -28,6 +28,8 @@ export interface World {
   parking: { x: number; z: number; yaw: number }[]; // curb spots for parked cars
   // night 0 (day) to 1 (full dark): lamps, lit windows and glowing shops; wet 0 to 1: shiny streets after rain
   setLook(night: number, wet: number): void;
+  wetMats: THREE.MeshStandardMaterial[]; // the pavement that shines in the rain
+  photoMaps: { s: Surface; tex: THREE.Texture }[]; // every photo color map, so High can swap in the sharper photos
 }
 
 const lam = (opts: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, ...opts });
@@ -38,10 +40,12 @@ export function buildWorld(lowSpec: boolean, A: Assets): World {
   const R = T.rng(1890); // the year Orange Mound was founded
 
   // ---------- materials: photo textures (color, bumps, roughness) wherever it counts
+  const photoMaps: { s: Surface; tex: THREE.Texture }[] = [];
   const pbrTex = (s: Surface, rx = 1, ry = rx) => {
     const map = new THREE.Texture(A.surf[s].color); map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.anisotropy = 8; map.needsUpdate = true;
     const normalMap = A.surf[s].normal.clone(), roughnessMap = A.surf[s].rough.clone();
     for (const t of [map, normalMap, roughnessMap]) t.repeat.set(rx, ry);
+    photoMaps.push({ s, tex: map });
     return { map, normalMap, roughnessMap };
   };
   const pbr = (s: Surface, o: THREE.MeshStandardMaterialParameters & { rx?: number; ry?: number } = {}) => {
@@ -53,9 +57,10 @@ export function buildWorld(lowSpec: boolean, A: Assets): World {
     asphalt: pbr('asphalt', { color: '#b0b0b4' }),
     patch: pbr('asphalt', { vertexColors: true }),
     walk: pbr('sidewalk', { color: '#d8d4cc' }),
-    lot: pbr('asphalt', { color: '#c0c0c4' }),
+    lot: pbr('lot', { color: '#c4c4c8' }),
     rail: lam({ map: T.railTex() }),
-    dirt: lam({ map: T.dirtTex() }),
+    dirt: pbr('dirt', { color: '#e0d0b8' }),
+    gravel: pbr('gravel', { color: '#c8c0b4' }),
     sidingFront: lam({ emissive: '#ffffff', emissiveMap: litFrontTex(), emissiveIntensity: 0, map: sidingFrontTex(A.surf.siding.color), normalMap: repeatOf(A.surf.siding.normal, 3, 2), vertexColors: true, roughness: 0.7 }),
     sidingSide: lam({ emissive: '#ffffff', emissiveMap: litSideTex(), emissiveIntensity: 0, map: sidingSideTex(A.surf.siding.color), normalMap: repeatOf(A.surf.siding.normal, 2, 2), vertexColors: true, roughness: 0.75 }),
     roof: pbr('roof', { vertexColors: true, rx: 0.5 }),
@@ -147,7 +152,7 @@ export function buildWorld(lowSpec: boolean, A: Assets): World {
   for (let x = BOUNDS.x0 - 200; x < BOUNDS.x1 + 200; x += 40) {
     const u0 = (x - BOUNDS.x0) / 5, u1 = u0 + 8;
     m('rail').raw([x, Y_RAIL, RAIL_Z + 2.5], [x + 40, Y_RAIL, RAIL_Z + 2.5], [x + 40, Y_RAIL, RAIL_Z - 2.5], [x, Y_RAIL, RAIL_Z - 2.5], [[u0, 0], [u1, 0], [u1, 1], [u0, 1]]);
-    m('dirt').ground(x, RAIL_Z - 4.5, x + 40, RAIL_Z + 4.5, 0.02, 4);
+    m('gravel').ground(x, RAIL_Z - 4.5, x + 40, RAIL_Z + 4.5, 0.02, 3);
   }
   for (const r of ROADS.filter((r) => r.axis === 'z' && r.a < RAIL_Z && r.b > RAIL_Z)) {
     for (const s of [-1, 1]) crossbuck(r.c + s * (r.w / 2 + 1.5), RAIL_Z - s * 4, s);
@@ -974,6 +979,8 @@ export function buildWorld(lowSpec: boolean, A: Assets): World {
     },
     minimap: drawMinimap(intersections),
     hydrants, parking,
+    wetMats: [M.asphalt, M.patch, M.lot, M.walk] as THREE.MeshStandardMaterial[],
+    photoMaps,
     setLook: (night: number, wet: number) => {
       lampHead.color.set(night > 0.3 ? '#fff0c0' : '#d8d0b8');
       (lampHead as THREE.MeshBasicMaterial & { toneMapped: boolean }).toneMapped = night <= 0.3;

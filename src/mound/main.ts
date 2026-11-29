@@ -16,6 +16,7 @@ import { signTex as signTexture } from './textures';
 import { animateWalk, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, makeMane, makePerson, makeTag, optimizeCar, setCarQuality, type CarModel, type CarStyle, type Rig } from './models';
 import { loadAssets, SUN_DIR } from './assets';
 import { attachHand, loadPeople, setPose, updatePeople } from './people';
+import { setupGraphics } from './graphics';
 import { AMMO, BLASTERS, CARRY, Water, blasterIcons, makeAmmoCan, makeBlaster, makePack, type AmmoType, type WetHit } from './blasters';
 import { JAM_SPOT, Skater, heightAt, makeBoard } from './skate';
 import { HEAT_MAX, HEAT_TITLES, Heat, nearestRoad, type Unit } from './heat';
@@ -452,6 +453,13 @@ async function boot() {
   }
   resize();
   window.addEventListener('resize', resize);
+  // the High graphics setting (desktops only; it remembers your pick)
+  const gfx = setupGraphics({ renderer, scene, camera, sun, composer, fog: scene.fog as THREE.Fog, fogFar: FOG, wetMats: world.wetMats, photoMaps: world.photoMaps, resize, lowSpec });
+  const keepHigh = new URLSearchParams(location.search).has('high'); // for testing: never step down
+  const gfxLabel = () => { $('mGfx').textContent = gfx.high ? 'GRAPHICS: HIGH' : 'GRAPHICS: NORMAL'; };
+  if (lowSpec) $('mGfx').style.display = 'none';
+  gfxLabel();
+  $('mGfx').addEventListener('click', () => { gfx.set(!gfx.high); gfxLabel(); });
   window.addEventListener('orientationchange', () => setTimeout(resize, 300));
 
   const v3 = new THREE.Vector3();
@@ -472,7 +480,9 @@ async function boot() {
     peopleDt = paused ? 0 : dt * timeScale;
     render(now);
     // on a struggling phone, drop the resolution a notch once
-    if (quality === 1 && now > 8000 && fps < 28 && !paused) { quality = 0; renderer.setPixelRatio(Math.min(window.devicePixelRatio, lowSpec ? 1 : 1.1)); resize(); }
+    // a desktop that can't keep up on High steps down to Normal first
+    if (gfx.high && !keepHigh && now > 12000 && fps < 30 && !paused) { gfx.set(false, false); gfxLabel(); fps = 45; toast('GRAPHICS: NORMAL', 'HIGH WAS TOO HEAVY HERE. YOU CAN TURN IT BACK ON IN THE MENU', 2600); }
+    else if (quality === 1 && now > 8000 && fps < 28 && !paused) { quality = 0; renderer.setPixelRatio(Math.min(window.devicePixelRatio, lowSpec ? 1 : 1.1)); resize(); }
   }
 
   function camForward() { return { fx: Math.sin(camYaw + Math.PI), fz: Math.cos(camYaw + Math.PI) }; }
@@ -2169,6 +2179,7 @@ async function boot() {
     sun.position.set(sx + SUN_DIR.x * 200, SUN_DIR.y * 200, sz + SUN_DIR.z * 200);
     sun.target.position.set(sx, 0, sz);
     updatePeople(peopleDt, camera.position, lowSpec ? 60 : 90);
+    gfx.update(now, a);
     if (composer) composer.render(); else renderer.render(scene, camera);
     const w = window.innerWidth, h = window.innerHeight;
     for (let i = live.length - 1; i >= 0; i--) {

@@ -127,10 +127,10 @@ export function setCarQuality(hq: boolean) { HQ = hq; }
 type Prof = { L: number; W: number; base: number; belt: number; hood: [number, number]; cabin: [number, number, number, number]; roof: number; trunk: number };
 const PROFILES: Record<CarKind, Prof> = {
   // L length, W width, base = sill height, belt = top of the body, hood/trunk drop at the ends, cabin = [rear glass bottom, roof back, roof front, windshield bottom] along the length, roof = roof height
-  sedan: { L: 4.7, W: 1.84, base: 0.32, belt: 0.98, hood: [0.92, 0.9], cabin: [-1.45, -0.75, 0.4, 1.05], roof: 1.45, trunk: 0.95 },
-  coupe: { L: 4.6, W: 1.84, base: 0.3, belt: 0.92, hood: [0.86, 0.84], cabin: [-1.25, -0.55, 0.25, 0.95], roof: 1.34, trunk: 0.9 },
+  sedan: { L: 4.7, W: 1.84, base: 0.32, belt: 0.98, hood: [0.92, 0.9], cabin: [-1.35, -0.9, 0.3, 1.3], roof: 1.45, trunk: 0.95 },
+  coupe: { L: 4.6, W: 1.84, base: 0.3, belt: 0.92, hood: [0.86, 0.84], cabin: [-1.3, -0.65, 0.15, 1.2], roof: 1.34, trunk: 0.9 },
   aether: { L: 4.6, W: 1.9, base: 0.32, belt: 0.95, hood: [0.88, 0.85], cabin: [-1.7, -0.9, 0.7, 1.4], roof: 1.5, trunk: 0.92 },
-  boxy: { L: 5.4, W: 2.0, base: 0.34, belt: 1.0, hood: [0.98, 0.97], cabin: [-1.55, -1.2, 0.55, 0.95], roof: 1.48, trunk: 0.99 },
+  boxy: { L: 5.4, W: 2.0, base: 0.34, belt: 1.0, hood: [0.98, 0.97], cabin: [-1.55, -1.3, 0.45, 1.2], roof: 1.48, trunk: 0.99 },
   suv: { L: 4.85, W: 1.95, base: 0.45, belt: 1.15, hood: [1.08, 1.05], cabin: [-2.3, -2.25, 0.55, 1.05], roof: 1.78, trunk: 1.12 },
   van: { L: 5.2, W: 2.0, base: 0.4, belt: 1.1, hood: [1.0, 0.95], cabin: [-2.5, -2.45, 1.35, 1.95], roof: 2.1, trunk: 1.1 },
   pickup: { L: 5.4, W: 2.0, base: 0.5, belt: 1.2, hood: [1.15, 1.12], cabin: [-0.55, -0.45, 0.6, 1.15], roof: 1.85, trunk: 1.2 },
@@ -199,17 +199,23 @@ export function makeCar(style: CarStyle): CarModel {
   // bumpers, grille, lights
   const bump = style.kind === 'boxy' ? chrome : trim;
   for (const sz of [-1, 1]) { const b = new THREE.Mesh(new THREE.BoxGeometry(P.W + 0.04, 0.16, 0.16), bump); b.position.set(0, P.base + 0.12, sz * (half + 0.06)); root.add(b); }
-  const grille = new THREE.Mesh(new THREE.BoxGeometry(P.W * 0.5, 0.18, 0.04), style.kind === 'boxy' ? chrome : trim); grille.position.set(0, P.hood[1] - 0.25, half + 0.01); root.add(grille);
+  const grille = new THREE.Mesh(new THREE.BoxGeometry(P.W * 0.5, 0.18, 0.04), style.kind === 'boxy' ? chrome : trim); grille.position.set(0, P.hood[1] - 0.25, half + 0.09); root.add(grille); // the body's bevel pushes its face out 0.08
   const head = new THREE.MeshStandardMaterial({ color: '#fff8e0', emissive: '#fff3c8', emissiveIntensity: 0.6, roughness: 0.1 });
   const brake = new THREE.MeshStandardMaterial({ color: '#8a1010', emissive: '#600000', emissiveIntensity: 0.6, roughness: 0.2 });
+  const amber = new THREE.MeshStandardMaterial({ color: '#ffb030', emissive: '#a05a00', emissiveIntensity: 0.6, roughness: 0.2 });
   const front: THREE.Object3D[] = [];
   for (const sx of [-1, 1]) {
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.04), head); hl.position.set(sx * (P.W / 2 - 0.3), P.hood[1] - 0.2, half + 0.02); root.add(hl); front.push(hl);
-    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.16, 0.04), brake); tl.position.set(sx * (P.W / 2 - 0.28), P.trunk - 0.2, -half - 0.02); root.add(tl);
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.17, 0.05), head); hl.position.set(sx * (P.W / 2 - 0.3), P.hood[1] - 0.2, half + 0.1); root.add(hl); front.push(hl);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.16, 0.04), brake); tl.position.set(sx * (P.W / 2 - 0.28), P.trunk - 0.2, -half - 0.1); root.add(tl);
+    // which end is the front, from any angle: lights that wrap around the corners (amber up front, red out back)
+    // and side mirrors at the bottom of the windshield
+    const fm = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.12, 0.34), amber); fm.position.set(sx * (P.W / 2 + 0.005), P.hood[1] - 0.2, half - 0.2); root.add(fm);
+    const rm = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.14, 0.34), brake); rm.position.set(sx * (P.W / 2 + 0.005), P.trunk - 0.2, -half + 0.2); root.add(rm);
+    const mir = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.13, 0.07), trim); mir.position.set(sx * (P.W / 2 + 0.08), P.belt + 0.1, P.cabin[3] - 0.15); root.add(mir);
   }
   if (style.kind === 'aether') {
     // AetherCorp's self-driving car: white, a blue light strip, a spinning sensor on the roof
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(P.W - 0.3, 0.04, 0.05), new THREE.MeshBasicMaterial({ color: '#5ce1ff' })); bar.position.set(0, P.hood[1] - 0.08, half + 0.04); root.add(bar);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(P.W - 0.3, 0.04, 0.05), new THREE.MeshBasicMaterial({ color: '#5ce1ff' })); bar.position.set(0, P.hood[1] - 0.08, half + 0.11); root.add(bar);
     const dome = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.2, 12), trim); dome.position.set(0, P.roof + 0.15, (c[1] + c[2]) / 2); root.add(dome);
   }
   const wheels: THREE.Object3D[] = [];

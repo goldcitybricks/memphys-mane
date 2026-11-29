@@ -8,8 +8,11 @@ declare const __BUILD__: string;
 const BASE = 'assets/mound/';
 const v = () => '?v=' + __BUILD__;
 
-export type Surface = 'asphalt' | 'sidewalk' | 'grass' | 'brick' | 'siding' | 'roof' | 'stucco';
-export const SURFACES: Surface[] = ['asphalt', 'sidewalk', 'grass', 'brick', 'siding', 'roof', 'stucco'];
+export type Surface = 'asphalt' | 'sidewalk' | 'grass' | 'brick' | 'siding' | 'roof' | 'stucco' | 'dirt' | 'lot' | 'gravel';
+export const SURFACES: Surface[] = ['asphalt', 'sidewalk', 'grass', 'brick', 'siding', 'roof', 'stucco', 'dirt', 'lot', 'gravel'];
+// the ones with a sharper 2k color photo for the High setting (the ground you see at a low angle, and brick)
+export const HI_SURFACES: Surface[] = ['asphalt', 'sidewalk', 'grass', 'brick', 'dirt', 'lot'];
+export const loadHi = (s: Surface) => img(`${BASE}${s}_hi.jpg${v()}`);
 
 export interface PBRSet { color: HTMLImageElement; normal: THREE.Texture; rough: THREE.Texture }
 export interface Assets { surf: Record<Surface, PBRSet>; env: THREE.Texture; sky: THREE.Texture; label: THREE.Texture; board: THREE.Texture }
