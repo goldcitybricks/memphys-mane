@@ -16,6 +16,7 @@ import { signTex as signTexture } from './textures';
 import { animateWalk, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, makeMane, makePerson, makeTag, optimizeCar, setCarQuality, type CarModel, type CarStyle, type Rig } from './models';
 import { loadAssets, SUN_DIR } from './assets';
 import { attachHand, loadPeople, setPose, updatePeople } from './people';
+import { makeClassic, ARCHES } from './classic';
 import { setupGraphics } from './graphics';
 import { AMMO, BLASTERS, CARRY, Water, blasterIcons, makeAmmoCan, makeBlaster, makePack, type AmmoType, type WetHit } from './blasters';
 import { JAM_SPOT, Skater, heightAt, makeBoard } from './skate';
@@ -561,7 +562,7 @@ async function boot() {
       // what can I do here?
       const car = nearestCar();
       if (car && 'home' in car.c) prompt = car.c.home ? 'GET IN BIG BLUE' : 'GET IN';
-      else if (car) prompt = (car.c as Car).aether ? 'HAIL THE AETHERCAR' : 'ASK FOR A RIDE';
+      else if (car) prompt = (car.c as Car).aether ? 'HAIL THE AETHERCAR' : (car.c as Car).spill ? 'PICK UP THE BIKE' : 'ASK FOR A RIDE';
       const stand = picks.find((k) => k.kind === 'stand' && near(k.x, k.z, 2.4));
       if (stand) prompt = stand.free ? 'FREE MEMPHYS WATER' : `BUY MEMPHYS WATER $${STAND_COST}`;
       const hm = homeAt();
@@ -727,6 +728,7 @@ async function boot() {
     const others = vehicles.map((v) => ({ x: v.x, z: v.z, r: v === cur && mode === 'car' ? 1.2 : -0.5 }));
     if (mode !== 'car') others.push({ x: P.x, z: P.z, r: 0.5 });
     for (const u of heat.units) others.push({ x: u.x, z: u.z, r: 1 });
+    updateSpills(dt);
     traffic.update(dt, others,
       (c: Car) => { if (Math.hypot(c.x - P.x, c.z - P.z) < 30) { Sound.sfx(c.aether ? 'recalc' : 'horn', 0.25, c.aether ? 1.3 : 1); say(c.aether ? 'AETHERCAR' : 'DRIVER', c.aether ? 'RECALCULATING...' : 'MOVE, MANE!', () => new THREE.Vector3(c.x, 2.4, c.z), 1800); } },
       (p) => { if (Math.random() < 0.6) say('', DODGE[Math.floor(Math.random() * DODGE.length)], () => new THREE.Vector3(p.x, 2.4, p.z), 1400); }, threat,
@@ -1791,6 +1793,13 @@ async function boot() {
       if (d < (burst ? h.r : 0.5) && h.y < 2.1) { soak(p); struck = true; if (!burst) return true; }
     }
     for (const c of traffic.cars) {
+      // somebody on a scooter or a motorcycle: they wobble, and a full soak sends them off the back
+      const rr = c.model.root.userData.riderRig as Rig | undefined;
+      if (rr && !c.spill) {
+        const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), dx = h.x - c.x, dz = h.z - c.z;
+        if (h.y < 2.1 && Math.abs(dx * fx + dz * fz) < 1.1 + (burst ? 1 : 0) && Math.abs(dx * fz - dz * fx) < 0.55 + (burst ? 1 : 0)) { riderHit(c, rr, burst); struck = true; if (!burst) return true; }
+        continue;
+      }
       if (h.y < 1.8 && insideCar(h.x, h.z, c.x, c.z, c.yaw, burst ? 1.5 : 0)) {
         if ((soakSaid.get(c) ?? 0) < now) addHeat(0.3);
         lineFor(c, c.aether ? 'AETHERCAR' : 'DRIVER', c.aether ? 'MOISTURE DETECTED. RECALCULATING.' : ['WIPERS ON!', 'FREE CAR WASH, HUH?', 'MANE, I JUST WAXED IT!'][Math.floor(Math.random() * 3)], () => new THREE.Vector3(c.x, 2.4, c.z));
@@ -1816,6 +1825,70 @@ async function boot() {
     if (Math.hypot(D.x - h.x, D.z - h.z) < (burst ? h.r : 0.5) && h.y < 0.9) { if (D.wet <= 0) { D.wet = 1.2; Sound.sfx('bark', 0.4, 1.2); } return true; }
     if (burst && struck) Sound.sfx('splash', 0.5);
     return struck;
+  }
+  // ---------- riders on scooters and motorcycles
+  const RIDER_WET = ['HEY! I CAN\'T SEE!', 'NOT WHILE I\'M RIDING, MANE!', 'MY BRAKES ARE WET!', 'WHOA WHOA WHOA!'];
+  const RIDER_DOWN = ['AW, MAN! MY CLEAN WHITES!', 'I\'M GOOD, I\'M GOOD... I\'M NOT GOOD.', 'WHO TAUGHT YOU TO DRIVE A HOSE?', 'OK, THAT WAS KINDA REFRESHING.'];
+  const riderSoak = new WeakMap<Car, number>(), riderTip = new WeakMap<Car, number>();
+  type Spill = { c: Car; rig: Rig; t: number; x: number; z: number; yaw: number; vx: number; vz: number };
+  const spills: Spill[] = [];
+  function riderHit(c: Car, rig: Rig, burst: boolean) {
+    const now = performance.now();
+    const n = (riderSoak.get(c) ?? 0) + (burst ? 14 : 1);
+    riderSoak.set(c, n);
+    c.bump = 0.7;
+    if (n === 1 || (burst && n <= 14)) {
+      save.soaked++; addHeat(0.7); Sound.sfx('splash', 0.35, 1.1);
+      say('RIDER', RIDER_WET[Math.floor(Math.random() * RIDER_WET.length)], () => new THREE.Vector3(c.x, 2.5, c.z), 1700);
+    }
+    if (n >= 28) {
+      // off the back they go: the bike lies down and slides, the rider tumbles, lies there a second, gets up and gets back on
+      riderSoak.set(c, 0);
+      c.spill = 6; c.speed *= 0.8;
+      const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+      const wp = new THREE.Vector3(); rig.root.getWorldPosition(wp);
+      rig.root.removeFromParent(); c.model.root.userData.rider = undefined; scene.add(rig.root);
+      const sp = Math.max(2, c.speed * 0.5);
+      spills.push({ c, rig, t: 0, x: wp.x, z: wp.z, yaw: c.yaw + Math.PI, vx: fx * sp, vz: fz * sp });
+      setPose(rig, 'flinch');
+      Sound.sfx('skid', 0.5); Sound.sfx('splash', 0.5, 0.8);
+      react(c.x, c.z, null, LAUGH);
+      if (now > (riderTip.get(c) ?? 0)) { riderTip.set(c, now + 90000); dropCash(c.x - fz * 1.2, c.z + fx * 1.2, 2 + Math.floor(Math.random() * 7)); }
+      setTimeout(() => say('RIDER', RIDER_DOWN[Math.floor(Math.random() * RIDER_DOWN.length)], () => headPos(rig.root, 1.2), 2200), 900);
+    }
+  }
+  function updateSpills(dt: number) {
+    for (let i = spills.length - 1; i >= 0; i--) {
+      const s = spills[i]; s.t += dt; const e = s.t; const b = s.rig.body;
+      if (!traffic.cars.includes(s.c)) { // Mane took the bike while they were down: they walk off
+        b.rotation.x = 0; b.position.y = 0; s.rig.root.position.y = 0; setPose(s.rig, 'walk');
+        traffic.addPed(s.rig, s.c.road, 1, s.x, s.z).flee = 2; spills.splice(i, 1); continue;
+      }
+      if (e < 0.6) { // flying off, tumbling
+        const k = e / 0.6; s.x += s.vx * dt; s.z += s.vz * dt;
+        s.rig.root.position.set(s.x, Math.sin(k * Math.PI) * 0.7 + 0.3 * (1 - k), s.z); s.rig.root.rotation.set(0, s.yaw, 0);
+        b.rotation.x = -1.45 * k - Math.sin(k * Math.PI) * 1.2; b.position.y = 0.14 * k;
+      } else if (e < 2.6) { // flat on the back, arms waving
+        s.rig.root.position.set(s.x, 0, s.z); b.rotation.x = -1.45; b.position.y = 0.14;
+        setPose(s.rig, 'walk'); animateWalk(s.rig, 0, 0);
+        s.rig.armL.rotation.x = -2.7 + Math.sin(e * 9) * 0.25; s.rig.armR.rotation.x = -2.7 - Math.sin(e * 9) * 0.25;
+      } else if (e < 3.4) { // up again
+        const k = (e - 2.6) / 0.8; b.rotation.x = -1.45 * (1 - k) * (1 - k); b.position.y = 0.14 * (1 - k);
+        s.rig.armL.rotation.x = s.rig.armR.rotation.x = -0.6 * (1 - k);
+      } else { // walk back to the bike and climb on
+        b.rotation.x = 0; b.position.y = 0;
+        const dx = s.c.x - s.x, dz = s.c.z - s.z, d = Math.hypot(dx, dz);
+        if (d > 0.6 && e < 9) { const st = Math.min(d, 1.4 * dt); s.x += dx / d * st; s.z += dz / d * st; s.yaw = Math.atan2(dx, dz); s.rig.root.position.set(s.x, 0, s.z); s.rig.root.rotation.set(0, s.yaw, 0); animateWalk(s.rig, e * 7, 0.7); }
+        else if (!s.c.spill) {
+          const seat = s.c.model.root.userData.seat ?? 0.8;
+          s.rig.root.removeFromParent(); s.c.model.root.add(s.rig.root); s.rig.root.rotation.set(0, 0, 0);
+          if (s.rig.skin) { setPose(s.rig, 'sit'); s.rig.root.position.set(0, seat - 0.33, 0.05); } else { s.rig.root.position.set(0, seat - 0.92, -0.15); s.rig.legL.rotation.x = s.rig.legR.rotation.x = -1.2; }
+          s.rig.armL.rotation.x = s.rig.armR.rotation.x = -1.1;
+          s.c.model.root.userData.rider = s.rig.root;
+          spills.splice(i, 1);
+        } else { s.rig.root.rotation.set(0, s.yaw, 0); animateWalk(s.rig, 0, 0); }
+      }
+    }
   }
   // keep spraying somebody who's already wet and they laugh it off and drop a few dollars (a tip for the cool-off)
   const drench = new WeakMap<Ped, number>(), tipped = new WeakMap<Ped, number>();
@@ -1887,6 +1960,7 @@ async function boot() {
     v.taken = performance.now();
     const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
     if (c.aether) say('AETHERCAR', AETHER_RIDE[rIdx++ % AETHER_RIDE.length], () => new THREE.Vector3(v.x, 2.4, v.z), 2600);
+    else if (c.spill) { c.spill = 0; c.model.root.rotation.z = 0; c.model.root.position.y = 0; } // a bike lying in the road: its rider is still picking themselves up
     else {
       // the driver hops out on the curb side and walks off
       const rig = makePerson(Math.floor(Math.random() * 9999));
@@ -2259,6 +2333,7 @@ async function boot() {
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },
     heat, addHeat, washes, fits, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; },
     get idleT() { return idleT; }, set idleT(v: number) { idleT = v; },
+    makeClassic, ARCHES, wetHit: (h: WetHit) => wetHit(h), get spills() { return spills.length; }, ffSpills: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { updateSpills(0.05); for (const c of traffic.cars) if (c.spill) c.spill = Math.max(0, c.spill - 0.05); } },
     damage, flatTire, repair, blue, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
     setTime: (h: number) => { gameMin = h * 60; }, setWeather: (w: Weather) => { weather = w; weatherT = 9999; }, get wet() { return wet; }, set wet(v: number) { wet = v; }, get rainK() { return rainK; }, set rainK(v: number) { rainK = v; cloudK = v; },
     simDrive: (n: number, thr: number, steer: number, hand = false) => { if (hand) Input.press('brake'); for (let i = 0; i < n; i++) { Input.y = thr; Input.x = steer; driveCar(1 / 60); } if (hand) Input.release('brake'); Input.x = 0; Input.y = 0; const c = cur; return { x: +c.x.toFixed(1), z: +c.z.toFixed(1), v: +c.v.toFixed(1), lat: +c.lat.toFixed(2), yaw: +c.yaw.toFixed(2), dmg: Math.round(c.dmg), flat: c.flat, door: +c.doorOpen.toFixed(2), dead: c.dead }; },

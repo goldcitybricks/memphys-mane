@@ -137,6 +137,6 @@ export function addRider(model: CarModel, seed: number) {
   // a rigged rider sits with the hips about 0.35 m above their feet, a little behind where they stood
   if (r.skin) { setPose(r, 'sit'); r.root.position.y = (model.root.userData.seat ?? 0.8) - 0.33; r.root.position.z = 0.05; } else r.legL.rotation.x = r.legR.rotation.x = -1.2;
   r.armL.rotation.x = r.armR.rotation.x = -1.1;
-  model.root.add(r.root); model.root.userData.rider = r.root;
+  model.root.add(r.root); model.root.userData.rider = r.root; model.root.userData.riderRig = r;
   return r;
 }
