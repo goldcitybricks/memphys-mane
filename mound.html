@@ -83,6 +83,9 @@
     body.touch #speedo { left: calc(max(14px, env(safe-area-inset-left)) + 106px); font-size: 22px; }
     body:not(.touch) #zone { position: fixed; right: 24px; bottom: 18px; font-size: 30px; }
     #speedo small { font-size: 12px; color: var(--cream); }
+    #carHp { width: 90px; height: 7px; margin-top: 3px; }
+    #carHp i { background: linear-gradient(90deg, #d43a3a, #f5c542 40%, #3e8a4a); }
+    #carHp::before { content: '\1F527'; font-size: 10px; left: -15px; top: -4px; }
     #trick { position: absolute; left: 50%; bottom: 34%; transform: translateX(-50%); text-align: center; color: #fff; font-size: 15px; width: 90vw; }
     #trick b { display: block; color: var(--goldHi); font-size: 22px; }
     #bal { position: absolute; left: 50%; bottom: 44%; width: 170px; height: 10px; margin-left: -85px; border: 2px solid #000; background: linear-gradient(90deg, #d43a3a, #f5c542 30%, #3e8a4a 45%, #3e8a4a 55%, #f5c542 70%, #d43a3a); display: none; }
@@ -133,7 +136,7 @@
     <div id="radio"></div>
     <div id="trick"></div>
     <div id="bal"><i></i></div>
-    <div id="speedo"><span id="mph">0</span> <small>MPH</small></div>
+    <div id="speedo"><span id="mph">0</span> <small>MPH</small><div class="bar" id="carHp"><i></i></div></div>
     <div id="bubbles"></div>
   </div>
   <div id="controls">

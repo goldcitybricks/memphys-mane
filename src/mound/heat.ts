@@ -75,6 +75,7 @@ export class Heat {
   level = 0;
   pts = 0;
   units: Unit[] = [];
+  strips: { x: number; z: number; hx: number; hz: number; mesh: THREE.Object3D; born: number }[] = [];
   unseen = 0; // seconds since a unit last had eyes on you
   seen = false;
   caught = 0;
@@ -105,7 +106,8 @@ export class Heat {
   }
   clear() {
     for (const u of this.units) this.dispose(u);
-    this.units = []; this.level = 0; this.pts = 0; this.unseen = 0; this.caught = 0;
+    for (const st of this.strips) this.scene.remove(st.mesh);
+    this.units = []; this.strips = []; this.level = 0; this.pts = 0; this.unseen = 0; this.caught = 0;
   }
   // things for traffic to stop for and the player to bump into
   get solids() { return this.units; }
@@ -189,6 +191,16 @@ export class Heat {
       const yaw = (road.axis === 'x' ? 0 : Math.PI / 2) + off * 0.06;
       this.makeUnit('patrol', x, z, yaw, road, true);
     }
+    // and a spike strip across the street just before it
+    const sp = onRoad(road, t - dir * 9);
+    const hx = road.axis === 'x' ? 0.3 : road.w / 2 - 0.5, hz = road.axis === 'x' ? road.w / 2 - 0.5 : 0.3;
+    const strip = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.BoxGeometry(hx * 2, 0.05, hz * 2), new THREE.MeshStandardMaterial({ color: '#2a2a30', roughness: 0.6 })); base.position.y = 0.03; strip.add(base);
+    const spikeM = new THREE.MeshStandardMaterial({ color: '#d8d8e0', metalness: 0.9, roughness: 0.3 });
+    const n = Math.round(road.w / 0.6);
+    for (let i = 0; i < n; i++) { const k = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 4), spikeM); const f = (i / (n - 1) - 0.5) * (road.w - 1.2); k.position.set(road.axis === 'x' ? 0 : f, 0.12, road.axis === 'x' ? f : 0); strip.add(k); }
+    strip.position.set(sp.x, 0, sp.z); this.scene.add(strip);
+    this.strips.push({ x: sp.x, z: sp.z, hx, hz, mesh: strip, born: performance.now() });
   }
 
   private wantUnits() { return Math.min(this.low ? 4 : 6, this.level); }
@@ -219,6 +231,10 @@ export class Heat {
       if (this.sayT <= 0 && this.units.length) { this.sayT = 9 + this.R() * 6; const u = this.units[0]; hooks.say('RADIO', RADIO[Math.floor(this.R() * RADIO.length)], u.x, u.z, 2000); }
     }
 
+    for (let i = this.strips.length - 1; i >= 0; i--) {
+      const st = this.strips[i];
+      if (now - st.born > 45000 || Math.hypot(st.x - s.x, st.z - s.z) > 200) { this.scene.remove(st.mesh); this.strips.splice(i, 1); }
+    }
     let busted: 'caught' | null = null;
     let close = false;
     for (let i = this.units.length - 1; i >= 0; i--) {

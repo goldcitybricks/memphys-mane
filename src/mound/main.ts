@@ -37,7 +37,15 @@ if (isTouch) document.body.classList.add('touch');
 if (!unlocked()) { $('loading').style.display = 'none'; $('locked').style.display = 'flex'; }
 else void boot();
 
-interface Veh { model: CarModel; x: number; z: number; yaw: number; v: number; steer: number; roll: number; pitch: number; name: string; home: boolean; taken: number }
+interface Veh {
+  model: CarModel; x: number; z: number; yaw: number; v: number; steer: number; roll: number; pitch: number; name: string; home: boolean; taken: number;
+  lat: number; dmg: number; flat: number; door: THREE.Group; doorT: number; doorOpen: number; paint: THREE.MeshStandardMaterial | null; paintBase: THREE.Color; smokeT: number; dead: boolean;
+}
+// how each kind of car drives: turn (how quick it turns in), grip (how hard the tires hold; less = more slide), tough (how much a crash hurts it)
+const HANDLING: Record<string, { turn: number; grip: number; tough: number }> = {
+  sedan: { turn: 1.0, grip: 1.0, tough: 1.0 }, coupe: { turn: 1.18, grip: 0.82, tough: 0.85 }, aether: { turn: 1.05, grip: 1.05, tough: 0.9 },
+  boxy: { turn: 0.86, grip: 0.78, tough: 1.5 }, suv: { turn: 0.85, grip: 0.92, tough: 1.3 }, van: { turn: 0.74, grip: 0.85, tough: 1.4 }, pickup: { turn: 0.84, grip: 0.88, tough: 1.35 },
+};
 
 async function boot() {
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
@@ -106,7 +114,16 @@ async function boot() {
   const WASH_SPOTS: [Road, number][] = [[roadNamed('HOLLYWOOD ST'), 235], [roadNamed('CENTRAL AVE'), -270], [roadNamed('AIRWAYS BLVD'), -200]];
   const vehicles: Veh[] = [];
   const addVeh = (model: CarModel, x: number, z: number, yaw: number, name: string, home = false) => {
-    const v: Veh = { model, x, z, yaw, v: 0, steer: 0, roll: 0, pitch: 0, name, home, taken: 0 };
+    // the paint material (to dent and repaint), and a driver's door that only shows when it swings open
+    let paint: THREE.MeshStandardMaterial | null = null;
+    const body = new THREE.Color(model.style.body);
+    model.root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[] | undefined; for (const mm of Array.isArray(m) ? m : m ? [m] : []) if (!paint && mm.color?.equals(body)) paint = mm; });
+    const door = new THREE.Group();
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.6, 1.05), paint ?? new THREE.MeshStandardMaterial({ color: model.style.body }));
+    panel.position.set(0.03, 0, -0.52); panel.castShadow = true; door.add(panel);
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.38, 0.85), new THREE.MeshStandardMaterial({ color: '#1a2230', metalness: 0.9, roughness: 0.06 })); win.position.set(0.03, 0.48, -0.5); door.add(win);
+    door.position.set(model.width / 2 - 0.04, 0.62, 0.85); door.visible = false; model.root.add(door);
+    const v: Veh = { model, x, z, yaw, v: 0, steer: 0, roll: 0, pitch: 0, name, home, taken: 0, lat: 0, dmg: 0, flat: -1, door, doorT: 0, doorOpen: 0, paint, paintBase: body.clone(), smokeT: 0, dead: false };
     model.root.position.set(x, 0, z); model.root.rotation.y = yaw;
     if (!model.root.parent) scene.add(model.root);
     vehicles.push(v); return v;
@@ -161,7 +178,15 @@ async function boot() {
   });
 
   // smoke from Uncle T's smoker
-  const smokeMat = new THREE.SpriteMaterial({ color: '#d8d0c8', transparent: true, opacity: 0.5, depthWrite: false });
+  // a soft round puff for all the smoke
+  const puffTex = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d')!; const gr = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  })();
+  const smokeMat = new THREE.SpriteMaterial({ map: puffTex, color: '#d8d0c8', transparent: true, opacity: 0.5, depthWrite: false });
   const smoke = Array.from({ length: 14 }, (_, i) => { const s = new THREE.Sprite(smokeMat.clone()); s.userData.t = i / 14; scene.add(s); return s; });
 
   // ---------- HUD
@@ -379,7 +404,7 @@ async function boot() {
     if (mode === 'board') hyd -= dt * 0.12 * (maneMode > 0 ? 0 : 1);
     gameMin = (gameMin + dt) % 1440;
     updatePicks(dt, now);
-    heatStep(dt, now); washStep(dt, now); fitStep(dt, now); waypointStep(dt);
+    heatStep(dt, now); washStep(dt, now); smokeStep(dt); fitStep(dt, now); waypointStep(dt);
     if (hyd <= 0) thirsty();
     hud();
 
@@ -800,11 +825,13 @@ async function boot() {
   function repaint(v: Veh) {
     const c = PAINTS[Math.floor(Math.random() * PAINTS.length)];
     const old = new THREE.Color(v.model.style.body);
-    v.model.root.traverse((o) => {
+    if (v.paint) v.paint.color.set(c);
+    else v.model.root.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[] | undefined;
       for (const mm of Array.isArray(m) ? m : m ? [m] : []) if (mm.color && mm.color.equals(old)) mm.color.set(c);
     });
     v.model.style = { ...v.model.style, body: c };
+    v.paintBase.set(c);
   }
   function washStep(dt: number, now: number) {
     for (const w of washes) {
@@ -815,12 +842,17 @@ async function boot() {
       if (inside) for (let k = 0; k < 3; k++) water.shoot(a.x + (Math.random() - 0.5) * 3, 4.4, a.z + (Math.random() - 0.5) * 3, 0, -1, 0, 4, { size: 0.07, spread: 0.3, npc: true });
       if (inside && !w.inside) {
         Sound.sfx('splash', 0.5); Sound.sfx('spray', 0.4);
-        if (!heat.level) toast('MANE ST SUDS', 'FREE RINSE. LOOKING CLEAN, MANE.', 1600);
+        const fix = cur.dmg > 5 || cur.flat >= 0 || cur.dead;
+        if (!heat.level && !fix) toast('MANE ST SUDS', 'FREE RINSE. LOOKING CLEAN, MANE.', 1600);
+        else if (!heat.level) {
+          if (save.cash < WASH_COST) toast(`NEED $${WASH_COST} FOR THE DELUXE`, 'RUN RIBS FOR UNCLE T OR WIN A SKATE JAM', 1800);
+          else { save.cash -= WASH_COST; writeSave(save); repair(cur); toast('GOOD AS NEW', `MANE ST SUDS DELUXE · DENTS OUT, TIRES AIRED UP · -$${WASH_COST}`, 2200); Sound.sfx('ding', 0.6); }
+        }
         else if (heat.units.some((u) => !u.leave && Math.hypot(u.x - a.x, u.z - a.z) < 30)) toast('THEY SAW YOU PULL IN!', 'LOSE THE PATROL FIRST, THEN COME BACK', 1800);
         else if (save.cash < WASH_COST) toast(`NEED $${WASH_COST} FOR THE DELUXE`, 'RUN RIBS FOR UNCLE T OR WIN A SKATE JAM', 1800);
         else {
           save.cash -= WASH_COST; writeSave(save);
-          repaint(cur); heat.drop(heat.level);
+          repaint(cur); repair(cur); heat.drop(heat.level);
           toast('FRESH PAINT, NO HEAT', `MANE ST SUDS DELUXE · -$${WASH_COST} · THE PATROL IS LOOKING FOR A DIFFERENT CAR NOW`, 2600);
           Sound.sfx('ding', 0.6);
         }
@@ -1114,28 +1146,40 @@ async function boot() {
   let rammed = 0;
   function driveCar(dt: number) {
     const car = cur;
-    const top = car.model.top * (maneMode > 0 ? 1.3 : 1), acc = car.model.accel;
-    const thr = Input.y, steer = Input.x, hand = Input.isDown('brake');
-    if (thr > 0.05) car.v += (car.v < 0 ? 22 : acc * (1 - Math.max(0, car.v) / (top * 1.05))) * thr * dt;
-    else if (thr < -0.05) car.v += (car.v > 0.5 ? -24 : -7) * -thr * dt * (car.v > -8 ? 1 : 0);
-    else car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), 3.5 * dt);
+    const H = HANDLING[car.model.style.kind] ?? HANDLING.sedan;
+    // damage: a smoking engine is slower, a flat pulls to one side, a dead engine doesn't go at all
+    const hurtK = car.dead ? 0 : car.dmg >= 70 ? 0.7 : car.dmg >= 40 ? 0.9 : 1;
+    const top = car.model.top * (maneMode > 0 ? 1.3 : 1) * hurtK * (car.flat >= 0 ? 0.8 : 1), acc = car.model.accel * hurtK;
+    const thr = Input.y, hand = Input.isDown('brake');
+    const pull = car.flat >= 0 ? (car.model.wheels[car.flat].position.x > 0 ? -0.18 : 0.18) * Math.min(1, Math.abs(car.v) / 8) : 0;
+    const steer = Math.max(-1, Math.min(1, Input.x + pull));
+    if (car.dead) { if (thr > 0.3 && Math.random() < dt * 2) { Sound.sfx('whiff', 0.3, 0.6); toast('ENGINE\'S DONE', 'THIS ONE ISN\'T GOING ANYWHERE. GRAB ANOTHER RIDE.', 1500); } }
+    else if (thr > 0.05) car.v += (car.v < 0 ? 22 : acc * (1 - Math.max(0, car.v) / (top * 1.05))) * thr * dt;
+    if (thr < -0.05) car.v += (car.v > 0.5 ? -24 : -7) * -thr * dt * (car.v > -8 ? 1 : 0) * (car.dead && car.v <= 0.5 ? 0 : 1);
+    else if (thr <= 0.05 || car.dead) car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), (car.dead ? 6 : 3.5) * dt);
     if (hand) car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), 16 * dt);
-    car.v = Math.max(-8, Math.min(top, car.v));
+    car.v = Math.max(-8, Math.min(Math.max(top, 0.01), car.v));
     car.steer += (steer - car.steer) * Math.min(1, dt * 8);
     const grip = Math.min(1, Math.abs(car.v) / 5);
-    const rate = car.steer * (hand ? 2.6 : 1.9) * grip / (1 + Math.abs(car.v) / 40) * Math.sign(car.v || 1);
+    const rate = car.steer * (hand ? 2.7 : 1.9) * H.turn * grip / (1 + Math.abs(car.v) / 40) * Math.sign(car.v || 1);
     car.yaw -= rate * dt;
+    // the tires only hold so much: turning hands some of the speed to a sideways slide that the grip pulls back in.
+    // the handbrake lets go of the back and the car swings around.
+    car.lat += car.v * rate * dt;
+    const hold = (hand ? 1.3 : 9 * H.grip) * (car.flat >= 0 ? 0.75 : 1);
+    car.lat *= Math.exp(-dt * hold);
+    car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), Math.abs(car.lat) * 0.12 * dt);
     const ox = car.x, oz = car.z;
-    car.x += Math.sin(car.yaw) * car.v * dt; car.z += Math.cos(car.yaw) * car.v * dt;
-    car.roll += ((car.steer * car.v) / 60 - car.roll) * Math.min(1, dt * 6);
-    car.pitch += ((thr > 0 ? -0.015 : hand || thr < 0 ? 0.03 : 0) * Math.min(1, Math.abs(car.v) / 10) - car.pitch) * Math.min(1, dt * 5);
+    car.x += (Math.sin(car.yaw) * car.v + Math.cos(car.yaw) * car.lat) * dt; car.z += (Math.cos(car.yaw) * car.v - Math.sin(car.yaw) * car.lat) * dt;
+    car.roll += ((car.steer * car.v) / 60 + car.lat * 0.01 - car.roll) * Math.min(1, dt * 6);
+    car.pitch += ((thr > 0 && !car.dead ? -0.015 : hand || thr < 0 ? 0.03 : 0) * Math.min(1, Math.abs(car.v) / 10) - car.pitch) * Math.min(1, dt * 5);
     const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
     const half = car.model.length / 2 - 0.95;
-    let hit = false;
+    let hit = false, side = 0;
     for (const s of [half, -half]) {
       const p = { x: car.x + fx * s, z: car.z + fz * s };
       const r = C.resolve(p, 1.05);
-      if (r.hit) { car.x += p.x - (car.x + fx * s); car.z += p.z - (car.z + fz * s); hit = true; }
+      if (r.hit) { car.x += p.x - (car.x + fx * s); car.z += p.z - (car.z + fz * s); hit = true; side = Math.max(side, 1 - Math.abs(r.nx * fx + r.nz * fz)); }
     }
     // other cars: two circles each, front and back
     const circles = (x: number, z: number, yaw: number) => [[x + Math.sin(yaw) * 1.4, z + Math.cos(yaw) * 1.4], [x - Math.sin(yaw) * 1.4, z - Math.cos(yaw) * 1.4]];
@@ -1154,26 +1198,99 @@ async function boot() {
     car.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, car.x)); car.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, car.z));
     if (hit) {
       const moved = Math.hypot(car.x - ox, car.z - oz) / Math.max(dt, 1e-3);
-      if (Math.abs(car.v) > 7) { Sound.sfx('crash', Math.min(0.7, Math.abs(car.v) / 30)); shake = Math.min(1, Math.abs(car.v) / 20); if (run.on) run.fresh = Math.max(0, run.fresh - Math.min(15, Math.abs(car.v) / 2)); }
-      if (Math.abs(car.v) > 12) hurt((Math.abs(car.v) - 12) * 0.8);
+      const impact = Math.hypot(car.v, car.lat);
+      if (impact > 7) { Sound.sfx('crash', Math.min(0.7, impact / 30)); shake = Math.min(1, impact / 20); if (run.on) run.fresh = Math.max(0, run.fresh - Math.min(15, impact / 2)); }
+      if (impact > 12) hurt((impact - 12) * 0.8);
+      if (impact > 6) damage(car, (impact - 6) * 2.4 / H.tough);
+      if (impact > 13 && side > 0.5 && car.flat < 0 && Math.random() < 0.3) flatTire(car, -1);
       car.v = Math.sign(car.v) * Math.min(Math.abs(car.v) * 0.5, moved);
+      car.lat *= 0.3;
     }
-    if (hand && Math.abs(car.v) > 12 && Math.abs(car.steer) > 0.5 && Math.random() < dt * 3) Sound.sfx('skid', 0.25);
+    // spike strips at the roadblocks
+    for (const st of heat.strips) if (car.flat < 0 && Math.abs(car.x - st.x) < st.hx + 1 && Math.abs(car.z - st.z) < st.hz + 1) flatTire(car, 0);
+    if (Math.abs(car.lat) > 4.5 && Math.random() < dt * 4) Sound.sfx('skid', Math.min(0.4, Math.abs(car.lat) / 25));
     const w = car.model.wheels;
     for (const wh of w) wh.rotation.x += (car.v * dt) / 0.38;
     // front wheels steer (the first ones built sit at the front)
     for (let i = 0; i < w.length; i++) if (w[i].position.z > 0) w[i].rotation.y = -car.steer * 0.45;
     car.model.brake.color.set(thr < -0.05 || hand ? '#ff2020' : '#8a1010');
     car.model.brake.emissiveIntensity = thr < -0.05 || hand ? 2.2 : 0.6;
-    Sound.engine(true, Math.min(1, Math.abs(car.v) / 26), Math.abs(thr));
+    // the driver's door: floor it right after you get in and it swings open until you ease off
+    car.doorT = Math.max(0, car.doorT - dt);
+    if (car.doorT > 0 && thr > 0.6 && car.doorOpen === 0) car.doorOpen = 0.01;
+    if (car.doorOpen > 0) {
+      const easing = thr < 0.4 || Math.abs(car.v) < 2;
+      car.doorOpen = easing ? Math.max(0, car.doorOpen - dt * 2.2) : Math.min(1, car.doorOpen + dt * 3);
+      const flap = Math.sin(performance.now() / 55) * 0.12 * Math.min(1, Math.abs(car.v) / 8);
+      car.door.visible = car.doorOpen > 0.02;
+      car.door.rotation.y = -(car.doorOpen * 0.9 + (easing ? 0 : flap));
+      if (car.doorOpen === 0) { car.door.visible = false; Sound.sfx('clang', 0.35, 0.8); }
+    }
+    Sound.engine(!car.dead, Math.min(1, Math.abs(car.v) / 26) * (car.dmg >= 70 ? 0.85 : 1), Math.abs(thr));
     $('mph').textContent = String(Math.round(Math.abs(car.v) * 2.237));
+  }
+
+  // ---------- car damage: dents and duller paint, smoke from the hood, flats, and an engine that finally quits
+  function damage(v: Veh, n: number) {
+    if (v.dead) return;
+    const was = v.dmg;
+    v.dmg = Math.min(100, v.dmg + n);
+    if (v.paint) { v.paint.color.copy(v.paintBase).lerp(new THREE.Color('#5a5650'), v.dmg / 260); v.paint.roughness = 0.3 + v.dmg / 200; }
+    if (was < 40 && v.dmg >= 40) toast('SHE\'S SMOKING', 'GET IT FIXED AT A MANE ST SUDS, OR GRAB ANOTHER RIDE', 1600);
+    if (v.dmg >= 100) {
+      v.dead = true; v.v *= 0.5; Sound.sfx('crash', 0.6, 0.7); Sound.engine(false);
+      toast('ENGINE\'S DONE', v.home ? 'UNCLE T WILL HAVE BIG BLUE TOWED BACK TO THE PIT. GRAB ANOTHER RIDE.' : 'THIS ONE ISN\'T GOING ANYWHERE. GRAB ANOTHER RIDE.', 2600);
+    }
+  }
+  function flatTire(v: Veh, i: number) {
+    const k = i >= 0 ? i : Math.floor(Math.random() * v.model.wheels.length);
+    v.flat = k;
+    const wh = v.model.wheels[k]; wh.scale.set(1, 0.72, 0.72); wh.position.y *= 0.72;
+    Sound.sfx('burst', 0.5); toast('FLAT TIRE!', 'IT PULLS TO ONE SIDE. A MANE ST SUDS DELUXE FIXES IT.', 1600);
+  }
+  function repair(v: Veh) {
+    v.dmg = 0; v.dead = false;
+    if (v.paint) { v.paint.color.copy(v.paintBase); v.paint.roughness = 0.3; }
+    if (v.flat >= 0) { const wh = v.model.wheels[v.flat]; wh.position.y /= 0.72; wh.scale.set(1, 1, 1); v.flat = -1; }
+  }
+  // smoke from damaged hoods
+  const puffMat = new THREE.SpriteMaterial({ map: puffTex, color: '#cfcac4', transparent: true, opacity: 0.5, depthWrite: false });
+  const puffs = Array.from({ length: lowSpec ? 16 : 32 }, () => { const s = new THREE.Sprite(puffMat.clone()); s.visible = false; scene.add(s); return { s, t: 1, vx: 0, vz: 0 }; });
+  let puffI = 0;
+  function smokeStep(dt: number) {
+    for (const v of vehicles) {
+      if (v.dmg < 40 || Math.hypot(v.x - P.x, v.z - P.z) > 90) continue;
+      v.smokeT -= dt;
+      if (v.smokeT > 0) continue;
+      v.smokeT = v.dmg >= 70 ? 0.08 : 0.2;
+      const p = puffs[puffI++ % puffs.length];
+      const f = v.model.length / 2 - 0.7;
+      p.s.position.set(v.x + Math.sin(v.yaw) * f, 1.1, v.z + Math.cos(v.yaw) * f);
+      (p.s.material as THREE.SpriteMaterial).color.set(v.dmg >= 70 ? '#4a4540' : '#e4e0da');
+      p.t = 0; p.vx = (Math.random() - 0.5) * 0.6; p.vz = (Math.random() - 0.5) * 0.6; p.s.visible = true;
+    }
+    for (const p of puffs) {
+      if (!p.s.visible) continue;
+      p.t += dt * 0.9;
+      if (p.t >= 1) { p.s.visible = false; continue; }
+      p.s.position.x += p.vx * dt; p.s.position.z += p.vz * dt; p.s.position.y += dt * 1.8;
+      p.s.scale.setScalar(0.6 + p.t * 2.4);
+      (p.s.material as THREE.SpriteMaterial).opacity = 0.7 * (1 - p.t);
+    }
+    // Big Blue gets towed home once you're well away from it
+    if (blue.dead && (mode !== 'car' || cur !== blue) && Math.hypot(blue.x - P.x, blue.z - P.z) > 120) {
+      repair(blue); blue.x = world.carSpawn.x; blue.z = world.carSpawn.z; blue.yaw = world.carSpawn.yaw; blue.v = 0; blue.lat = 0;
+      toast('BIG BLUE IS BACK AT THE PIT', 'UNCLE T HAD IT TOWED AND FIXED. HE IS NOT HAPPY.', 2400);
+    }
+    // the car health bar
+    if (mode === 'car') { ($('carHp').firstElementChild as HTMLElement).style.width = (100 - cur.dmg) + '%'; }
   }
   function doorPos(v: Veh) {
     const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
     return { x: v.x + fz * 1.5 + fx * 0.3, z: v.z - fx * 1.5 + fz * 0.3 };
   }
   function enterCar(v: Veh) {
-    cur = v; mode = 'car'; mane.root.visible = false; v.v = 0;
+    cur = v; mode = 'car'; mane.root.visible = false; v.v = 0; v.lat = 0; v.doorT = 1.3; v.doorOpen = 0; v.door.visible = false;
     guns.forEach((g) => (g.visible = false)); pack.visible = false; charge = 0; jet = 0;
     $('speedo').style.display = 'block';
     Sound.sfx('select', 0.4);
@@ -1189,7 +1306,7 @@ async function boot() {
     $('speedo').style.display = 'none';
     Sound.engine(false);
     void Sound.music('music_pitstop', 0.18);
-    v.v = 0; v.model.brake.emissiveIntensity = 0.6; v.model.brake.color.set('#8a1010');
+    v.v = 0; v.lat = 0; v.door.visible = false; v.doorOpen = 0; v.model.brake.emissiveIntensity = 0.6; v.model.brake.color.set('#8a1010');
     showWeapon();
   }
   function pushOut(p: { x: number; z: number }, cx: number, cz: number, yaw: number, r: number) {
@@ -1309,5 +1426,7 @@ async function boot() {
     enterCar: () => enterCar(blue), exitCar, startRun, startJam, boardOn, boardOff, takeRide, camera, renderer, scene,
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },
     heat, addHeat, washes, fits, openMenu, closeMenu, get waypoint() { return waypoint; },
+    damage, flatTire, repair, blue,
+    simDrive: (n: number, thr: number, steer: number, hand = false) => { if (hand) Input.press('brake'); for (let i = 0; i < n; i++) { Input.y = thr; Input.x = steer; driveCar(1 / 60); } if (hand) Input.release('brake'); Input.x = 0; Input.y = 0; const c = cur; return { x: +c.x.toFixed(1), z: +c.z.toFixed(1), v: +c.v.toFixed(1), lat: +c.lat.toFixed(2), yaw: +c.yaw.toFixed(2), dmg: Math.round(c.dmg), flat: c.flat, door: +c.doorOpen.toFixed(2), dead: c.dead }; },
   };
 }
