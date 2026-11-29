@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { makeCar, makePerson, optimizeCar, type CarModel, type CarStyle } from './models';
 import { setPose } from './people';
+import { makeRoster } from './roster';
 
 export type Kind = CarStyle['kind'];
 export const TWO_WHEEL = new Set<Kind>(['moto', 'scooter', 'dirt']);
@@ -123,7 +124,8 @@ function makeBoat(style: CarStyle): CarModel {
 }
 
 // any ride, by its style
-export function makeVehicle(style: CarStyle): CarModel {
+export function makeVehicle(style: CarStyle, seed?: number): CarModel {
+  const r = makeRoster(style, seed); if (r) return r;
   if (isTwo(style.kind)) return makeTwo(style);
   if (style.kind === 'boat') return makeBoat(style);
   if (style.kind === 'truck' || style.kind === 'tow') return optimizeCar(makeWork(style));

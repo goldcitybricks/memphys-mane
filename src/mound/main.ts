@@ -14,7 +14,7 @@ import { BOUNDS, zoneAt, type Zone } from './layout';
 import { Colliders } from './collide';
 import { Input } from './input';
 import { Sound } from './sound';
-import { STYLES, Traffic, type Car, type Ped, type PedKind } from './traffic';
+import { Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { signTex as signTexture } from './textures';
 import { animateWalk, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, makeMane, makePerson, makeTag, optimizeCar, setCarQuality, type CarModel, type CarStyle, type Rig } from './models';
 import { loadAssets, SUN_DIR } from './assets';
@@ -30,17 +30,19 @@ import { ROADS, SIDEWALK, type Road } from './layout';
 import { RAMPS, makeRamp, rampAt, rampY } from './stunts';
 import { Services, flash, makeEngine } from './city';
 import { FAMILY_NAMES, VEHICLES, isBoat, isTwo, makeVehicle } from './vehicles';
+import { CAT_NAMES, COLLECTIBLE, ROSTER, nearestZone, pickSpec, specOf, styleOf } from './roster';
+import { streetClock } from './traffic';
 
 const $ = (id: string) => document.getElementById(id)!;
 const MOUND_SAVE = 'memphys-mane:v1:mound';
 
 interface MoundSave {
   cans: number[]; bestRun: number; runs: number; bestJam: number; bestCombo: number; soaked: number; cash: number; carried: number[]; fit: string; maxHeat: number;
-  owned: string[]; home: string; clock: number; garage: Record<string, { kind: string; body: string; dmg: number } | null>;
+  owned: string[]; home: string; clock: number; garage: Record<string, { kind: string; body: string; dmg: number; id?: string } | null>; driven: string[];
   played: number; walked: number; drove: number; rides: number; writeups: number; washes: number; earned: number;
   stunts: number[]; bestAir: number; bestJump: number; jumps: number; notes: { x: number; z: number; text: string }[]; goldBlue: boolean; helped: number; litter: number; tips: number;
 }
-const EMPTY: MoundSave = { cans: [], bestRun: 0, runs: 0, bestJam: 0, bestCombo: 0, soaked: 0, cash: 0, carried: [0], fit: '', maxHeat: 0, owned: ['pendleton'], home: '', clock: -1, garage: {}, played: 0, walked: 0, drove: 0, rides: 0, writeups: 0, washes: 0, earned: 0, stunts: [], bestAir: 0, bestJump: 0, jumps: 0, notes: [], goldBlue: false, helped: 0, litter: 0, tips: 0 };
+const EMPTY: MoundSave = { cans: [], bestRun: 0, runs: 0, bestJam: 0, bestCombo: 0, soaked: 0, cash: 0, carried: [0], fit: '', maxHeat: 0, owned: ['pendleton'], home: '', clock: -1, garage: {}, played: 0, walked: 0, drove: 0, rides: 0, writeups: 0, washes: 0, earned: 0, driven: [], stunts: [], bestAir: 0, bestJump: 0, jumps: 0, notes: [], goldBlue: false, helped: 0, litter: 0, tips: 0 };
 // places to live: the first one's yours; the others are for sale. door = where you rest, bay = the garage spot at the curb
 const HOMES = [
   { id: 'pendleton', name: 'THE SHOTGUN ON PENDLETON', price: 0, door: { x: 256.6, z: 228 }, bay: { x: 253.4, z: 238, alongX: false }, faceYaw: -Math.PI / 2 },
@@ -179,6 +181,8 @@ async function boot() {
   const roadNamed = (n: string) => ROADS.find((r) => r.name === n)!;
   const WASH_SPOTS: [Road, number][] = [[roadNamed('HOLLYWOOD ST'), 235], [roadNamed('CENTRAL AVE'), -270], [roadNamed('AIRWAYS BLVD'), -200]];
   const vehicles: Veh[] = [];
+  // which district a spot is in (the real map has its own districts)
+  const zoneHere = (x: number, z: number): string => (REAL ? nearestZone(REAL_ZONES, x, z) : zoneAt(x, z));
   const ENGINE_SPOT = { x: 296, z: 63.6, yaw: Math.PI / 2 }; // Engine 9 waits on Carnes by the community center
   const addVeh = (model: CarModel, x: number, z: number, yaw: number, name: string, home = false) => {
     // the paint material (to dent and repaint), and a driver's door that only shows when it swings open
@@ -205,9 +209,11 @@ async function boot() {
     const step = Math.max(1, spots.length / want);
     for (let i = 0, k = 0; i < spots.length && k < want; i += step, k++) {
       const p = spots[Math.floor(i)];
-      const pool = VEHICLES.filter((v) => !isBoat(v.kind) && v.kind !== 'aether');
-      const style = pool[(k * 7 + 3) % pool.length];
-      addVeh(makeVehicle(style), p.x, p.z, p.yaw, 'PARKED');
+      // who parks here: the roster's curb weights for this district (the street name isn't known at a curb spot)
+      const pr = (() => { let s2 = k * 7919 + 17; return () => ((s2 = (s2 * 1664525 + 1013904223) >>> 0) / 4294967296); })();
+      const sp = pickSpec({ zone: zoneHere(p.x, p.z), road: '', hour: 12 }, pr, 'parked');
+      const style = sp ? styleOf(sp, pr) : VEHICLES.filter((v) => !isBoat(v.kind) && !isTwo(v.kind) && v.kind !== 'aether')[k % 5];
+      addVeh(makeVehicle(style, k + 1), p.x, p.z, p.yaw, 'PARKED');
     }
   }
 
@@ -461,7 +467,7 @@ async function boot() {
   $('go').addEventListener('click', () => {
     Sound.unlock(); $('start').style.display = 'none'; paused = false;
     void Sound.music('music_pitstop', 0.18);
-    showZone(zoneAt(P.x, P.z));
+    showZone(zoneHere(P.x, P.z) as Zone);
     say('UNCLE T', 'Free roam, nephew. City\'s yours. Ribs ready when you are.', () => headPos(uncleT.root, 2.4), 4200);
     const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
     if (isTouch) { try { void (el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.()); } catch { /* not allowed */ } }
@@ -535,6 +541,7 @@ async function boot() {
     if (mode !== 'foot' && wheelOpen) closeWheel(false);
     if (mode === 'board') hyd -= dt * 0.12 * (maneMode > 0 ? 0 : 1);
     gameMin = (gameMin + dt) % 1440;
+    streetClock.hour = gameMin / 60;
     skyStep(dt); crowdStep(dt);
     updatePicks(dt, now);
     heatStep(dt, now); washStep(dt, now); smokeStep(dt); homeStep(); autosave(dt); fitStep(dt, now); waypointStep(dt);
@@ -791,7 +798,7 @@ async function boot() {
     }
 
     // zone card, prompt, buttons
-    showZone(zoneAt(actor.x, actor.z));
+    showZone(zoneHere(actor.x, actor.z) as Zone);
     $('prompt').style.display = prompt && !(isTouch && mode === 'car') ? 'block' : 'none';
     $('prompt').textContent = (isTouch ? '' : 'E · ') + prompt;
     $('bAction').textContent = prompt ? (prompt.startsWith('ASK') ? 'RIDE' : prompt.startsWith('HAIL') ? 'HAIL' : prompt.split(' ').slice(0, 2).join(' ')) : mode === 'car' ? '—' : 'TALK';
@@ -1660,7 +1667,8 @@ async function boot() {
     const g = save.garage[h.id];
     if (!g || !save.owned.includes(h.id)) continue;
     const kind = (['sedan', 'coupe', 'aether', 'van', 'boxy', 'suv', 'pickup'] as const).includes(g.kind as never) ? g.kind as CarStyle['kind'] : 'sedan';
-    const v = addVeh(optimizeCar(makeCar({ body: g.body, kind })), h.bay.x, h.bay.z, h.bay.alongX ? Math.PI / 2 : 0, 'YOURS');
+    const gs = g.id ? ROSTER.find((r) => r.id === g.id && r.built && r.make) : undefined;
+    const v = addVeh(gs ? makeVehicle({ ...styleOf(gs), body: g.body }) : optimizeCar(makeCar({ body: g.body, kind })), h.bay.x, h.bay.z, h.bay.alongX ? Math.PI / 2 : 0, 'YOURS');
     if (g.dmg && v.paint) { v.dmg = Math.min(99, g.dmg); v.paint.color.copy(v.paintBase).lerp(new THREE.Color('#5a5650'), v.dmg / 260); }
     h.stored = v;
   }
@@ -1672,7 +1680,7 @@ async function boot() {
       const inBay = vehicles.find((v) => !v.home && !(mode === 'car' && v === cur) && Math.abs(v.v) < 0.5 && Math.abs(v.x - h.bay.x) < (h.bay.alongX ? 3.4 : 1.8) && Math.abs(v.z - h.bay.z) < (h.bay.alongX ? 1.8 : 3.4)) ?? null;
       if (inBay !== h.stored) {
         h.stored = inBay;
-        save.garage[h.id] = inBay ? { kind: inBay.model.style.kind, body: inBay.model.style.body, dmg: Math.round(inBay.dmg) } : null;
+        save.garage[h.id] = inBay ? { kind: inBay.model.style.kind, body: inBay.model.style.body, dmg: Math.round(inBay.dmg), id: inBay.model.style.id } : null;
         writeSave(save);
         if (inBay) { inBay.taken = 0; inBay.name = 'YOURS'; toast('STORED IN THE GARAGE', `IT'LL BE HERE NEXT TIME · ${h.name}`, 1800); Sound.sfx('clang', 0.4, 0.7); }
       }
@@ -1713,7 +1721,7 @@ async function boot() {
     const t = Math.floor(save.played), hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60);
     const rows: [string, string][] = [
       ['TIME IN THE CITY', `${hh}H ${String(mm).padStart(2, '0')}M`], ['WALKED', `${(save.walked / 1609).toFixed(1)} MI`], ['DROVE', `${(save.drove / 1609).toFixed(1)} MI`],
-      ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['GOLD CANS', `${save.cans.length}/${cans.length}`], ['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`], ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)], ['TIPS PICKED UP', `$${save.tips}`], ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`],
+      ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['RIDES LIST', `${save.driven.filter((d) => COLLECTIBLE.some((c) => c.id === d)).length}/${COLLECTIBLE.length}`], ['GOLD CANS', `${save.cans.length}/${cans.length}`], ['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`], ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)], ['TIPS PICKED UP', `$${save.tips}`], ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`],
       ['RIB RUNS', String(save.runs)], ['BEST RIB RUN', `$${save.bestRun}`], ['BEST SKATE JAM', save.bestJam.toLocaleString()], ['BEST COMBO', save.bestCombo.toLocaleString()],
       ['HIGHEST HEAT', String(save.maxHeat)], ['TIMES WRITTEN UP', String(save.writeups)], ['CAR WASHES', String(save.washes)],
       ['PLACES OWNED', `${save.owned.length}/${HOMES.length}`], ['CASH EARNED', `$${save.earned}`], ['CASH ON HAND', `$${save.cash}`],
@@ -2256,7 +2264,9 @@ async function boot() {
   }
   function driveCar(dt: number) {
     const car = cur;
-    const H = HANDLING[car.model.style.kind] ?? HANDLING.sedan;
+    const spec = specOf(car.model.style);
+    const H = spec ? spec.h : HANDLING[car.model.style.kind] ?? HANDLING.sedan;
+    const brakeK = spec?.h.brake ?? 1, loose = spec?.h.loose ?? 0;
     const two = isTwo(car.model.style.kind), boat = isBoat(car.model.style.kind);
     // damage: a smoking engine is slower, a flat pulls to one side, a dead engine doesn't go at all
     const hurtK = car.dead ? 0 : car.dmg >= 70 ? 0.7 : car.dmg >= 40 ? 0.9 : 1;
@@ -2267,7 +2277,7 @@ async function boot() {
     const steer = Math.max(-1, Math.min(1, Input.x + pull));
     if (car.dead) { if (thr > 0.3 && Math.random() < dt * 2) { Sound.sfx('whiff', 0.3, 0.6); toast('ENGINE\'S DONE', 'THIS ONE ISN\'T GOING ANYWHERE. GRAB ANOTHER RIDE.', 1500); } }
     else if (thr > 0.05) car.v += (car.v < 0 ? 22 : acc * (1 - Math.max(0, car.v) / (top * 1.05))) * thr * dt;
-    if (thr < -0.05) car.v += (car.v > 0.5 ? -24 : -7) * -thr * dt * (car.v > -8 ? 1 : 0) * (car.dead && car.v <= 0.5 ? 0 : 1);
+    if (thr < -0.05) car.v += (car.v > 0.5 ? -24 * brakeK : -7) * -thr * dt * (car.v > -8 ? 1 : 0) * (car.dead && car.v <= 0.5 ? 0 : 1);
     else if ((thr <= 0.05 || car.dead) && !car.air) car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), (car.dead ? 6 : 3.5) * dt);
     if (hand) car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), 16 * dt);
     car.v = Math.max(-8, Math.min(Math.max(top, 0.01), car.v));
@@ -2278,7 +2288,10 @@ async function boot() {
     // the tires only hold so much: turning hands some of the speed to a sideways slide that the grip pulls back in.
     // the handbrake lets go of the back and the car swings around.
     car.lat += car.v * rate * dt;
-    const hold = (hand ? 1.3 : 9 * H.grip) * (car.flat >= 0 ? 0.75 : 1) * (1 - wet * 0.35);
+    // a loose rear end: on the throttle at speed the back lets go a little (muscle cars)
+    const kick = loose * Math.max(0, thr) * Math.min(1, Math.max(0, car.v - 6) / 10);
+    const hold = (hand ? 1.3 : 9 * H.grip * (1 - kick * 0.6)) * (car.flat >= 0 ? 0.75 : 1) * (1 - wet * 0.35);
+    if (kick > 0 && Math.abs(car.steer) > 0.3) car.lat += car.steer * kick * car.v * 0.35 * dt;
     car.lat *= Math.exp(-dt * hold);
     car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), Math.abs(car.lat) * 0.12 * dt);
     save.drove += Math.abs(car.v) * dt;
@@ -2443,7 +2456,11 @@ async function boot() {
     tune(station);
     camYaw = v.yaw + Math.PI;
     if (isTwo(v.model.style.kind) || isBoat(v.model.style.kind)) v.doorT = 0;
-    const nm = v.model.style.name ?? FAMILY_NAMES[v.model.style.kind], fam = FAMILY_NAMES[v.model.style.kind], tip = RIDE_TIPS[v.model.style.kind] ?? '';
+    const spec = specOf(v.model.style);
+    const nm = v.model.style.name ?? FAMILY_NAMES[v.model.style.kind], fam = spec ? CAT_NAMES[spec.cat] : FAMILY_NAMES[v.model.style.kind], tip = spec ? spec.tip : RIDE_TIPS[v.model.style.kind] ?? '';
+    // the RIDES list: every roster slot you've driven
+    const rid = spec?.id ?? (v.cannon ? 'engine-9' : '');
+    if (rid && !save.driven.includes(rid)) { save.driven.push(rid); writeSave(save); if (!v.cannon) setTimeout(() => toast('NEW RIDE', `${nm} · ${save.driven.length}/${COLLECTIBLE.length} ON THE RIDES LIST`, 1800), 2100); }
     if (!v.home && v.name === 'PARKED') toast(isTwo(v.model.style.kind) ? 'KEY WAS IN IT' : 'KEYS WERE IN THE VISOR', `${nm} · ${fam} · ${tip}. THE OWNER WAVED FROM THE PORCH. BRING IT BACK!`, 2600);
     else if (!v.home && !v.cannon) toast(nm, `${fam} · ${tip}`, 2000);
   }

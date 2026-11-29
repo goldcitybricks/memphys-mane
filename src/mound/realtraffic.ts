@@ -7,8 +7,9 @@ import { ROADS } from './layout';
 import { animateWalk, type Rig } from './models';
 import { addRider, isTwo, makeVehicle } from './vehicles';
 import { rng } from './textures';
-import { STYLES, Traffic, type Car, type Ped, type PedKind } from './traffic';
-import type { RealData } from './real';
+import { pickStyle, Traffic, type Car, type Ped, type PedKind } from './traffic';
+import { REAL_ZONES, type RealData } from './real';
+import { nearestZone } from './roster';
 import type { Pt, StreetNav } from './nav';
 
 const R = rng(901);
@@ -104,13 +105,15 @@ export class RealTraffic extends Traffic implements StreetNav {
     c.model.root.position.set(c.x, 0, c.z); c.model.root.rotation.set(0, c.yaw, 0);
   }
   override spawn(fx = NaN, fz = NaN): Car {
-    const style = STYLES[this.n++ % STYLES.length];
-    const model = makeVehicle(style);
+    const cx = Number.isNaN(fx) ? this.fx : fx, cz = Number.isNaN(fz) ? this.fz : fz;
+    const l = this.pick(this.grid, cx, cz, Number.isNaN(fx) ? 20 : this.carR[1] * 0.42, this.carR[1]) ?? { ri: this.firstDrivable(), dr: 1, s: 1 };
+    // who's on this street: the district, the street's own name and the hour pick the ride
+    const q = this.at(l.ri, l.dr, l.s);
+    const style = pickStyle(this.n++, nearestZone(REAL_ZONES, q.x, q.z), this.D.roads[l.ri].n ?? '', R);
+    const model = makeVehicle(style, this.n);
     if (isTwo(style.kind)) addRider(model, this.n * 17 + 3);
     this.scene.add(model.root);
     const c = { model, road: ROADS[0], dir: 1, t: 0, lane: 0, speed: 0, max: 10, x: 0, z: 0, yaw: 0, bump: 0, honkAt: 0, aether: style.kind === 'aether', hold: 0, pull: 0, ri: 0, dr: 1, s: 0, off: 0 } as RCar;
-    const cx = Number.isNaN(fx) ? this.fx : fx, cz = Number.isNaN(fz) ? this.fz : fz;
-    const l = this.pick(this.grid, cx, cz, Number.isNaN(fx) ? 20 : this.carR[1] * 0.42, this.carR[1]) ?? { ri: this.firstDrivable(), dr: 1, s: 1 };
     this.place(c, l);
     this.cars.push(c);
     return c;
