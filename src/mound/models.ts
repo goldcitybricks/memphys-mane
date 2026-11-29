@@ -84,7 +84,7 @@ export function makeMane(): Rig {
   const armL = hoseLimb(0.36, 0.028, 0.05, makeGlove(1)), armR = hoseLimb(0.36, 0.028, -0.05, makeGlove(-1));
   // the arms stand off the can a little, like the drawing
   armL.position.set(0.36, 0.93, 0); armR.position.set(-0.36, 0.93, 0);
-  armL.rotation.z = 0.32; armR.rotation.z = -0.32;
+  armL.rotation.z = armL.userData.rz = 0.32; armR.rotation.z = armR.userData.rz = -0.32;
   body.add(armL, armR);
   const legL = hoseLimb(0.26, 0.032, 0.02, makeSneaker()), legR = hoseLimb(0.26, 0.032, -0.02, makeSneaker());
   legL.position.set(0.13, 0.36, 0); legR.position.set(-0.13, 0.36, 0);

@@ -467,7 +467,7 @@ async function boot() {
 
   // ---------- the loop
   let last = performance.now();
-  let fps = 60, quality = 1, timeScale = 1, peopleDt = 0;
+  let fps = 60, quality = 1, timeScale = 1, peopleDt = 0, idleT = 0;
   function frame(now: number) {
     requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -546,7 +546,15 @@ async function boot() {
       mane.root.position.set(P.x, P.y, P.z); mane.root.rotation.set(0, P.yaw, 0);
       mane.body.rotation.set(0, 0, 0);
       animateWalk(mane, P.phase, P.grounded ? Math.min(1, speed / 5) : 0.3, 0.08);
-      for (const l of [mane.legL, mane.legR, mane.armL, mane.armR]) l.rotation.z = 0;
+      for (const l of [mane.legL, mane.legR, mane.armL, mane.armR]) l.rotation.z = l.userData.rz ?? 0;
+      // stand still a few seconds and Mane gives a wave, like the mascot art
+      idleT = P.grounded && speed < 0.2 ? idleT + dt : 0;
+      const wv = idleT > 4 ? (idleT - 4) % 9 : 9;
+      if (wv < 2.2) {
+        const up = Math.min(1, wv / 0.3, (2.2 - wv) / 0.3);
+        mane.armL.rotation.z = (mane.armL.userData.rz ?? 0) + up * (2.3 + Math.sin(wv * 14) * 0.28);
+        mane.armL.rotation.x = 0;
+      }
       if (!P.grounded) { mane.legL.rotation.x = -0.6; mane.legR.rotation.x = 0.4; mane.armL.rotation.x = -2.4; mane.armR.rotation.x = -2.4; }
       blasters(dt, now);
 
@@ -1849,7 +1857,7 @@ async function boot() {
     mode = 'foot'; board.root.visible = false;
     P.x = sk.x; P.z = sk.z; P.y = sk.y; P.vy = 0; P.grounded = true; P.yaw = sk.yaw;
     mane.body.rotation.set(0, 0, 0); mane.body.position.y = 0;
-    for (const l of [mane.legL, mane.legR, mane.armL, mane.armR]) l.rotation.set(0, 0, 0);
+    for (const l of [mane.legL, mane.legR, mane.armL, mane.armR]) l.rotation.set(0, 0, l.userData.rz ?? 0);
     showWeapon();
   }
   function skateEvent(e: { kind: string; text: string; pts?: number }) {
@@ -2250,6 +2258,7 @@ async function boot() {
     enterCar: () => enterCar(blue), enterVeh: (v: Veh) => enterCar(v), exitCar, startRun, startJam, boardOn, boardOff, takeRide, camera, renderer, scene,
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },
     heat, addHeat, washes, fits, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; },
+    get idleT() { return idleT; }, set idleT(v: number) { idleT = v; },
     damage, flatTire, repair, blue, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
     setTime: (h: number) => { gameMin = h * 60; }, setWeather: (w: Weather) => { weather = w; weatherT = 9999; }, get wet() { return wet; }, set wet(v: number) { wet = v; }, get rainK() { return rainK; }, set rainK(v: number) { rainK = v; cloudK = v; },
     simDrive: (n: number, thr: number, steer: number, hand = false) => { if (hand) Input.press('brake'); for (let i = 0; i < n; i++) { Input.y = thr; Input.x = steer; driveCar(1 / 60); } if (hand) Input.release('brake'); Input.x = 0; Input.y = 0; const c = cur; return { x: +c.x.toFixed(1), z: +c.z.toFixed(1), v: +c.v.toFixed(1), lat: +c.lat.toFixed(2), yaw: +c.yaw.toFixed(2), dmg: Math.round(c.dmg), flat: c.flat, door: +c.doorOpen.toFixed(2), dead: c.dead }; },
