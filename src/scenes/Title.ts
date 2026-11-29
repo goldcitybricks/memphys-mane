@@ -36,10 +36,36 @@ export class Title extends Phaser.Scene {
     // missions unlock as you clear the one before (?play=2 style links open any of them)
     const open = MISSIONS.filter((m, i) => m.available && (i === 0 || !!Save.get(MISSIONS[i - 1].id)));
     const picker = open.length > 1;
-    const start = px(this, W / 2, 194, picker ? 'PICK A MISSION' : isTouch() ? 'TAP TO START' : 'PRESS ENTER OR CLICK', COLORS.goldHi).setOrigin(0.5);
+    const start = px(this, W / 2, 194, 'CHOOSE A MODE', COLORS.goldHi).setOrigin(0.5);
     this.tweens.add({ targets: start, alpha: 0.25, duration: 500, yoyo: true, repeat: -1 });
     this.picked = picker ? open[open.length - 1].scene : 'Mission1';
-    if (picker) {
+    // first choice: ARCADE MODE (the side-scrolling missions, from Mission 1) or OPEN WORLD (3D Orange Mound, mound.html)
+    let stage: 'mode' | 'missions' = 'mode';
+    const modeCards: Phaser.GameObjects.GameObject[] = [];
+    const modeCard = (x: number, title: string, sub: string, hot: boolean, onPick: () => void) => {
+      const c = this.add.rectangle(x, 140, 124, 40, 0x0b0f26, 0.88).setStrokeStyle(1, hot ? COLORS.goldHi : COLORS.gold).setInteractive({ useHandCursor: true });
+      const t = px(this, x, 128, title, COLORS.goldHi).setOrigin(0.5, 0);
+      const st = px(this, x, 142, sub, 0xffffff).setOrigin(0.5, 0);
+      c.on('pointerdown', (_p: unknown, _x: unknown, _y: unknown, e: Phaser.Types.Input.EventData) => { e.stopPropagation(); onPick(); });
+      modeCards.push(c, t, st);
+    };
+    const pickArcade = () => {
+      if (stage !== 'mode' || this.started) return;
+      if (!picker) { this.go('Mission1'); return; }
+      // missions already cleared: show the picker
+      stage = 'missions'; modeCards.forEach((o) => o.destroy()); start.setText('PICK A MISSION'); showMissions();
+    };
+    const pickWorld = () => {
+      if (this.started) return; this.started = true;
+      Audio.sfx(this, 'select', { volume: 0.7 }); this.cameras.main.fadeOut(300, 0, 0, 0);
+      this.time.delayedCall(320, () => { window.location.href = 'mound.html'; });
+    };
+    modeCard(W / 2 - 92, 'ARCADE MODE', picker ? 'THE MISSIONS' : 'START AT MISSION 1', true, pickArcade);
+    modeCard(W / 2 + 92, 'OPEN WORLD', '3D ORANGE MOUND', false, pickWorld);
+    this.input.keyboard?.on('keydown-A', pickArcade);
+    this.input.keyboard?.on('keydown-O', pickWorld);
+    this.input.keyboard?.on('keydown-B', pickWorld);
+    const showMissions = () => {
       // the newest mission gets the big card on the right (and ENTER); the earlier ones stack on the left
       const card = (m: (typeof open)[number], x: number, y: number, w: number, h: number, newest: boolean) => {
         const c = this.add.rectangle(x, y, w, h, 0x0b0f26, 0.85).setStrokeStyle(1, newest ? COLORS.goldHi : COLORS.gold).setInteractive({ useHandCursor: true });
@@ -51,16 +77,7 @@ export class Title extends Phaser.Scene {
       const rowH = older.length > 2 ? 24 : 30;
       older.forEach((m, i) => card(m, W / 2 - 92, 146 - ((older.length - 1) * rowH) / 2 + i * rowH, 120, rowH - 3, false));
       card(open[open.length - 1], W / 2 + 92, 146, 120, 34, true);
-    }
-
-    // beat the game and the free-roam bonus opens: a 3D Orange Mound and Midtown on its own page (mound.html)
-    if (Save.get('m10-the-source')) {
-      const bonus = px(this, W / 2, 99, '> BONUS: FREE ROAM ORANGE MOUND <', COLORS.goldHi).setOrigin(0.5).setInteractive({ useHandCursor: true });
-      this.tweens.add({ targets: bonus, alpha: 0.4, duration: 700, yoyo: true, repeat: -1 });
-      const goBonus = () => { if (this.started) return; this.started = true; Audio.sfx(this, 'select', { volume: 0.7 }); this.cameras.main.fadeOut(300, 0, 0, 0); this.time.delayedCall(320, () => { window.location.href = 'mound.html'; }); };
-      bonus.on('pointerdown', (_p: unknown, _x: unknown, _y: unknown, e: Phaser.Types.Input.EventData) => { e.stopPropagation(); goBonus(); });
-      this.input.keyboard?.on('keydown-B', goBonus);
-    }
+    };
 
     const best = Save.get('m1-the-sip');
     if (best) px(this, 6, 4, `BEST ${String(best.bestScore).padStart(6, '0')}`, 0x9aa0c0);
@@ -83,10 +100,11 @@ export class Title extends Phaser.Scene {
     this.scale.on('resize', relayout);
     this.events.once('shutdown', () => this.scale.off('resize', relayout));
 
-    this.input.on('pointerdown', () => { if (!picker) this.go(); });
-    this.input.keyboard?.on('keydown-ENTER', () => this.go());
-    this.input.keyboard?.on('keydown-SPACE', () => this.go());
-    this.input.keyboard?.on('keydown-Z', () => this.go());
+    // ENTER/SPACE/Z: Arcade Mode first, then the newest mission
+    const enter = () => { if (stage === 'mode') pickArcade(); else this.go(); };
+    this.input.keyboard?.on('keydown-ENTER', enter);
+    this.input.keyboard?.on('keydown-SPACE', enter);
+    this.input.keyboard?.on('keydown-Z', enter);
     // music starts after the first tap (browsers require a gesture)
     this.input.once('pointerdown', () => Audio.music(this, 'music_backdoor', 0.35));
   }

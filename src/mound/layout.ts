@@ -88,3 +88,11 @@ export function crossings(r: Road): number[] {
   }
   return out.sort((a, b) => a - b);
 }
+
+// the traffic lights all run one cycle: east-west streets go first, then north-south
+export const SIGNAL_CYCLE = 24;
+export function signalAt(axis: 'x' | 'z', t: number): 'g' | 'y' | 'r' {
+  const u = ((t % SIGNAL_CYCLE) + SIGNAL_CYCLE) % SIGNAL_CYCLE;
+  if (axis === 'x') return u < 9.5 ? 'g' : u < 12 ? 'y' : 'r';
+  return u < 12 ? 'r' : u < 21.5 ? 'g' : 'y';
+}
