@@ -1,0 +1,59 @@
+<!doctype html><meta charset="utf-8">
+<script type="importmap">{"imports":{"three":"./three/build/three.module.js","three/addons/":"./three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MeshoptSimplifier } from './node_modules/meshoptimizer/meshopt_simplifier.module.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+const KEEP = ['Idle', 'Walk', 'Victory', 'SitDown', 'PickUp', 'RecieveHit', 'Defeat'];
+window.convert = async (name, outName, withClips, ratio = 1) => {
+  await MeshoptSimplifier.ready;
+  let tris = [0, 0];
+  const o = await new FBXLoader().loadAsync('fbx/' + name + '.fbx');
+  o.name = 'Person';
+  const drop = [];
+  o.traverse((c) => {
+    if (c.isMesh) {
+      const ms = Array.isArray(c.material) ? c.material : [c.material];
+      c.material = (Array.isArray(c.material) ? ms : [ms[0]]).map((m) => { const n = new THREE.MeshStandardMaterial({ name: m.name, color: m.color, roughness: 0.85, metalness: 0, flatShading: true }); return n; });
+      if (!Array.isArray(c.material) && c.material.length === 1) c.material = c.material[0];
+      // keep only position, normal, skinning
+      for (const k of Object.keys(c.geometry.attributes)) if (!['position', 'skinIndex', 'skinWeight'].includes(k)) c.geometry.deleteAttribute(k);
+      const g0 = c.geometry.index ? c.geometry.toNonIndexed() : c.geometry;
+      const groups = g0.groups.length ? g0.groups : [{ start: 0, count: g0.attributes.position.count, materialIndex: 0 }];
+      const nm = Array.isArray(c.material) ? c.material.length : 1;
+      // reorder triangles so each material is one run
+      const order = []; const runs = [];
+      for (let mi = 0; mi < nm; mi++) { const st = order.length; for (const gr of groups) if (gr.materialIndex === mi) for (let v = gr.start; v < gr.start + gr.count; v++) order.push(v); runs.push([st, order.length - st, mi]); }
+      const ng = new THREE.BufferGeometry();
+      for (const k of Object.keys(g0.attributes)) { const a = g0.attributes[k]; const arr = new a.array.constructor(order.length * a.itemSize); order.forEach((v, j) => { for (let q = 0; q < a.itemSize; q++) arr[j * a.itemSize + q] = a.array[v * a.itemSize + q]; }); ng.setAttribute(k, new THREE.BufferAttribute(arr, a.itemSize, a.normalized)); }
+      const g = mergeVertices(ng, 1e-4); runs.forEach(([st, n, mi]) => { if (n) g.addGroup(st, n, mi); });
+      if (ratio < 1) {
+        // lighter bodies for phones: simplify each material's triangles on their own, keeping the seams
+        const idx = new Uint32Array(g.index.array), pos = new Float32Array(g.attributes.position.array);
+        const out = []; const ng2 = [];
+        for (const gr of g.groups) {
+          const sub = idx.slice(gr.start, gr.start + gr.count);
+          const [res, err] = MeshoptSimplifier.simplify(sub, pos, 3, Math.max(3, Math.floor(gr.count * ratio / 3) * 3), 0.02, ['LockBorder']);
+          ng2.push([out.length, res.length, gr.materialIndex]); out.push(...res);
+        }
+        tris[0] += idx.length / 3; tris[1] += out.length / 3;
+        // drop the vertices nothing uses any more
+        const ix = new Uint32Array(out); const [remap, unique] = MeshoptSimplifier.compactMesh(ix);
+        for (const k of Object.keys(g.attributes)) { const a = g.attributes[k], sz = a.itemSize; const arr = new a.array.constructor(unique * sz); for (let v = 0; v < remap.length; v++) { const nv = remap[v]; if (nv === 0xffffffff) continue; for (let q = 0; q < sz; q++) arr[nv * sz + q] = a.array[v * sz + q]; } g.setAttribute(k, new THREE.BufferAttribute(arr, sz, a.normalized)); }
+        out.length = 0; out.push(...ix);
+        g.setIndex(new THREE.BufferAttribute(new Uint32Array(out), 1)); g.clearGroups(); ng2.forEach(([st, n, mi]) => g.addGroup(st, n, mi));
+      }
+      c.geometry = g;
+    }
+    if (c.isLight || c.isCamera) drop.push(c);
+  });
+  drop.forEach((c) => c.parent.remove(c));
+  const clips = withClips ? o.animations.filter((a) => KEEP.includes(a.name.split('|')[1])).map((a) => { a.name = a.name.split('|')[1]; return a; }) : [];
+  const buf = await new GLTFExporter().parseAsync(o, { binary: true, animations: clips, onlyVisible: false });
+  await fetch('/out/' + outName + '.glb', { method: 'POST', body: buf });
+  return [outName, buf.byteLength, clips.map((c) => c.name), tris];
+};
+window.ready = true;
+</script>

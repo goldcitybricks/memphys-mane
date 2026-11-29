@@ -2,11 +2,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { maneTex, memphysCanTex, signTex } from './textures';
+import { makeSkinned, walkSkinned, type PersonOpts, type SkinState } from './people';
 
 const lam = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0, ...o });
 const shade = <T extends THREE.Object3D>(o: T) => { o.traverse((c) => { if ((c as THREE.Mesh).isMesh) { c.castShadow = true; c.receiveShadow = true; } }); return o; };
 
-export interface Rig { root: THREE.Group; body: THREE.Group; armL: THREE.Object3D; armR: THREE.Object3D; legL: THREE.Object3D; legR: THREE.Object3D; glow?: THREE.Mesh }
+export interface Rig { root: THREE.Group; body: THREE.Group; armL: THREE.Object3D; armR: THREE.Object3D; legL: THREE.Object3D; legR: THREE.Object3D; glow?: THREE.Mesh; skin?: SkinState }
 
 // MEMPHYS Mane: a cream can with a gold grill, rubber-hose arms, white gloves, gold kicks. About 1.3 m tall.
 export function makeMane(): Rig {
@@ -42,7 +43,10 @@ export function makeMane(): Rig {
 }
 
 // people on the sidewalks: rounded limbs, a hoodie or tee, a head with hair or a cap
-export function makePerson(seed: number, opts: { skin?: string; top?: string; apron?: boolean; cap?: string | null; scale?: number; pants?: string } = {}): Rig {
+// (once the rigged people have loaded, those are used instead: see people.ts)
+export function makePerson(seed: number, opts: PersonOpts = {}): Rig {
+  const sk = makeSkinned(seed, opts);
+  if (sk) return sk;
   const r = (n: number) => { seed = (seed * 9301 + 49297) % 233280; return Math.floor((seed / 233280) * n); };
   const skin = opts.skin ?? ['#6b4226', '#8d5a35', '#3e2516', '#a86a40', '#5a3820', '#c89070', '#4e2f1b'][r(7)];
   const top = opts.top ?? ['#8e2430', '#5d6270', '#3e5b3a', '#2a5bb8', '#f5c542', '#e8e8ee', '#4a2f6b', '#e07030', '#1a1a22', '#c8c0b0'][r(10)];
@@ -103,6 +107,7 @@ export function makeDog(): Rig {
 
 // walk cycle: phase in radians, amount 0..1
 export function animateWalk(r: Rig, phase: number, amount: number, bob = 0.05) {
+  if (r.skin) { walkSkinned(r, phase, amount); return; }
   const s = Math.sin(phase) * amount;
   r.legL.rotation.x = s * 0.8; r.legR.rotation.x = -s * 0.8;
   r.armL.rotation.x = -s * 0.7; r.armR.rotation.x = s * 0.7;

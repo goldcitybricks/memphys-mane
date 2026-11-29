@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { ROADS, SIDEWALK, crossings, signalAt, type Road } from './layout';
 import { animateWalk, makePerson, type CarModel, type CarStyle, type Rig } from './models';
+import { setPose } from './people';
 import { addRider, isTwo, makeVehicle } from './vehicles';
 import { rng } from './textures';
 
@@ -19,9 +20,12 @@ export interface Car {
 }
 
 export type PedKind = 'resident' | 'skater' | 'fan';
-export interface Ped { kind: PedKind; rig: Rig; road: Road; side: 1 | -1; t: number; dir: 1 | -1; speed: number; x: number; z: number; yaw: number; hop: number; hopX: number; hopZ: number; phase: number; say: number; wet: number; flee: number }
+export interface Ped { kind: PedKind; rig: Rig; road: Road; side: 1 | -1; t: number; dir: 1 | -1; speed: number; x: number; z: number; yaw: number; hop: number; hopX: number; hopZ: number; phase: number; say: number; wet: number; flee: number; down: number; knX: number; knZ: number }
 
 const R = rng(240);
+const KNOCK = 2.6;
+// lying there: the rigged people idle (legs still), the simple ones keep still
+function walkSkinnedOrStill(r: Rig) { if (r.skin) animateWalk(r, 0, 0); }
 export const STYLES: CarStyle[] = [
   { body: '#6a6a72', kind: 'sedan' }, { body: '#1a1a22', kind: 'suv' }, { body: '#b8b8c0', kind: 'sedan' },
   { body: '#8e2430', kind: 'coupe' }, { body: '#e8e8ee', kind: 'aether' }, { body: '#3e5b3a', kind: 'boxy' },
@@ -81,10 +85,29 @@ export class Traffic {
     return c;
   }
   // the player took this one: it leaves traffic (the model stays in the scene)
+  // somebody Mane slapped: they land on their back, see stars a second, then get up grumbling
+  onUp: (p: Ped) => void = () => {};
+  knock(p: Ped, fromX: number, fromZ: number) {
+    const d = Math.hypot(p.x - fromX, p.z - fromZ) || 1;
+    p.knX = (p.x - fromX) / d; p.knZ = (p.z - fromZ) / d;
+    p.yaw = Math.atan2(-p.knX, -p.knZ); // facing Mane, so they go over backward
+    p.down = KNOCK; p.wet = 0; p.hop = 0;
+  }
+  private tumble(p: Ped, dt: number) {
+    const e = KNOCK - p.down;
+    let tilt: number;
+    if (e < 0.35) { const k = e / 0.35; tilt = -1.45 * k * k; p.x += p.knX * dt * 3; p.z += p.knZ * dt * 3; setPose(p.rig, 'flinch'); }
+    else if (e < 1.8) { tilt = -1.45 + (e < 0.55 ? Math.sin(((e - 0.35) / 0.2) * Math.PI) * 0.18 : 0); setPose(p.rig, 'walk'); walkSkinnedOrStill(p.rig); p.rig.armL.rotation.x = -2.7 + Math.sin(e * 9) * 0.25; p.rig.armR.rotation.x = -2.7 - Math.sin(e * 9) * 0.25; }
+    else { const k = Math.min(1, (e - 1.8) / 0.8); tilt = -1.45 * (1 - k) * (1 - k); p.rig.armL.rotation.x = p.rig.armR.rotation.x = -0.6 * (1 - k); }
+    p.rig.body.rotation.x = tilt;
+    p.rig.body.position.y = 0.14 * (-tilt / 1.45);
+    p.rig.root.position.set(p.x, 0, p.z); p.rig.root.rotation.y = p.yaw;
+    if (p.down <= 0) { p.rig.body.rotation.x = 0; p.rig.body.position.y = 0; p.rig.armL.rotation.x = p.rig.armR.rotation.x = 0; p.flee = 2.5; this.onUp(p); }
+  }
   remove(c: Car) { const i = this.cars.indexOf(c); if (i >= 0) this.cars.splice(i, 1); }
   addPed(rig: Rig, road: Road, side: 1 | -1, x: number, z: number) {
     const t = Number.isNaN(x) ? road.a + 10 + R() * (road.b - road.a - 20) : road.axis === 'x' ? x : z;
-    const p: Ped = { kind: 'resident', rig, road, side, t, dir: R() < 0.5 ? 1 : -1, speed: 1.1 + R() * 0.6, x: Number.isNaN(x) ? 0 : x, z: Number.isNaN(z) ? 0 : z, yaw: 0, hop: 0, hopX: 0, hopZ: 0, phase: R() * 6, say: 0, wet: 0, flee: 0 };
+    const p: Ped = { kind: 'resident', rig, road, side, t, dir: R() < 0.5 ? 1 : -1, speed: 1.1 + R() * 0.6, x: Number.isNaN(x) ? (road.axis === 'x' ? t : road.c + side * (road.w / 2 + SIDEWALK / 2)) : x, z: Number.isNaN(z) ? (road.axis === 'x' ? road.c + side * (road.w / 2 + SIDEWALK / 2) : t) : z, yaw: 0, hop: 0, hopX: 0, hopZ: 0, phase: R() * 6, say: 0, wet: 0, flee: 0, down: 0, knX: 0, knZ: 0 };
     this.peds.push(p);
     return p;
   }
@@ -160,6 +183,7 @@ export class Traffic {
     }
 
     for (const p of this.peds) {
+      if (p.down > 0) { p.down = Math.max(0, p.down - dt); this.tumble(p, dt); continue; }
       if (p.hop > 0) {
         // jumping out of the road
         p.hop = Math.max(0, p.hop - dt);

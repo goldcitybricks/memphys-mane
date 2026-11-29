@@ -2,6 +2,7 @@
 // and boats for the Fairgrounds pond, on top of the seven car shapes in models.ts. All original designs.
 import * as THREE from 'three';
 import { makeCar, makePerson, optimizeCar, type CarModel, type CarStyle } from './models';
+import { setPose } from './people';
 
 export type Kind = CarStyle['kind'];
 export const TWO_WHEEL = new Set<Kind>(['moto', 'scooter', 'dirt']);
@@ -133,7 +134,9 @@ export function makeVehicle(style: CarStyle): CarModel {
 export function addRider(model: CarModel, seed: number) {
   const r = makePerson(seed, { cap: ['#d43a3a', '#1a1a1e', '#f2f2f2', '#f5c542'][seed % 4] });
   r.root.position.set(0, (model.root.userData.seat ?? 0.8) - 0.92, -0.15);
-  r.legL.rotation.x = r.legR.rotation.x = -1.2; r.armL.rotation.x = r.armR.rotation.x = -1.1;
+  // a rigged rider sits with the hips about 0.35 m above their feet, a little behind where they stood
+  if (r.skin) { setPose(r, 'sit'); r.root.position.y = (model.root.userData.seat ?? 0.8) - 0.33; r.root.position.z = 0.05; } else r.legL.rotation.x = r.legR.rotation.x = -1.2;
+  r.armL.rotation.x = r.armR.rotation.x = -1.1;
   model.root.add(r.root); model.root.userData.rider = r.root;
   return r;
 }
