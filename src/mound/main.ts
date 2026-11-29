@@ -16,12 +16,15 @@ import { animateWalk, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, make
 import { loadAssets, SUN_DIR } from './assets';
 import { AMMO, BLASTERS, CARRY, Water, blasterIcons, makeAmmoCan, makeBlaster, makePack, type AmmoType, type WetHit } from './blasters';
 import { JAM_SPOT, Skater, heightAt, makeBoard } from './skate';
+import { HEAT_MAX, HEAT_TITLES, Heat, type Unit } from './heat';
+import { BigMap, type MapIcon } from './bigmap';
+import { ROADS, type Road } from './layout';
 
 const $ = (id: string) => document.getElementById(id)!;
 const MOUND_SAVE = 'memphys-mane:v1:mound';
 
-interface MoundSave { cans: number[]; bestRun: number; runs: number; bestJam: number; bestCombo: number; soaked: number; cash: number; carried: number[] }
-const EMPTY: MoundSave = { cans: [], bestRun: 0, runs: 0, bestJam: 0, bestCombo: 0, soaked: 0, cash: 0, carried: [0] };
+interface MoundSave { cans: number[]; bestRun: number; runs: number; bestJam: number; bestCombo: number; soaked: number; cash: number; carried: number[]; fit: string; maxHeat: number }
+const EMPTY: MoundSave = { cans: [], bestRun: 0, runs: 0, bestJam: 0, bestCombo: 0, soaked: 0, cash: 0, carried: [0], fit: '', maxHeat: 0 };
 function readSave(): MoundSave { try { return { ...EMPTY, ...JSON.parse(localStorage.getItem(MOUND_SAVE) || '{}') }; } catch { return { ...EMPTY }; } }
 function writeSave(s: MoundSave) { try { localStorage.setItem(MOUND_SAVE, JSON.stringify(s)); } catch { /* private mode */ } }
 // Open World is picked from the title screen and always open (it used to unlock after Mission 10)
@@ -98,6 +101,9 @@ async function boot() {
   let mode: 'foot' | 'car' | 'board' = 'foot';
   let maneMode = 0; // seconds of the gold glow (faster on foot and in the car)
 
+  // car washes: drive through with the patrol on you to shake them (and get a fresh coat of paint)
+  const roadNamed = (n: string) => ROADS.find((r) => r.name === n)!;
+  const WASH_SPOTS: [Road, number][] = [[roadNamed('HOLLYWOOD ST'), 235], [roadNamed('CENTRAL AVE'), -270], [roadNamed('AIRWAYS BLVD'), -200]];
   const vehicles: Veh[] = [];
   const addVeh = (model: CarModel, x: number, z: number, yaw: number, name: string, home = false) => {
     const v: Veh = { model, x, z, yaw, v: 0, steer: 0, roll: 0, pitch: 0, name, home, taken: 0 };
@@ -109,7 +115,7 @@ async function boot() {
   let cur: Veh = blue; // the car you're in, or last drove
   // cars parked at the curbs (from the videos: Cooper-Young and the Square are lined with them)
   {
-    const avoid = [...world.deliveries, world.runStart, world.pitCounter, { x: 337, z: 145 }];
+    const avoid = [...world.deliveries, world.runStart, world.pitCounter, { x: 337, z: 145 }, ...WASH_SPOTS.map(([r, t]) => (r.axis === 'x' ? { x: t, z: r.c } : { x: r.c, z: t }))];
     const spots = world.parking.filter((p) => !avoid.some((a) => Math.hypot(a.x - p.x, a.z - p.z) < 12) && Math.hypot(p.x - 358, p.z - 140) > 40);
     const want = lowSpec ? 12 : 30;
     const step = Math.max(1, spots.length / want);
@@ -300,8 +306,8 @@ async function boot() {
   Input.bindButton($('bSprint'), 'sprint'); Input.bindButton($('bRadio'), 'radio'); Input.bindButton($('bMenu'), 'menu');
   Input.bindButton($('bFire'), 'fire'); Input.bindButton($('bSwap'), 'swap'); Input.bindButton($('bBoard'), 'board');
   const help = isTouch
-    ? 'LEFT THUMB MOVES (AND DRIVES). DRAG THE RIGHT SIDE TO LOOK. ACTION GETS IN CARS AND TALKS. FIRE SOAKS, SWAP CHANGES BLASTERS. BOARD HOPS ON YOUR SKATEBOARD: JUMP TO OLLIE, FLIP AND GRAB IN THE AIR, LAND ON RAILS TO GRIND.'
-    : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · F FIRE · Q SWAP BLASTER · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP, HOLD Q GRAB (Q ON THE GROUND = MANUAL), A/D IN THE AIR SPIN · SHIFT RUN · R RADIO · H HORN · DRAG TO LOOK · ESC PAUSE';
+    ? 'LEFT THUMB MOVES (AND DRIVES). DRAG THE RIGHT SIDE TO LOOK. ACTION GETS IN CARS AND TALKS. FIRE SOAKS, SWAP CHANGES BLASTERS. BOARD HOPS ON YOUR SKATEBOARD: JUMP TO OLLIE, FLIP AND GRAB IN THE AIR, LAND ON RAILS TO GRIND. TAP THE LITTLE MAP FOR THE CITY MAP.'
+    : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · F FIRE · Q SWAP BLASTER · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP, HOLD Q GRAB (Q ON THE GROUND = MANUAL), A/D IN THE AIR SPIN · SHIFT RUN · R RADIO · H HORN · DRAG TO LOOK · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
   $('startHelp').textContent = help; $('menuHelp').textContent = help;
 
   let paused = true;
@@ -315,8 +321,10 @@ async function boot() {
     const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
     if (isTouch) { try { void (el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.()); } catch { /* not allowed */ } }
   });
-  const openMenu = () => { paused = true; $('menu').style.display = 'flex'; $('mSound').textContent = Sound.muted ? 'SOUND OFF' : 'SOUND ON'; Sound.engine(false); };
-  $('mResume').addEventListener('click', () => { paused = false; $('menu').style.display = 'none'; Input.clearPressed(); });
+  const openMenu = () => { paused = true; $('menu').style.display = 'flex'; $('mSound').textContent = Sound.muted ? 'SOUND OFF' : 'SOUND ON'; Sound.engine(false); Sound.siren(0); showBigMap(); };
+  const closeMenu = () => { paused = false; $('menu').style.display = 'none'; Input.clearPressed(); };
+  $('mResume').addEventListener('click', closeMenu);
+  $('mapwrap').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (!paused) openMenu(); });
   $('mSound').addEventListener('click', () => { $('mSound').textContent = Sound.toggleMute() ? 'SOUND OFF' : 'SOUND ON'; });
   document.addEventListener('visibilitychange', () => { if (document.hidden && !paused) openMenu(); });
 
@@ -346,7 +354,8 @@ async function boot() {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     fps = fps * 0.95 + (1 / Math.max(dt, 0.001)) * 0.05;
     Input.poll();
-    if (Input.consume('menu')) { if (paused && $('menu').style.display === 'flex') { paused = false; $('menu').style.display = 'none'; } else if (!paused) openMenu(); }
+    if (Input.consume('menu')) { if (paused && $('menu').style.display === 'flex') closeMenu(); else if (!paused) openMenu(); }
+    if (Input.consume('map')) { if (paused && $('menu').style.display === 'flex') closeMenu(); else if (!paused) openMenu(); }
     timeScale = wheelOpen ? 0.2 : 1;
     if (!paused) step(dt * timeScale, now);
     render(now);
@@ -370,6 +379,7 @@ async function boot() {
     if (mode === 'board') hyd -= dt * 0.12 * (maneMode > 0 ? 0 : 1);
     gameMin = (gameMin + dt) % 1440;
     updatePicks(dt, now);
+    heatStep(dt, now); washStep(dt, now); fitStep(dt, now); waypointStep(dt);
     if (hyd <= 0) thirsty();
     hud();
 
@@ -408,6 +418,7 @@ async function boot() {
       C.resolve(P, 0.42, P.y);
       for (const c of traffic.cars) pushOut(P, c.x, c.z, c.yaw, 0.42);
       for (const v of vehicles) pushOut(P, v.x, v.z, v.yaw, 0.42);
+      for (const u of heat.units) pushOut(P, u.x, u.z, u.yaw, 0.42);
       P.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, P.x)); P.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, P.z));
       mane.root.position.set(P.x, P.y, P.z); mane.root.rotation.set(0, P.yaw, 0);
       mane.body.rotation.set(0, 0, 0);
@@ -452,6 +463,7 @@ async function boot() {
       // traffic and parked cars are solid
       for (const c of traffic.cars) pushOut(sk, c.x, c.z, c.yaw, 0.4);
       for (const v of vehicles) pushOut(sk, v.x, v.z, v.yaw, 0.4);
+      for (const u of heat.units) pushOut(sk, u.x, u.z, u.yaw, 0.4);
       sk.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, sk.x)); sk.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, sk.z));
       for (const e of ev) skateEvent(e);
       sk.apply(mane, board, now / 1000);
@@ -535,6 +547,7 @@ async function boot() {
     const threat = mode === 'car' ? { x: cur.x, z: cur.z, vx: Math.sin(cur.yaw) * cur.v, vz: Math.cos(cur.yaw) * cur.v } : mode === 'board' ? { x: sk.x, z: sk.z, vx: Math.sin(sk.yaw) * sk.v, vz: Math.cos(sk.yaw) * sk.v } : null;
     const others = vehicles.map((v) => ({ x: v.x, z: v.z, r: v === cur && mode === 'car' ? 1.2 : -0.5 }));
     if (mode !== 'car') others.push({ x: P.x, z: P.z, r: 0.5 });
+    for (const u of heat.units) others.push({ x: u.x, z: u.z, r: 1 });
     traffic.update(dt, others,
       (c: Car) => { if (Math.hypot(c.x - P.x, c.z - P.z) < 30) { Sound.sfx(c.aether ? 'recalc' : 'horn', 0.25, c.aether ? 1.3 : 1); say(c.aether ? 'AETHERCAR' : 'DRIVER', c.aether ? 'RECALCULATING...' : 'MOVE, MANE!', () => new THREE.Vector3(c.x, 2.4, c.z), 1800); } },
       (p) => { if (Math.random() < 0.6) say('', DODGE[Math.floor(Math.random() * DODGE.length)], () => new THREE.Vector3(p.x, 2.4, p.z), 1400); }, threat);
@@ -681,6 +694,222 @@ async function boot() {
     toast('MEMPHYS WATER', 'EVERY TANK FULL. HYDRATION FULL. PURE ARTESIAN.', 1800); Sound.sfx('capPop', 0.6); Sound.sfx('pour', 0.4);
   }
 
+  // ---------- HEAT: soak too much of the city and the Bluff City Patrol comes looking
+  const heat = new Heat(scene, C, lowSpec);
+  let heatShown = 0;
+  function addHeat(n: number) {
+    const up = heat.add(n);
+    if (up) {
+      toast(`HEAT ${up}`, HEAT_TITLES[up] + (up === 1 ? ' · STAY OUT OF SIGHT, HIT A CAR WASH, OR GRAB A FRESH FIT' : ''), 2200);
+      Sound.sfx(up >= 5 ? 'horn' : 'blip', 0.45, up >= 5 ? 0.7 : 0.9);
+      if (up > save.maxHeat) { save.maxHeat = up; writeSave(save); }
+    }
+  }
+  function writtenUp() {
+    const fine = Math.min(save.cash, 20 + heat.level * 15);
+    save.cash -= fine; writeSave(save);
+    if (mode === 'car') exitCar(); if (mode === 'board') boardOff();
+    if (run.on) endRun(false); if (jam.on) endJam();
+    for (const i of carried) ammo[i] = Math.floor(ammo[i] / 2);
+    heat.clear(); showWeapon();
+    P.x = 330; P.z = 67; P.y = 0; P.yaw = Math.PI; C.resolve(P, 0.42);
+    toast('WRITTEN UP', `A LONG TALK ABOUT WATER CONSERVATION${fine ? ` · FINE $${fine}` : ''} · TANKS HALF DRAINED`, 4200);
+    say('OFFICER', 'Every drop counts, Mane. Go on home. And hydrate.', () => new THREE.Vector3(P.x + 1, 2.4, P.z), 3800);
+    Sound.sfx('whiff', 0.6);
+  }
+  const heatEl = $('heat');
+  for (let i = 0; i < HEAT_MAX; i++) heatEl.appendChild(document.createElement('i'));
+  function heatHud(now: number) {
+    const blink = heat.cooling && Math.floor(now / 350) % 2 === 0;
+    const key = heat.level * 2 + (blink ? 1 : 0);
+    if (key === heatShown) return; heatShown = key;
+    heatEl.style.display = heat.level ? 'flex' : 'none';
+    Array.from(heatEl.children).forEach((el, i) => el.classList.toggle('on', i < heat.level && !blink));
+  }
+  const hosed = { k: 0, said: 0 };
+  function heatStep(dt: number, now: number) {
+    const a = actorPos();
+    const v = mode === 'car' ? cur.v : mode === 'board' ? sk.v : 0;
+    const yaw = mode === 'car' ? cur.yaw : mode === 'board' ? sk.yaw : P.yaw;
+    hosed.k = 0;
+    const res = heat.update(dt, { x: a.x, z: a.z, inCar: mode === 'car', v, yaw, obstacles: traffic.cars }, {
+      say: (who, line, x, z, ms) => { if (Math.hypot(x - a.x, z - a.z) < 70) say(who, line, () => new THREE.Vector3(x, 2.6, z), ms ?? 1800); },
+      shoot: (x, y, z, dx, dy, dz, sp, o) => water.shoot(x, y, z, dx, dy, dz, sp, o),
+      hosed: (ux, uz, k) => {
+        const dx = a.x - ux, dz = a.z - uz, d = Math.hypot(dx, dz) || 1;
+        const nx = dx / d, nz = dz / d;
+        hosed.k += k;
+        if (mode === 'car') { cur.x += nx * k * 5; cur.z += nz * k * 5; cur.v *= 1 - Math.min(0.5, k * 0.9); }
+        else if (mode === 'board') { sk.x += nx * k * 6; sk.z += nz * k * 6; sk.v *= 1 - Math.min(0.5, k); }
+        else { P.x += nx * k * 7; P.z += nz * k * 7; }
+      },
+      sfx: (n, vol, rate) => Sound.sfx(n, vol, rate),
+    });
+    if (hosed.k > 0 && now > hosed.said) { hosed.said = now + 6000; toast('HOSED DOWN!', 'THE HOSE PUSHES YOU AROUND. KEEP MOVING!', 1300); hyd = Math.min(100, hyd + 4); }
+    if (res === 'caught') writtenUp();
+    // siren: louder the closer the nearest moving unit is
+    let near = Infinity;
+    for (const u of heat.units) if (!u.parked && !u.leave) near = Math.min(near, Math.hypot(u.x - a.x, u.z - a.z));
+    Sound.siren(near < 140 ? (1 - near / 140) * (paused ? 0 : 1) : 0, near < 40);
+    heatHud(now);
+  }
+
+  // car washes (drive through one to lose the heat and get new paint) and Fresh Fit racks (a new hat lowers the heat)
+  const WASH_COST = 25;
+  const signTex = (() => {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#1d2f66'; g.fillRect(0, 0, 512, 128);
+    g.strokeStyle = '#f5c542'; g.lineWidth = 8; g.strokeRect(6, 6, 500, 116);
+    g.fillStyle = '#9fe0ff'; for (let i = 0; i < 14; i++) { g.beginPath(); g.arc(30 + i * 36, 112 - (i % 3) * 10, 9 + (i % 4) * 3, 0, Math.PI * 2); g.fill(); }
+    g.fillStyle = '#fff1a8'; g.font = 'italic 900 56px ui-monospace, Menlo, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('MANE ST SUDS', 256, 52);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+  })();
+  const washes = WASH_SPOTS.map(([r, t]) => {
+    const g = new THREE.Group();
+    const along = r.axis === 'x';
+    const hw = r.w / 2 + 0.4;
+    const frame = new THREE.MeshStandardMaterial({ color: '#f5c542', roughness: 0.4, metalness: 0.3 });
+    const roofM = new THREE.MeshStandardMaterial({ color: '#1d2f66', roughness: 0.5 });
+    for (const a of [-3.5, 3.5]) for (const c of [-hw, hw]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.45, 4.6, 0.45), frame);
+      post.position.set(along ? a : c, 2.3, along ? c : a); post.castShadow = true; g.add(post);
+      C.addCircle(along ? t + a : r.c + c, along ? r.c + c : t + a, 0.35);
+    }
+    const roofG = new THREE.BoxGeometry(along ? 7.6 : hw * 2 + 0.6, 0.5, along ? hw * 2 + 0.6 : 7.6);
+    const roof = new THREE.Mesh(roofG, roofM); roof.position.y = 4.8; roof.castShadow = true; g.add(roof);
+    for (const a of [-3.9, 3.9]) {
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(hw * 1.6, hw * 0.4), new THREE.MeshStandardMaterial({ map: signTex, emissive: '#ffffff', emissiveMap: signTex, emissiveIntensity: 0.35 }));
+      sign.position.set(along ? a : 0, 5.6, along ? 0 : a);
+      sign.rotation.y = along ? (a > 0 ? Math.PI / 2 : -Math.PI / 2) : a > 0 ? 0 : Math.PI;
+      g.add(sign);
+    }
+    const brushM = new THREE.MeshStandardMaterial({ color: '#3a7ae0', roughness: 0.95 });
+    const brushes: THREE.Mesh[] = [];
+    for (const c of [-(r.w / 2 - 0.9), r.w / 2 - 0.9]) {
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 3, 10, 1), brushM);
+      b.position.set(along ? 0 : c, 1.7, along ? c : 0); g.add(b); brushes.push(b);
+      C.addCircle(along ? t : r.c + c, along ? r.c + c : t, 0.5);
+    }
+    g.position.set(along ? t : r.c, 0, along ? r.c : t);
+    scene.add(g);
+    return { r, t, x: g.position.x, z: g.position.z, brushes, inside: false };
+  });
+  const PAINTS = ['#d43a3a', '#2a8a4a', '#f5c542', '#7a3ab8', '#e07030', '#1a1a22', '#e8e8ee', '#2a8ad4', '#b8b8c0', '#8e2430'];
+  function repaint(v: Veh) {
+    const c = PAINTS[Math.floor(Math.random() * PAINTS.length)];
+    const old = new THREE.Color(v.model.style.body);
+    v.model.root.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | THREE.MeshStandardMaterial[] | undefined;
+      for (const mm of Array.isArray(m) ? m : m ? [m] : []) if (mm.color && mm.color.equals(old)) mm.color.set(c);
+    });
+    v.model.style = { ...v.model.style, body: c };
+  }
+  function washStep(dt: number, now: number) {
+    for (const w of washes) {
+      for (const b of w.brushes) b.rotation.y += dt * 9;
+      const a = actorPos();
+      const along = w.r.axis === 'x' ? a.x - w.t : a.z - w.t, across = w.r.axis === 'x' ? a.z - w.r.c : a.x - w.r.c;
+      const inside = mode === 'car' && Math.abs(along) < 3.6 && Math.abs(across) < w.r.w / 2;
+      if (inside) for (let k = 0; k < 3; k++) water.shoot(a.x + (Math.random() - 0.5) * 3, 4.4, a.z + (Math.random() - 0.5) * 3, 0, -1, 0, 4, { size: 0.07, spread: 0.3, npc: true });
+      if (inside && !w.inside) {
+        Sound.sfx('splash', 0.5); Sound.sfx('spray', 0.4);
+        if (!heat.level) toast('MANE ST SUDS', 'FREE RINSE. LOOKING CLEAN, MANE.', 1600);
+        else if (heat.units.some((u) => !u.leave && Math.hypot(u.x - a.x, u.z - a.z) < 30)) toast('THEY SAW YOU PULL IN!', 'LOSE THE PATROL FIRST, THEN COME BACK', 1800);
+        else if (save.cash < WASH_COST) toast(`NEED $${WASH_COST} FOR THE DELUXE`, 'RUN RIBS FOR UNCLE T OR WIN A SKATE JAM', 1800);
+        else {
+          save.cash -= WASH_COST; writeSave(save);
+          repaint(cur); heat.drop(heat.level);
+          toast('FRESH PAINT, NO HEAT', `MANE ST SUDS DELUXE · -$${WASH_COST} · THE PATROL IS LOOKING FOR A DIFFERENT CAR NOW`, 2600);
+          Sound.sfx('ding', 0.6);
+        }
+      }
+      w.inside = inside;
+    }
+    void now;
+  }
+  // Mane's bucket hat: the first Fresh Fit puts one on him, every one after that changes it
+  const hatM = new THREE.MeshStandardMaterial({ color: save.fit || '#f5c542', roughness: 0.85 });
+  const hat = new THREE.Group();
+  { const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.04, 20), hatM); brim.position.y = 1.27; const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.34, 0.24, 18), hatM); crown.position.y = 1.4; hat.add(brim, crown); hat.traverse((o) => (o.castShadow = true)); }
+  hat.visible = !!save.fit; mane.body.add(hat);
+  const FITS = ['#f5c542', '#d43a3a', '#2a8a4a', '#7a3ab8', '#e07030', '#2a8ad4', '#f2e6b8', '#1a1a22'];
+  const FIT_SPOTS: [number, number][] = [[-392.5, -205], [200, 150.5], [-330, 53.5], [60, -7.5], [393, 20]];
+  const fits = FIT_SPOTS.map(([x, z], i) => {
+    const g = new THREE.Group();
+    const m = new THREE.MeshStandardMaterial({ color: FITS[(i * 3 + 1) % FITS.length], roughness: 0.8 });
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.7, 0.1), m); torso.position.y = 1.1; g.add(torso);
+    for (const sx of [-1, 1]) { const sl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.1), m); sl.position.set(sx * 0.4, 1.33, 0); sl.rotation.z = sx * -0.5; g.add(sl); }
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.035, 4, 20), new THREE.MeshBasicMaterial({ color: '#ff8ad8' })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.12; g.add(ring);
+    const p = { x, z }; C.resolve(p, 0.7);
+    g.position.set(p.x, 0, p.z); scene.add(g);
+    return { g, x: p.x, z: p.z, back: 0, color: m.color.getStyle() };
+  });
+  function fitStep(dt: number, now: number) {
+    const a = actorPos();
+    for (const f of fits) {
+      f.g.visible = f.back <= now;
+      if (!f.g.visible) continue;
+      f.g.rotation.y += dt * 1.5;
+      if (mode === 'car' || Math.hypot(a.x - f.x, a.z - f.z) > 1.5) continue;
+      f.back = now + 120000;
+      const c = FITS[Math.floor(Math.random() * FITS.length)];
+      hatM.color.set(c); hat.visible = true; save.fit = c; writeSave(save);
+      const had = heat.level;
+      if (had) heat.drop(2);
+      toast('FRESH FIT', had ? `NEW BUCKET HAT. THE PATROL DOESN'T RECOGNIZE YOU · HEAT ${had} → ${heat.level}` : 'NEW BUCKET HAT. LOOKING LIKE A MILLION DROPS.', 2200);
+      Sound.sfx('pickup', 0.6);
+    }
+  }
+
+  // ---------- the full-city map (pause menu) and the waypoint
+  let waypoint: { x: number; z: number } | null = null;
+  const wpBeam = makeBeam('#fff1a8'); wpBeam.visible = false; scene.add(wpBeam);
+  const bigmap = new BigMap($('bigmap') as HTMLCanvasElement, world.minimap);
+  bigmap.onTap = (x, z, hit) => {
+    if (hit) { waypoint = null; Sound.sfx('whiff', 0.3); }
+    else { waypoint = { x, z }; Sound.sfx('blip', 0.4); }
+    wpBeam.visible = !!waypoint; if (waypoint) wpBeam.position.set(waypoint.x, 0, waypoint.z);
+    refreshMap();
+  };
+  $('zIn').addEventListener('click', () => bigmap.setZoom(bigmap.zoom * 1.5));
+  $('zOut').addEventListener('click', () => bigmap.setZoom(bigmap.zoom / 1.5));
+  $('zMe').addEventListener('click', () => { const a = actorPos(); if (bigmap.zoom < 2) bigmap.zoom = 2.5; bigmap.center(a.x, a.z); bigmap.draw(); });
+  const LEGEND: [string, string, string][] = [['#fff1a8', '', 'YOU'], ['#d43a3a', 'T', "UNCLE T'S PIT"], ['#b07cff', 'S', 'SKATE JAM'], ['#5ca0ff', 'B', 'BIG BLUE'], ['#5ce1ff', 'M', 'MEMPHYS MACHINE'], ['#ffffff', '+', 'BLASTER'], ['#3a7ae0', 'W', 'CAR WASH'], ['#ff8ad8', 'F', 'FRESH FIT'], ['#ff2a2a', '', 'PATROL']];
+  $('mapLegend').innerHTML = LEGEND.map(([c, l, n]) => `<span><b style="background:${c}">${l}</b>${n}</span>`).join('');
+  function mapIcons(): MapIcon[] {
+    const out: MapIcon[] = [];
+    out.push({ x: world.pitCounter.x, z: world.pitCounter.z, color: '#d43a3a', letter: 'T', r: 8 });
+    out.push({ x: JAM_SPOT.x, z: JAM_SPOT.z, color: '#b07cff', letter: 'S', r: 8 });
+    for (const w of washes) out.push({ x: w.x, z: w.z, color: '#3a7ae0', letter: 'W', r: 7 });
+    for (const f of fits) out.push({ x: f.x, z: f.z, color: '#ff8ad8', letter: 'F', r: 6 });
+    for (const k of picks) if (k.kind === 'stand') out.push({ x: k.x, z: k.z, color: '#5ce1ff', letter: 'M', r: 6 }); else if (k.kind === 'blaster' && !carried.includes(k.b!)) out.push({ x: k.x, z: k.z, color: '#ffffff', letter: '+', r: 5 });
+    if (mode !== 'car' || cur !== blue) out.push({ x: blue.x, z: blue.z, color: '#5ca0ff', letter: 'B', r: 6 });
+    if (run.on) { const s = run.stops[run.i]; out.push({ x: s.x, z: s.z, color: '#f5c542', letter: '$', r: 8 }); }
+    for (const u of heat.units) out.push({ x: u.x, z: u.z, color: u.parked ? '#ff8a8a' : '#ff2a2a', letter: '', r: 4.5, ring: '#2a6aff' });
+    return out;
+  }
+  function refreshMap() {
+    const a = actorPos();
+    bigmap.state = { you: { x: a.x, z: a.z, yaw: mode === 'car' ? cur.yaw : mode === 'board' ? sk.yaw : P.yaw }, icons: mapIcons(), waypoint };
+    $('mapInfo').textContent = `${zoneAt(a.x, a.z)}${waypoint ? ` · WAYPOINT ${Math.round(Math.hypot(waypoint.x - a.x, waypoint.z - a.z))} M` : ' · TAP THE MAP TO DROP A WAYPOINT'}`;
+    bigmap.draw();
+  }
+  function showBigMap() {
+    bigmap.zoom = 1;
+    const a = actorPos(); bigmap.center(a.x, a.z);
+    requestAnimationFrame(() => { bigmap.fit(); refreshMap(); });
+  }
+  window.addEventListener('resize', () => { if ($('menu').style.display === 'flex') { bigmap.fit(); refreshMap(); } });
+  function waypointStep(dt: number) {
+    if (!waypoint) return;
+    wpBeam.rotation.y += dt;
+    const a = actorPos();
+    if (Math.hypot(waypoint.x - a.x, waypoint.z - a.z) < 9) { waypoint = null; wpBeam.visible = false; toast('YOU MADE IT', '', 1000); Sound.sfx('ding', 0.4); }
+  }
+  void (null as unknown as Unit);
+
   // ---------- the blaster wheel
   let wheelOpen = false, wheelSel = -1, swapHeld = 0;
   const SLOTS = [-1, 0, 1, 2, 3, 4, 5];
@@ -785,12 +1014,22 @@ async function boot() {
     }
     for (const c of traffic.cars) {
       if (h.y < 1.8 && insideCar(h.x, h.z, c.x, c.z, c.yaw, burst ? 1.5 : 0)) {
+        if ((soakSaid.get(c) ?? 0) < now) addHeat(0.3);
         lineFor(c, c.aether ? 'AETHERCAR' : 'DRIVER', c.aether ? 'MOISTURE DETECTED. RECALCULATING.' : ['WIPERS ON!', 'FREE CAR WASH, HUH?', 'MANE, I JUST WAXED IT!'][Math.floor(Math.random() * 3)], () => new THREE.Vector3(c.x, 2.4, c.z));
         if (c.aether && Math.random() < 0.05) Sound.sfx('recalc', 0.3);
         struck = true; if (!burst) return true;
       }
     }
     for (const v of vehicles) if (h.y < 1.7 && insideCar(h.x, h.z, v.x, v.z, v.yaw, 0)) return true;
+    for (const u of heat.units) {
+      const o = u.officer;
+      const onCar = h.y < 2.4 && insideCar(h.x, h.z, u.x, u.z, u.yaw, burst ? 1.5 : 0);
+      const onCop = !!o && Math.hypot(o.x - h.x, o.z - h.z) < (burst ? h.r : 0.55) && h.y < 2.1;
+      if (onCar || onCop) {
+        if ((soakSaid.get(u) ?? 0) < now) { addHeat(2); lineFor(u, 'OFFICER', onCop ? ['NOT THE UNIFORM!', 'THAT\'S IT, YOU\'RE GETTING WRITTEN UP!', 'ASSAULT WITH A WET... NEVERMIND. STOP!'][Math.floor(Math.random() * 3)] : ['HEY! THAT\'S A CITY VEHICLE!', 'WIPERS! WIPERS!'][Math.floor(Math.random() * 2)], () => new THREE.Vector3(onCop ? o!.x : u.x, 2.5, onCop ? o!.z : u.z)); }
+        return true;
+      }
+    }
     for (const [rig, who, lines] of [[uncleT, 'UNCLE T', ['Boy, I\'m by a FIRE. Thank you, actually.', 'Not on the ribs! Not on the ribs!']], [malik, 'MALIK', ['Aye! Two can play that game!', 'I\'m telling Uncle T!']]] as const) {
       if (Math.hypot(rig.root.position.x - h.x, rig.root.position.z - h.z) < (burst ? h.r : 0.55) && h.y < 2.2) {
         lineFor(rig, who, lines[Math.floor(Math.random() * lines.length)], () => headPos(rig.root, who === 'MALIK' ? 2.1 : 2.4)); return true;
@@ -802,7 +1041,7 @@ async function boot() {
   }
   function soak(p: Ped) {
     if (p.wet > 0 || p.flee > 0) return;
-    p.wet = 1.4; save.soaked++;
+    p.wet = 1.4; save.soaked++; addHeat(0.7);
     if (Math.random() < 0.7) say('', SOAKED[Math.floor(Math.random() * SOAKED.length)], () => new THREE.Vector3(p.x, 2.4, p.z), 1700);
     Sound.sfx('splash', 0.35, 0.9 + Math.random() * 0.3);
     if (save.soaked % 10 === 0) { writeSave(save); toast(`${save.soaked} PEOPLE COOLED OFF`, 'MEMPHIS SUMMERS ARE NO JOKE', 1500); }
@@ -872,6 +1111,7 @@ async function boot() {
     while (borrowed.length > 5) { const o = borrowed.shift()!; if (o === v) continue; scene.remove(o.model.root); vehicles.splice(vehicles.indexOf(o), 1); }
     enterCar(v);
   }
+  let rammed = 0;
   function driveCar(dt: number) {
     const car = cur;
     const top = car.model.top * (maneMode > 0 ? 1.3 : 1), acc = car.model.accel;
@@ -907,7 +1147,9 @@ async function boot() {
         if (d < 2.05 && d > 0.01) { car.x += (dx / d) * (2.05 - d); car.z += (dz / d) * (2.05 - d); hit = true; onHit(); }
       }
     };
-    for (const c of traffic.cars) bump(c.x, c.z, c.yaw, () => { c.bump = 0.5; c.speed = 0; });
+    const hard = Math.abs(car.v) > 8;
+    for (const c of traffic.cars) bump(c.x, c.z, c.yaw, () => { if (hard && c.bump <= 0) addHeat(1); c.bump = 0.5; c.speed = 0; });
+    for (const u of heat.units) bump(u.x, u.z, u.yaw, () => { if (hard && !u.leave && performance.now() > rammed) { rammed = performance.now() + 1500; addHeat(3); say('OFFICER', 'THAT\'S A CITY VEHICLE!', () => new THREE.Vector3(u.x, 2.6, u.z), 1600); } u.v *= 0.3; });
     for (const v of vehicles) if (v !== car) bump(v.x, v.z, v.yaw, () => { v.roll = 0.04; });
     car.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, car.x)); car.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, car.z));
     if (hit) {
@@ -1027,7 +1269,19 @@ async function boot() {
     dot(JAM_SPOT.x, JAM_SPOT.z, '#b07cff', 3.5);
     for (const k of picks) if (k.kind === 'stand') dot(k.x, k.z, '#5ce1ff', 3); else if (k.kind === 'blaster' && !carried.includes(k.b!)) dot(k.x, k.z, '#ffffff', 2.2);
     if (mode !== 'car' || cur !== blue) dot(blue.x, blue.z, '#5ca0ff', 3);
+    for (const w of washes) dot(w.x, w.z, '#3a7ae0', 3);
+    { const fl = Math.floor(performance.now() / 160) % 2 === 0; for (const u of heat.units) dot(u.x, u.z, fl ? '#ff2a2a' : '#2a6aff', 3.2); }
     mapG.restore();
+    const edge = (x: number, z: number, col: string) => {
+      const dx = (x - tx) * MAP_SCALE * k, dz = (z - tz) * MAP_SCALE * k;
+      const t = look - Math.PI;
+      let px = dx * Math.cos(t) - dz * Math.sin(t), pz = dx * Math.sin(t) + dz * Math.cos(t);
+      const l = Math.hypot(px, pz), R = W / 2 - 8;
+      if (l > R) { px *= R / l; pz *= R / l; }
+      mapG.fillStyle = col; mapG.strokeStyle = '#000'; mapG.lineWidth = 2;
+      mapG.beginPath(); mapG.arc(W / 2 + px, H / 2 + pz, 5, 0, Math.PI * 2); mapG.fill(); mapG.stroke();
+    };
+    if (waypoint) edge(waypoint.x, waypoint.z, '#fff1a8');
     if (run.on) {
       const s = run.stops[run.i];
       const dx = (s.x - tx) * MAP_SCALE * k, dz = (s.z - tz) * MAP_SCALE * k;
@@ -1054,5 +1308,6 @@ async function boot() {
     P, get car() { return cur; }, run, jam, cans, sk, vehicles, traffic, ammo, picks, save, get carried() { return carried; }, get wpn() { return wpn; }, get hyd() { return hyd; }, set hyd(v: number) { hyd = v; }, get wheelOpen() { return wheelOpen; }, get mode() { return mode; },
     enterCar: () => enterCar(blue), exitCar, startRun, startJam, boardOn, boardOff, takeRide, camera, renderer, scene,
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },
+    heat, addHeat, washes, fits, openMenu, closeMenu, get waypoint() { return waypoint; },
   };
 }

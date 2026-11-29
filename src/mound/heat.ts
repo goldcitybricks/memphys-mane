@@ -1,0 +1,349 @@
+// HEAT: soak enough of the city and the Bluff City Patrol comes looking. Six levels, from one patrol car up to
+// roadblocks, the Splash Squad's hose vans and the Hydro Guard's tankers. Nobody gets hurt: if they catch you,
+// you get written up, pay a fine and get a long talk about water conservation. Shake them by staying out of
+// sight, driving through a car wash, or changing your fit.
+import * as THREE from 'three';
+import { BOUNDS, ROADS, crossings, type Road } from './layout';
+import { animateWalk, makeCar, makePerson, optimizeCar, type CarModel, type Rig } from './models';
+import type { Colliders } from './collide';
+
+export const HEAT_MAX = 6;
+// points needed for each level
+const NEED = [0, 2, 7, 16, 32, 56, 90];
+export const HEAT_TITLES = ['', 'BLOCK PATROL IS CURIOUS', 'BLOCK PATROL WANTS A WORD', 'PATROL BACKUP ROLLING', 'ROADBLOCKS GOING UP', 'SPLASH SQUAD DEPLOYED', 'THE HYDRO GUARD IS HERE'];
+
+type Kind = 'patrol' | 'squad' | 'guard';
+interface Officer { rig: Rig; x: number; z: number; yaw: number; phase: number; back: boolean; said: number }
+export interface Unit {
+  kind: Kind; model: CarModel; x: number; z: number; yaw: number; v: number;
+  road: Road; stuck: number; reverse: number;
+  lights: THREE.MeshBasicMaterial[]; officer: Officer | null; parked: boolean; born: number; spray: number; leave: boolean;
+  path: { x: number; z: number }[]; pathAt: number;
+}
+export interface HeatHooks {
+  say(who: string, line: string, x: number, z: number, ms?: number): void;
+  shoot(x: number, y: number, z: number, dx: number, dy: number, dz: number, speed: number, opts: { size?: number; spread?: number; npc?: boolean }): void;
+  hosed(ux: number, uz: number, k: number): void;
+  sfx(name: string, vol: number, rate?: number): void;
+}
+export interface Suspect { x: number; z: number; inCar: boolean; v: number; yaw: number; obstacles: { x: number; z: number }[] }
+
+// every intersection, for finding a way through the streets
+interface Node { x: number; z: number; roads: Road[] }
+const NODES: Node[] = [];
+for (const r of ROADS) if (r.axis === 'x') for (const o of ROADS) if (o.axis === 'z' && o.c >= r.a - 1 && o.c <= r.b + 1 && r.c >= o.a - 1 && r.c <= o.b + 1) NODES.push({ x: o.c, z: r.c, roads: [r, o] });
+void crossings;
+// the shortest way along the streets from a spot on one road to a spot on another: the corners to drive through
+function route(fr: Road, fx: number, fz: number, tr: Road, tx: number, tz: number): { x: number; z: number }[] {
+  const S: Node = { x: fr.axis === 'x' ? fx : fr.c, z: fr.axis === 'x' ? fr.c : fz, roads: [fr] };
+  const G: Node = { x: tr.axis === 'x' ? tx : tr.c, z: tr.axis === 'x' ? tr.c : tz, roads: [tr] };
+  const all = [...NODES, S, G], n = all.length, si = n - 2, gi = n - 1;
+  const adj: [number, number][][] = all.map(() => []);
+  for (const r of ROADS) {
+    const on = all.map((nd, i) => [i, along(r, nd.x, nd.z)] as const).filter(([i]) => all[i].roads.includes(r)).sort((a, b) => a[1] - b[1]);
+    for (let k = 1; k < on.length; k++) { const w = on[k][1] - on[k - 1][1]; adj[on[k][0]].push([on[k - 1][0], w]); adj[on[k - 1][0]].push([on[k][0], w]); }
+  }
+  const dist = new Array(n).fill(Infinity), prev = new Array(n).fill(-1), done = new Array(n).fill(false);
+  dist[si] = 0;
+  for (;;) {
+    let u = -1; for (let i = 0; i < n; i++) if (!done[i] && dist[i] < Infinity && (u < 0 || dist[i] < dist[u])) u = i;
+    if (u < 0 || u === gi) break;
+    done[u] = true;
+    for (const [v, w] of adj[u]) if (dist[u] + w < dist[v]) { dist[v] = dist[u] + w; prev[v] = u; }
+  }
+  const out: { x: number; z: number }[] = [];
+  for (let i = gi; i >= 0 && i !== si; i = prev[i]) out.unshift({ x: all[i].x, z: all[i].z });
+  return out;
+}
+const wrap = (a: number) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
+const onRoad = (r: Road, t: number) => (r.axis === 'x' ? { x: t, z: r.c } : { x: r.c, z: t });
+const along = (r: Road, x: number, z: number) => (r.axis === 'x' ? x : z);
+function nearestRoad(x: number, z: number) {
+  let best = ROADS[0], bd = Infinity;
+  for (const r of ROADS) {
+    const t = Math.max(r.a, Math.min(r.b, along(r, x, z)));
+    const p = onRoad(r, t); const d = Math.hypot(p.x - x, p.z - z);
+    if (d < bd) { bd = d; best = r; }
+  }
+  return { road: best, d: bd };
+}
+
+const HALT = ['HOLD UP, MANE!', 'STOP RIGHT THERE!', 'PUT THE BLASTER DOWN!', 'YOU\'RE SOAKING THE WHOLE BLOCK!', 'WE GOT A WET ONE ON FOOT!', 'SLOW DOWN, SON!'];
+const RADIO = ['ALL UNITS: SOAKED CITIZENS REPORTED.', 'SUSPECT IS A CAN. REPEAT, A CAN.', 'HE\'S HEADED YOUR WAY.', 'CHECK THE CAR WASHES.'];
+
+export class Heat {
+  level = 0;
+  pts = 0;
+  units: Unit[] = [];
+  unseen = 0; // seconds since a unit last had eyes on you
+  seen = false;
+  caught = 0;
+  private spawnT = 0;
+  private blockT = 6;
+  private seed = 1;
+  private sayT = 0;
+  constructor(private scene: THREE.Scene, private C: Colliders, private low: boolean) {}
+
+  get cooling() { return this.level > 0 && !this.seen; }
+  // how long you have to stay out of sight before a level drops
+  get coolTime() { return 7 + this.level * 3; }
+
+  add(p: number) {
+    if (p <= 0) return 0;
+    this.pts = Math.min(NEED[HEAT_MAX] + 20, this.pts + p);
+    let lv = this.level;
+    while (lv < HEAT_MAX && this.pts >= NEED[lv + 1]) lv++;
+    const up = lv > this.level;
+    if (up) { this.level = lv; this.unseen = 0; this.spawnT = Math.min(this.spawnT, 1.5); }
+    return up ? lv : 0;
+  }
+  drop(n: number) {
+    this.level = Math.max(0, this.level - n);
+    this.pts = NEED[this.level];
+    this.unseen = 0;
+    if (this.level === 0) for (const u of this.units) u.leave = true;
+  }
+  clear() {
+    for (const u of this.units) this.dispose(u);
+    this.units = []; this.level = 0; this.pts = 0; this.unseen = 0; this.caught = 0;
+  }
+  // things for traffic to stop for and the player to bump into
+  get solids() { return this.units; }
+
+  private dispose(u: Unit) {
+    this.scene.remove(u.model.root);
+    if (u.officer) this.scene.remove(u.officer.rig.root);
+  }
+
+  private makeUnit(kind: Kind, x: number, z: number, yaw: number, road: Road, parked = false): Unit {
+    const style = kind === 'patrol' ? { body: '#f4f4f6', roof: '#1d2f66', kind: 'sedan' as const } : kind === 'squad' ? { body: '#1d2f66', roof: '#f4f4f6', kind: 'van' as const } : { body: '#2a8ad4', kind: 'pickup' as const };
+    const model = optimizeCar(makeCar(style));
+    const P = { sedan: 1.45, van: 2.1, pickup: 1.85 }[style.kind];
+    const lam = (c: string) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.45 });
+    // a band down each side, the city's colors
+    const band = new THREE.Mesh(new THREE.BoxGeometry(model.width + 0.03, 0.14, model.length * 0.7), lam(kind === 'patrol' ? '#1d2f66' : '#f5c542'));
+    band.position.y = 0.72; model.root.add(band);
+    // the light bar: red and blue (amber and blue on the tankers), flashed from update()
+    const bar = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.26), lam('#1a1a22')); bar.add(base);
+    const lights: THREE.MeshBasicMaterial[] = [];
+    for (const [sx, c] of [[-0.32, kind === 'guard' ? '#ffb020' : '#ff2a2a'], [0.32, '#2a6aff']] as const) {
+      const m = new THREE.MeshBasicMaterial({ color: c, toneMapped: false });
+      const l = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.22), m); l.position.set(sx, 0.09, 0); bar.add(l); lights.push(m);
+    }
+    bar.position.set(0, P + 0.06, 0);
+    model.root.add(bar);
+    if (kind !== 'patrol') {
+      // the water cannon on the roof (and a tank in the tanker's bed)
+      const cannon = new THREE.Group();
+      const tur = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.22, 12), lam('#c8c8d0')); cannon.add(tur);
+      const nz = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.9, 8), lam('#e0e0e8')); nz.rotation.x = Math.PI / 2 - 0.2; nz.position.set(0, 0.1, 0.4); cannon.add(nz);
+      cannon.position.set(0, P + 0.16, kind === 'squad' ? -0.9 : 1.0);
+      bar.position.z = kind === 'squad' ? 0.9 : 0.2;
+      model.root.add(cannon);
+      if (kind === 'guard') {
+        const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 2.1, 16), new THREE.MeshStandardMaterial({ color: '#d8dce4', metalness: 0.8, roughness: 0.25 }));
+        tank.rotation.x = Math.PI / 2; tank.position.set(0, 1.45, -1.55); tank.castShadow = true; model.root.add(tank);
+        cannon.position.set(0, 2.3, -1.2);
+      }
+    }
+    model.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+    model.root.position.set(x, 0, z); model.root.rotation.y = yaw;
+    this.scene.add(model.root);
+    const u: Unit = { kind, model, x, z, yaw, v: 0, road, stuck: 0, reverse: 0, lights, officer: null, parked, born: performance.now(), spray: 0, leave: false, path: [], pathAt: 0 };
+    this.units.push(u);
+    return u;
+  }
+
+  private R() { this.seed = (this.seed * 16807) % 2147483647; return this.seed / 2147483647; }
+
+  // a unit shows up on a street 90 to 150 m away
+  private spawn(s: Suspect) {
+    const chasing = this.units.filter((u) => !u.parked && !u.leave).length;
+    const kind: Kind = this.level >= 6 && chasing % 3 === 0 ? 'guard' : this.level >= 5 && chasing % 2 === 0 ? 'squad' : 'patrol';
+    for (let k = 0; k < 30; k++) {
+      const road = ROADS[Math.floor(this.R() * ROADS.length)];
+      const t = road.a + 15 + this.R() * (road.b - road.a - 30);
+      const p = onRoad(road, t);
+      const d = Math.hypot(p.x - s.x, p.z - s.z);
+      if (d < 90 || d > 160) continue;
+      const toward = along(road, s.x, s.z) > t ? 1 : -1;
+      const yaw = road.axis === 'x' ? (toward > 0 ? Math.PI / 2 : -Math.PI / 2) : toward > 0 ? 0 : Math.PI;
+      this.makeUnit(kind, p.x, p.z, yaw, road);
+      return;
+    }
+  }
+
+  // two patrol cars parked across the street you're driving down, a block or so ahead
+  private roadblock(s: Suspect) {
+    const { road, d } = nearestRoad(s.x, s.z);
+    if (d > road.w / 2 + 2) return;
+    const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
+    const dir = road.axis === 'x' ? Math.sign(fx) : Math.sign(fz);
+    if (Math.abs(road.axis === 'x' ? fx : fz) < 0.8 || !dir) return;
+    const t = along(road, s.x, s.z) + dir * 85;
+    if (t < road.a + 10 || t > road.b - 10) return;
+    for (const off of [-road.w / 4, road.w / 4]) {
+      const p = onRoad(road, t);
+      const x = road.axis === 'x' ? p.x : p.x + off, z = road.axis === 'x' ? p.z + off : p.z;
+      const yaw = (road.axis === 'x' ? 0 : Math.PI / 2) + off * 0.06;
+      this.makeUnit('patrol', x, z, yaw, road, true);
+    }
+  }
+
+  private wantUnits() { return Math.min(this.low ? 4 : 6, this.level); }
+
+  update(dt: number, s: Suspect, hooks: HeatHooks): 'caught' | null {
+    const now = performance.now();
+    const flash = Math.floor(now / 160) % 2 === 0;
+    // eyes on you?
+    this.seen = false;
+    for (const u of this.units) {
+      if (u.leave) continue;
+      const d = Math.hypot(u.x - s.x, u.z - s.z);
+      if (d < (u.parked ? 45 : 60)) this.seen = true;
+      if (u.officer && Math.hypot(u.officer.x - s.x, u.officer.z - s.z) < 30) this.seen = true;
+    }
+    if (this.level > 0) {
+      this.unseen = this.seen ? 0 : this.unseen + dt;
+      if (this.unseen > this.coolTime) { this.drop(1); hooks.sfx('blip', 0.4, 0.8); }
+      // more units roll in as the level climbs
+      this.spawnT -= dt;
+      const chasing = this.units.filter((u) => !u.parked && !u.leave).length;
+      if (chasing < this.wantUnits() && this.spawnT <= 0) { this.spawn(s); this.spawnT = 3.5 - this.level * 0.3; }
+      if (this.level >= 4 && s.inCar && Math.abs(s.v) > 9) {
+        this.blockT -= dt;
+        if (this.blockT <= 0 && this.units.filter((u) => u.parked).length < 4) { this.roadblock(s); this.blockT = this.level >= 5 ? 14 : 19; }
+      }
+      this.sayT -= dt;
+      if (this.sayT <= 0 && this.units.length) { this.sayT = 9 + this.R() * 6; const u = this.units[0]; hooks.say('RADIO', RADIO[Math.floor(this.R() * RADIO.length)], u.x, u.z, 2000); }
+    }
+
+    let busted: 'caught' | null = null;
+    let close = false;
+    for (let i = this.units.length - 1; i >= 0; i--) {
+      const u = this.units[i];
+      const dx = s.x - u.x, dz = s.z - u.z, d = Math.hypot(dx, dz);
+      // lights
+      u.lights[0].color.set(flash ? (u.kind === 'guard' ? '#ffb020' : '#ff2a2a') : '#300808');
+      u.lights[1].color.set(flash ? '#081030' : '#2a6aff');
+      // gone: far away, or parked too long, or they gave up and drove off
+      const age = (now - u.born) / 1000;
+      if (d > 260 || (u.parked && (age > 45 || (d > 130 && age > 8))) || (u.leave && (d > 110 || age > 90))) { this.dispose(u); this.units.splice(i, 1); continue; }
+      if (u.leave && u.officer) u.officer.back = true;
+      if (!u.parked) this.drive(u, s, d, dt);
+      u.model.root.position.set(u.x, 0, u.z); u.model.root.rotation.y = u.yaw;
+      for (const w of u.model.wheels) w.rotation.x += (u.v * dt) / 0.38;
+      if (u.leave) continue;
+
+      // on foot near a unit: an officer hops out and gives chase
+      if (!s.inCar && d < 22 && !u.officer && !u.parked && Math.abs(u.v) < 4) {
+        const rig = makePerson(Math.floor(this.R() * 9999), { top: '#1d2f66', cap: '#1d2f66', pants: '#1a1a22' });
+        const ox = u.x + Math.cos(u.yaw) * 1.4, oz = u.z - Math.sin(u.yaw) * 1.4;
+        rig.root.position.set(ox, 0, oz); this.scene.add(rig.root);
+        u.officer = { rig, x: ox, z: oz, yaw: u.yaw, phase: 0, back: false, said: 0 };
+      }
+      const o = u.officer;
+      if (o) {
+        if (s.inCar || d > 45) o.back = true;
+        const tx = o.back ? u.x : s.x, tz = o.back ? u.z : s.z;
+        const ddx = tx - o.x, ddz = tz - o.z, dd = Math.hypot(ddx, ddz);
+        const sp = o.back ? 5 : 6.6 + this.level * 0.15;
+        if (dd > 0.9) { o.x += (ddx / dd) * sp * dt; o.z += (ddz / dd) * sp * dt; o.yaw = Math.atan2(ddx, ddz); o.phase += dt * sp * 1.9; }
+        this.C.resolve(o, 0.4);
+        animateWalk(o.rig, o.phase, dd > 0.9 ? 1.3 : 0, 0.04);
+        o.rig.root.position.set(o.x, 0, o.z); o.rig.root.rotation.y = o.yaw;
+        if (o.back && dd < 2) { this.scene.remove(o.rig.root); u.officer = null; }
+        else if (!o.back) {
+          if (now > o.said) { o.said = now + 5000 + this.R() * 3000; hooks.say('OFFICER', HALT[Math.floor(this.R() * HALT.length)], o.x, o.z, 1800); }
+          const pd = Math.hypot(s.x - o.x, s.z - o.z);
+          if (pd < 1.25) close = true;
+        }
+      }
+      // boxed in: you're stopped with a unit right on you
+      if (s.inCar && Math.abs(s.v) < 1.6 && d < 6) close = true;
+
+      // the hose vans and tankers spray you down when they're close
+      if ((u.kind === 'squad' || u.kind === 'guard') && d < 24 && d > 3) {
+        u.spray -= dt;
+        const k = u.kind === 'guard' ? 1.6 : 1;
+        const nx = dx / d, nz = dz / d;
+        const y0 = u.kind === 'guard' ? 2.6 : 2.4;
+        if (u.spray <= 0) {
+          u.spray = 0.04;
+          const up = 0.12 + d * 0.012;
+          hooks.shoot(u.x + nx * 1.2, y0, u.z + nz * 1.2, nx, up, nz, 24 + d * 0.2, { size: 0.055 * k, spread: 0.06, npc: true });
+          if (this.R() < 0.06) hooks.sfx('spray', 0.25, 0.8);
+        }
+        hooks.hosed(u.x, u.z, k * dt * Math.max(0, 1 - d / 24));
+      }
+    }
+    if (close) { this.caught += dt; if (this.caught > (s.inCar ? 2.4 : 0.9)) busted = 'caught'; }
+    else this.caught = Math.max(0, this.caught - dt * 2);
+    if (this.level === 0) this.caught = 0;
+    return busted;
+  }
+
+  // drive a unit after you: along the streets when you're far, straight at you when you're close
+  private drive(u: Unit, s: Suspect, d: number, dt: number) {
+    let hit = false;
+    const top = u.kind === 'guard' ? 27 : u.kind === 'squad' ? 24 : 20 + Math.min(4, this.level) * 2.5;
+    let tx = s.x, tz = s.z;
+    if (u.leave) { tx = u.x + (u.x - s.x) * 4; tz = u.z + (u.z - s.z) * 4; }
+    let want = 1;
+    if (d > 32 || u.leave) {
+      // follow the streets: work out the corners to go through every so often, then drive corner to corner
+      const now = performance.now();
+      if (now > u.pathAt || !u.path.length) {
+        u.pathAt = now + 800;
+        const fr = nearestRoad(u.x, u.z).road, tr = nearestRoad(tx, tz).road;
+        u.road = fr;
+        u.path = route(fr, u.x, u.z, tr, tx, tz);
+      }
+      while (u.path.length > 1 && Math.hypot(u.path[0].x - u.x, u.path[0].z - u.z) < 6) u.path.shift();
+      const nx = u.path[0];
+      if (nx && Math.hypot(nx.x - u.x, nx.z - u.z) > 4) { tx = nx.x; tz = nx.z; }
+    } else if (!s.inCar) {
+      // close to you on foot: pull up and let the officer get out
+      want = d < 16 ? 0 : 0.4;
+    }
+    const desired = Math.atan2(tx - u.x, tz - u.z);
+    let diff = wrap(desired - u.yaw);
+    if (u.reverse > 0) {
+      u.reverse -= dt;
+      u.v += (-7 - u.v) * Math.min(1, dt * 4);
+      u.yaw -= Math.sign(diff || 1) * 1.2 * dt;
+    } else {
+      const sharp = Math.abs(diff);
+      const target = top * want * (sharp > 1.4 ? 0.3 : sharp > 0.6 ? 0.55 : 1);
+      u.v += Math.sign(target - u.v) * Math.min(Math.abs(target - u.v), (target > u.v ? 11 : 20) * dt);
+      const rate = 2.4 * Math.min(1, 0.35 + Math.abs(u.v) / 8);
+      diff = Math.max(-rate * dt, Math.min(rate * dt, diff));
+      u.yaw += diff;
+    }
+    const ox = u.x, oz = u.z;
+    u.x += Math.sin(u.yaw) * u.v * dt; u.z += Math.cos(u.yaw) * u.v * dt;
+    const fx = Math.sin(u.yaw), fz = Math.cos(u.yaw), half = u.model.length / 2 - 0.95;
+    for (const sgn of [half, -half]) {
+      const p = { x: u.x + fx * sgn, z: u.z + fz * sgn };
+      const r = this.C.resolve(p, 1.05);
+      if (r.hit) { u.x += p.x - (u.x + fx * sgn); u.z += p.z - (u.z + fz * sgn); hit = true; }
+    }
+    // keep apart from each other
+    for (const o of this.units) {
+      if (o === u) continue;
+      const ddx = u.x - o.x, ddz = u.z - o.z, dd = Math.hypot(ddx, ddz);
+      if (dd < 3.6 && dd > 0.01) { u.x += (ddx / dd) * (3.6 - dd) * 0.5; u.z += (ddz / dd) * (3.6 - dd) * 0.5; }
+    }
+    // and out of the traffic
+    for (const o of s.obstacles) {
+      const ddx = u.x - o.x, ddz = u.z - o.z, dd = Math.hypot(ddx, ddz);
+      if (dd < 3.2 && dd > 0.01) { u.x += (ddx / dd) * (3.2 - dd); u.z += (ddz / dd) * (3.2 - dd); hit = true; }
+    }
+    u.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, u.x)); u.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, u.z));
+    if (hit) u.v *= 0.6;
+    const moved = Math.hypot(u.x - ox, u.z - oz) / Math.max(dt, 1e-3);
+    if (u.reverse <= 0 && want > 0.2 && moved < 1.2) { u.stuck += dt; if (u.stuck > 1.3) { u.reverse = 1.1; u.stuck = 0; } }
+    else u.stuck = Math.max(0, u.stuck - dt);
+  }
+}
