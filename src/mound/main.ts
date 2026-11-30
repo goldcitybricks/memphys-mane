@@ -478,7 +478,7 @@ async function boot() {
     const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
     if (isTouch) { try { void (el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.()); } catch { /* not allowed */ } }
   });
-  const openMenu = () => { paused = true; $('menu').style.display = 'flex'; $('mSound').textContent = Sound.muted ? 'SOUND OFF' : 'SOUND ON'; Sound.engine(false); Sound.siren(0); Sound.rain(0); $('statsBox').style.display = 'none'; $('mapBox').style.display = 'block'; $('mStats').textContent = 'STATS'; showBigMap(); };
+  const openMenu = () => { paused = true; Input.resetStick(); $('menu').style.display = 'flex'; $('mSound').textContent = Sound.muted ? 'SOUND OFF' : 'SOUND ON'; Sound.engine(false); Sound.siren(0); Sound.rain(0); $('statsBox').style.display = 'none'; $('mapBox').style.display = 'block'; $('mStats').textContent = 'STATS'; showBigMap(); };
   const closeMenu = () => { paused = false; $('menu').style.display = 'none'; Input.clearPressed(); };
   $('mResume').addEventListener('click', closeMenu);
   $('mapwrap').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (!paused) openMenu(); });
