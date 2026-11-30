@@ -3,7 +3,7 @@
 //
 //  the glass: four steep faces of blue glass with a bright line at every band, the open steel lattice at the apex with
 //    the lookout's ring under it and the glass deck hanging out over the south face
-//  the logos on the south and east faces (the store's oval with the bass, the duck over the heritage center's name)
+//  the logos on the south face, over the lodge (the store's oval with the bass, the duck over the heritage center's name)
 //  the tan concrete podium round the foot, its dark arcade, and the big sloped buttresses at the four corners
 //  the log lodge entrance on the south face: stone base, log porch posts, green gable roof, the big lodge window
 //
@@ -95,7 +95,7 @@ export function buildPyramid(D: RealData, C: Colliders, lowSpec: boolean): Pyram
   const corners: P2[] = [[-S, S], [S, S], [S, -S], [-S, -S]];
   {
     const plain = faceTex(false), logo = faceTex(true), apex = V(0, 0, H);
-    const faces: [number, boolean][] = [[0, true], [1, false], [2, false], [3, true]]; // south, west, north, east
+    const faces: [number, boolean][] = [[0, true], [1, false], [2, false], [3, false]]; // south, west, north, east: the logos only on the lodge side
     for (const [e, withLogo] of faces) {
       // walking each face left to right as you look at it from outside: the next corner, then this one
       const p = corners[(e + 1) % 4], q = corners[e], n = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], nw = dirW(n[0], n[1]), nl = Math.hypot(nw[0], nw[1]);
