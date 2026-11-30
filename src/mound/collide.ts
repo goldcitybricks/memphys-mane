@@ -54,7 +54,8 @@ export class Colliders {
 
   // push a circle out of everything it overlaps. `y` lets a jump clear low things.
   // returns the push (0,0 if nothing was hit)
-  resolve(p: { x: number; z: number }, r: number, y = 0): { hit: boolean; nx: number; nz: number } {
+  // `walls` skips the small round things (poles, trees, hydrants) and only looks at buildings and boxes
+  resolve(p: { x: number; z: number }, r: number, y = 0, walls = false): { hit: boolean; nx: number; nz: number } {
     let hit = false, nx = 0, nz = 0;
     for (let pass = 0; pass < 2; pass++) {
       const k = Math.floor(p.x / CELL) + ',' + Math.floor(p.z / CELL);
@@ -100,7 +101,7 @@ export class Colliders {
           else { p.x += dx * (r - d); p.z += dz * (r - d); }
           hit = true; nx += dx; nz += dz;
         }
-        for (const s of c.c) {
+        if (!walls) for (const s of c.c) {
           if (seenC.has(s)) continue; seenC.add(s);
           let dx = p.x - s.x, dz = p.z - s.z;
           const rr = r + s.r, d2 = dx * dx + dz * dz;
@@ -114,4 +115,6 @@ export class Colliders {
     const l = Math.hypot(nx, nz) || 1;
     return { hit, nx: nx / l, nz: nz / l };
   }
+  // does a circle here touch a building or box (not the poles and trees)
+  inWall(x: number, z: number, r: number) { return this.resolve({ x, z }, r, 0, true).hit; }
 }
