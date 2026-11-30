@@ -515,7 +515,7 @@ async function boot() {
     : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · F FIRE · Q SWAP BLASTER · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP, HOLD Q GRAB (Q ON THE GROUND = MANUAL), A/D IN THE AIR SPIN · SHIFT RUN · R RADIO · H HORN · DRAG TO LOOK · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
   $('startHelp').textContent = help; $('menuHelp').textContent = help;
   // phones and Bluetooth controllers (a TV has no keyboard: a remote's OK button is the tap browsers want before sound plays)
-  Pads.init(); Pads.note = (big, small = '') => toast(big, small, 2600);
+  Pads.init(); Pads.note = (big, small = '') => toast(big, small, 2600); Pads.mode = () => mode;
   $('padHelp').textContent = PAD_HELP;
   window.addEventListener('keydown', () => Sound.unlock());
 
@@ -539,6 +539,8 @@ async function boot() {
 
   // ---------- camera
   let camYaw = P.yaw + Math.PI, camPitch = 0.28;
+  const CAM_VIEWS = [{ name: 'CAMERA: NORMAL', d: 1 }, { name: 'CAMERA: FAR', d: 1.45 }, { name: 'CAMERA: CLOSE', d: 0.72 }];
+  let camView = 0;
   let baseFov = 62;
   const camPos = new THREE.Vector3(P.x, 4, P.z + 6);
   let shake = 0;
@@ -591,6 +593,9 @@ async function boot() {
     const [cdx, cdy] = Input.takeCam();
     if (bust.on) { bustStep(dt, now); return; }
     camYaw -= cdx * 0.006; camPitch = Math.max(0.05, Math.min(0.9, camPitch + cdy * 0.004));
+    // controller camera: L1 swings it back behind you, Select steps through near / normal / far
+    if (Input.consume('center')) { camYaw = (mode === 'car' ? cur.yaw : mode === 'board' ? sk.yaw : P.yaw) + Math.PI; camPitch = 0.28; }
+    if (Input.consume('camView')) { camView = (camView + 1) % CAM_VIEWS.length; toast(CAM_VIEWS[camView].name, '', 900); }
     maneMode = Math.max(0, maneMode - dt);
     mane.glow!.visible = maneMode > 0;
 
@@ -614,6 +619,8 @@ async function boot() {
       else if (Input.isDown('swap')) { swapHeld += dt / timeScale; if (swapHeld > 0.22 && !wheelOpen) openWheel(); }
       else if (swapHeld > 0) { if (wheelOpen) closeWheel(true); else cycleWeapon(); swapHeld = 0; }
       if (wheelOpen && !Input.touch && Math.hypot(Input.x, Input.y) > 0.5) wheelPick(Input.x, -Input.y);
+      if (Input.consume('nextW')) cycleWeapon(1);
+      if (Input.consume('prevW')) cycleWeapon(-1);
       const ix = wheelOpen ? 0 : Input.x, iy = wheelOpen ? 0 : Input.y;
       const { fx, fz } = camForward();
       const rx = -fz, rz = fx;
@@ -769,6 +776,8 @@ async function boot() {
         if (cur.lights) { cur.sirenOn = !cur.sirenOn; toast(cur.sirenOn ? 'SIRENS ON' : 'SIRENS OFF', cur.sirenOn ? 'TRAFFIC PULLS OVER FOR YOU' : '', 1200); if (!cur.sirenOn) flash(cur.lights, false, now); }
         else if (!rideHorn(cur)) Sound.sfx('horn', 0.5);
       }
+      // R3 on a controller: start the ride's job (a fare, the shuttle, the ice cream chime) without honking
+      if (Input.consume('job') && !rideHorn(cur)) toast('NO JOB FOR THIS RIDE', 'TAXIS, THE GATE SHUTTLE, THE ICE CREAM TRUCK AND THE RC VAN HAVE ONE', 1800);
       if (cur.sirenOn && cur.lights) flash(cur.lights, true, now);
       // drive-by soaking: hold LOOK left or right to lean out the window, FIRE to spray. No look: over the hood.
       const look = mode !== 'car' || isTwo(cur.model.style.kind) ? 0 : Input.isDown('lookL') ? -1 : Input.isDown('lookR') ? 1 : 0;
@@ -786,7 +795,7 @@ async function boot() {
       }
       P.x = cur.x; P.z = cur.z;
     }
-    Input.consume('jump'); Input.consume('radio'); Input.consume('horn'); Input.consume('swap'); Input.consume('board');
+    Input.consume('jump'); Input.consume('radio'); Input.consume('horn'); Input.consume('swap'); Input.consume('board'); Input.consume('job'); Input.consume('prevW'); Input.consume('nextW');
     if (mode !== 'board') { $('trick').innerHTML = ''; $('bal').style.display = 'none'; }
     stage3cStep(dt);
     // cars sit where they were left
@@ -2745,7 +2754,7 @@ async function boot() {
     wpn = b; charge = 0; jet = 0; showWeapon(); Sound.sfx('clang', 0.3, 1.4);
     if (say_) toast(b < 0 ? 'HANDS' : BLASTERS[b].name, b < 0 ? (isTouch ? 'SLAP TO SLAP SOMEBODY' : 'F TO SLAP SOMEBODY') : `${BLASTERS[b].tip} · ${AMMO[BLASTERS[b].ammo].label} WATER`, 1400);
   }
-  function cycleWeapon() { const order = [-1, ...carried]; equip(order[(order.indexOf(wpn) + 1) % order.length]); }
+  function cycleWeapon(dir = 1) { const order = [-1, ...carried]; equip(order[(order.indexOf(wpn) + dir + order.length) % order.length]); }
 
   // ---------- hands: a cartoon slap. Whoever gets it goes over backward, sees stars, and gets up grumbling.
   let slapT = 0, swingT = 0;
@@ -3666,7 +3675,7 @@ async function boot() {
     const tx = a.x + Math.cos(camYaw) * sh, tz = a.z - Math.sin(camYaw) * sh;
     const rcCam = mode === 'car' && cur === rc.car;
     const ty = rcCam ? 0.4 : mode === 'car' ? 1.4 + cur.y * (flying.has(cur) ? 1 : 0.8) : 1.1 + P.y * (mode === 'board' ? 0.8 : 0.6) + scope * 0.35;
-    const dist = (rcCam ? 3.2 : mode === 'car' ? 7.5 + cur.model.length * 0.3 + Math.abs(cur.v) * 0.08 : mode === 'board' ? 6.2 : 5.5) * (1 - scope * 0.6);
+    const dist = (rcCam ? 3.2 : mode === 'car' ? 7.5 + cur.model.length * 0.3 + Math.abs(cur.v) * 0.08 : mode === 'board' ? 6.2 : 5.5) * (1 - scope * 0.6) * CAM_VIEWS[camView].d;
     const yaw = mode === 'car' ? cur.yaw : mode === 'board' ? sk.yaw : P.yaw;
     const vel = mode === 'car' ? cur.v : mode === 'board' ? sk.v : 1;
     const behind = mode === 'car' && driveLook ? yaw + Math.PI + driveLook * Math.PI * 0.5 * -1 + driveLook * 0.25 : vel < -1 ? yaw : yaw + Math.PI;
@@ -3676,7 +3685,9 @@ async function boot() {
       camYaw += d * Math.min(1, dt * (mode === 'car' ? 3 : mode === 'board' ? 2.4 : 1.2));
     }
     const pitch = (mode === 'car' && !Input.dragging ? Math.max(camPitch, 0.2) : camPitch) * (1 - scope * 0.75);
-    const want = new THREE.Vector3(tx + Math.sin(camYaw) * Math.cos(pitch) * dist, ty + Math.sin(pitch) * dist + 0.8, tz + Math.cos(camYaw) * Math.cos(pitch) * dist);
+    // R3 held: look behind (the camera swings to the front and looks back)
+    const cy = camYaw + (Input.isDown('behind') ? Math.PI : 0);
+    const want = new THREE.Vector3(tx + Math.sin(cy) * Math.cos(pitch) * dist, ty + Math.sin(pitch) * dist + 0.8, tz + Math.cos(cy) * Math.cos(pitch) * dist);
     const probe = { x: want.x, z: want.z };
     for (let i = 0; i < 6; i++) {
       probe.x = tx + (want.x - tx) * (1 - i * 0.15); probe.z = tz + (want.z - tz) * (1 - i * 0.15);

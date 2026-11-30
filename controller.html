@@ -21,7 +21,8 @@
     .r2 { right: var(--sr); top: calc(var(--u) * 3); border-radius: 10px 18px 10px 10px; }
     .r1 { right: var(--sr); top: calc(var(--u) * 18); border-radius: 10px; }
     .sh small, .face small, .mid small { display: block; font-size: 9px; color: var(--cream); opacity: 0.8; }
-    .sh { flex-direction: column; }
+    .sh { flex-direction: column; line-height: 1; }
+    .sh small { line-height: 1.15; text-align: center; margin-top: 2px; }
     /* D-pad: one cross, the thumb's angle picks the direction (diagonals too) */
     #dpad { width: calc(var(--u) * 40); height: calc(var(--u) * 40); left: calc(var(--sl) + var(--u) * 4); top: calc(var(--u) * 36); }
     #dpad i { position: absolute; background: #2a3050; border: 3px solid var(--gold); box-sizing: border-box; }
@@ -48,6 +49,12 @@
     #status { top: calc(var(--u) * 13); font-size: 11px; color: #5ce1ff; white-space: nowrap; }
     .pill { width: calc(var(--u) * 20); height: calc(var(--u) * 8); border-radius: 99px; border: 2px solid var(--gold); background: rgba(7,10,28,0.6); color: var(--goldHi); font-size: calc(var(--u) * 3.4); display: flex; align-items: center; justify-content: center; top: calc(var(--u) * 26); }
     #sel { left: calc(50% - var(--u) * 24); } #sta { left: calc(50% + var(--u) * 4); }
+    .pill { flex-direction: column; line-height: 1; }
+    .pill small { text-align: center; font-size: 8px; color: var(--cream); opacity: 0.8; margin-top: 1px; }
+    /* stick clicks: a phone stick can't be pushed in, so L3 and R3 are their own buttons between the sticks */
+    .pill.click { top: calc(var(--u) * 58); width: calc(var(--u) * 17); height: calc(var(--u) * 13); border-radius: 50%; border-color: rgba(245,197,66,0.7); }
+    .pill.click small { white-space: nowrap; }
+    #l3 { left: calc(50% - var(--u) * 21); } #r3 { left: calc(50% + var(--u) * 4); }
     .on { background: rgba(245,197,66,0.5) !important; border-color: var(--goldHi) !important; }
     .face.on { background: rgba(255,255,255,0.25) !important; }
     /* joining */
@@ -65,23 +72,25 @@
 </head>
 <body>
   <div id="pad">
-    <div class="c sh l2" data-b="6">L2<small>SWAP</small></div>
-    <div class="c sh l1" data-b="4">L1<small>LOOK LEFT</small></div>
-    <div class="c sh r2" data-b="7">R2<small>FIRE</small></div>
-    <div class="c sh r1" data-b="5">R1<small>LOOK RIGHT</small></div>
+    <div class="c sh l2" data-b="6">L2<small>PREV BLASTER<br>LOOK LEFT</small></div>
+    <div class="c sh l1" data-b="4">L1<small>CENTER CAM<br>RADIO</small></div>
+    <div class="c sh r2" data-b="7">R2<small>NEXT BLASTER<br>LOOK RIGHT</small></div>
+    <div class="c sh r1" data-b="5">R1<small>SKATEBOARD<br>HANDBRAKE</small></div>
     <div class="c" id="dpad" data-dpad="1"><i class="v"></i><i class="h"></i><i class="hub"></i><b class="du">&#9650;</b><b class="dd">&#9660;</b><b class="dl">&#9664;</b><b class="dr">&#9654;</b></div>
     <div class="c" id="face">
-      <div class="face tri" data-b="3">&#9651;<small>TALK<br>CAR</small></div>
-      <div class="face cir" data-b="1">&#9711;<small>BOARD<br>RADIO</small></div>
-      <div class="face squ" data-b="2">&#9633;<small>RUN<br>HORN</small></div>
-      <div class="face crs" data-b="0">&#10005;<small>JUMP<br>BRAKE</small></div>
+      <div class="face tri" data-b="3">&#9651;<small>GET IN<br>GET OUT</small></div>
+      <div class="face cir" data-b="1">&#9711;<small>FIRE<br>DRIVE-BY</small></div>
+      <div class="face squ" data-b="2">&#9633;<small>JUMP<br>BRAKE</small></div>
+      <div class="face crs" data-b="0">&#10005;<small>SPRINT<br>GAS</small></div>
     </div>
     <div class="c stick" id="ls" data-stick="l"><i></i><small>MOVE</small></div>
     <div class="c stick" id="rs" data-stick="r"><i></i><small>LOOK</small></div>
     <div class="c mid" id="brand">MEMPHYS MANE</div>
     <div class="c mid" id="status">NOT CONNECTED</div>
-    <div class="c pill" id="sel" data-b="8">SELECT</div>
+    <div class="c pill" id="sel" data-b="8">SELECT<small>CAMERA</small></div>
     <div class="c pill" id="sta" data-b="9">START</div>
+    <div class="c pill click" id="l3" data-b="10">L3<small>HORN</small></div>
+    <div class="c pill click" id="r3" data-b="11">R3<small>LOOK BACK<br>JOB</small></div>
   </div>
   <div id="join">
     <h1>MEMPHYS MANE CONTROLLER</h1>

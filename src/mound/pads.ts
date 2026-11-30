@@ -5,14 +5,24 @@ import { Input, type Btn } from './input';
 import { B, emptyPad, type PadState } from '../net/pad';
 import type { Host } from '../net/link';
 
-// DualShock layout to game actions. One button can do two things where the game only reads one per mode
-// (X jumps on foot, handbrakes in a car; Circle is the board on foot, the radio in a car).
-const MAP: [number, Btn[]][] = [
-  [B.X, ['jump', 'brake']], [B.TRI, ['action']], [B.SQ, ['sprint']], [B.O, ['board', 'radio']],
-  [B.R2, ['fire']], [B.L2, ['swap']], [B.L1, ['lookL']], [B.R1, ['lookR']],
-  [B.START, ['menu']], [B.SELECT, ['map']], [B.L3, ['sprint']], [B.R3, ['horn']],
+// The classic PS2 open-world layout, on foot and in a car (Jack, 30 Nov). Where the game has no exact match,
+// the nearest thing: R1 on foot hops on the skateboard (there's no lock-on button: aiming locks on by itself),
+// R3 in a car starts the ride's job (taxi fare, gate shuttle, ice cream chime), Select steps the camera distance, L2/R2 grab on the skateboard.
+// The map is in the Start menu.
+type Table = [number, Btn[]][];
+const SHARED: Table = [[B.TRI, ['action']], [B.START, ['menu']], [B.SELECT, ['camView']]];
+const FOOT: Table = [
+  ...SHARED, [B.X, ['sprint']], [B.SQ, ['jump']], [B.O, ['fire']], [B.R1, ['board']],
+  [B.L1, ['center']], [B.L2, ['prevW']], [B.R2, ['nextW']], [B.R3, ['behind']],
 ];
-export const PAD_HELP = 'LEFT STICK OR D-PAD MOVE · RIGHT STICK LOOK · X JUMP / OLLIE / HANDBRAKE · TRIANGLE GET IN, TALK · SQUARE RUN (HORN IN A CAR) · CIRCLE SKATEBOARD (RADIO IN A CAR) · R2 FIRE · L2 SWAP BLASTER · L1/R1 LOOK LEFT/RIGHT IN A CAR · START PAUSE · SELECT MAP';
+// on the skateboard: Square ollies, Circle flips, L2/R2 grab
+const BOARD: Table = [...FOOT.filter(([n]) => n !== B.L2 && n !== B.R2), [B.L2, ['swap']], [B.R2, ['swap']]];
+// X and Square are the gas and the brake: they drive Input.y, not a button
+const CAR: Table = [
+  ...SHARED, [B.O, ['fire']], [B.R1, ['brake']], [B.L1, ['radio']],
+  [B.L2, ['lookL']], [B.R2, ['lookR']], [B.L3, ['horn']], [B.R3, ['job']],
+];
+export const PAD_HELP = 'ON FOOT: STICK OR D-PAD MOVE · X SPRINT · SQUARE JUMP · CIRCLE FIRE · TRIANGLE GET IN, TALK · R1 SKATEBOARD · L1 CENTER CAMERA · L2/R2 PREVIOUS/NEXT BLASTER (GRAB ON THE BOARD) · R3 LOOK BEHIND. IN A CAR: X GAS · SQUARE BRAKE/REVERSE · TRIANGLE GET OUT · CIRCLE DRIVE-BY · R1 HANDBRAKE · L1 RADIO · L2/R2 LOOK LEFT/RIGHT · L3 HORN · R3 START THE RIDE\'S JOB. SELECT CAMERA · START PAUSE AND MAP · RIGHT STICK LOOKS AROUND';
 
 const DEAD = 0.18;
 const dz = (v: number) => (Math.abs(v) < DEAD ? 0 : (v - Math.sign(v) * DEAD) / (1 - DEAD));
@@ -31,8 +41,8 @@ class PadsImpl {
   private navT = 0;
   private mask = 0; // buttons still held from a menu pick: ignored until let go, so PLAY doesn't also jump
   private host: Host | null = null;
-  private seen = new Set<number>();
   note: (big: string, small?: string) => void = () => {};
+  mode: () => string = () => 'foot';
 
   init() {
     window.addEventListener('gamepadconnected', (e) => { this.active = true; this.note('CONTROLLER CONNECTED', e.gamepad.id.replace(/\(.*\)/, '').slice(0, 40).toUpperCase()); });
@@ -65,8 +75,13 @@ class PadsImpl {
     } else {
       this.clearFocus();
       this.mask &= b;
-      for (const [n, btns] of MAP) if (b & ~this.mask & (1 << n)) for (const x of btns) want.add(x);
-      const mx = Math.max(-1, Math.min(1, lx + dx)), my = Math.max(-1, Math.min(1, ly + dy));
+      const m = this.mode(), car = m === 'car', live = b & ~this.mask;
+      for (const [n, btns] of car ? CAR : m === 'board' ? BOARD : FOOT) if (live & (1 << n)) for (const x of btns) want.add(x);
+      const mx = Math.max(-1, Math.min(1, lx + dx));
+      let my = Math.max(-1, Math.min(1, ly + dy));
+      // in a car, X is the gas and Square the brake/reverse; the stick's up/down still works if neither is held
+      const gas = (live & (1 << B.X) ? 1 : 0) - (live & (1 << B.SQ) ? 1 : 0);
+      if (car && (live & ((1 << B.X) | (1 << B.SQ)))) my = -gas;
       Input.setPad(mx, -my);
       if (rx || ry) { Input.camDX += rx * 430 * dt; Input.camDY += ry * 260 * dt; Input.lastDrag = performance.now(); }
     }
