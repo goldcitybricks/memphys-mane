@@ -6,7 +6,7 @@
 // of it, facing the street. Signs are drawn in our own style.
 //
 // Real businesses get game names (Sun Studio became Moon Studio). Schools, churches, the hospital and civic places
-// keep their real names, per the district plan. The names below are the ones proposed to Jack; change them here.
+// keep their real names, per the district plan. Jack approved the names below (30 Nov); change them here.
 import * as THREE from 'three';
 import type { Colliders } from './collide';
 import type { RealData } from './real';
