@@ -11,6 +11,7 @@ import { buildDowntown } from './downtown';
 import { makeTreeKit, type Species } from './trees';
 import { buildControl, type Control } from './signals';
 import { parkAirwaysSigns } from './landmarks';
+import { buildMoonStudio } from './moonstudio';
 import { BOUNDS } from './layout';
 import * as T from './textures';
 import type { Assets, Surface } from './assets';
@@ -461,6 +462,9 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   let control!: Control;
   const downtown = buildDowntown(D, C, lowSpec);
   root.add(downtown.root);
+  // Moon Studio (Sun Studio in the game), Union at Marshall: a hand-built landmark that replaces its OSM block
+  const moon = buildMoonStudio(D, C, lowSpec);
+  root.add(moon.root);
 
   // ---------- the parts that stay: parks, water, lots (flat shapes, all in a few meshes)
   {
@@ -679,6 +683,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       }
       // buildings
       for (const bi of b.bld) {
+        if (moon.replaced.has(bi)) continue;
         const bd = D.buildings[bi];
         const R = T.rng(bi * 7 + 3);
         if (bd.r === 1 || bd.r === 2) {
@@ -1071,6 +1076,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       storeMat.emissiveIntensity = 0.08 + night * 1.1;
       lampPoolMat.opacity = night * 0.7; lampHeadMat.emissiveIntensity = night * 3;
       downtown.setNight(night);
+      moon.setNight(night);
       control?.setNight(night);
       for (const [m, c] of [[M.asphalt, '#b0b0b4'], [M.lot, '#c4c4c8'], [M.walk, '#d8d4cc']] as const) {
         m.roughness = 1 - wet * 0.72; m.color.set(c).multiplyScalar(1 - wet * 0.35);
