@@ -14,17 +14,18 @@ import type { Colliders } from './collide';
 import type { RealData } from './real';
 import type { Assets } from './assets';
 import { makeTreeKit } from './trees';
+import { RIVERFRONT_SPECS } from './riverfront';
 import { G, centroid, signedArea, inside, rng, col, canvas, tex, frame, W, type P2 } from './orangemound';
 
 type Win = 'grid' | 'pair' | 'strip' | 'glass' | 'arch';
 type Roof = 'flat' | 'mansard' | 'spire' | 'domes' | 'redHip' | 'deck';
-interface Spec {
+export interface Spec {
   n?: string; at?: P2; h: number;
   wall: string; trim: string; win: Win; bay: number; floor?: number; base?: number; baseC?: string;
   brick?: boolean; piers?: boolean; top?: string; roof?: Roof; roofC?: string;
   mural?: boolean; ghost?: string; // a mural on the side wall that faces the square's long axis; a ghost sign
 }
-const SPECS: Spec[] = [
+const COURT_SPECS: Spec[] = [
   // ---- north side
   { n: 'Lincoln American Tower', h: 62, wall: '#eeece4', trim: '#d8d4c8', win: 'pair', bay: 2.6, base: 5, baseC: '#3a3a3c', piers: true, top: '#e4e0d4', roof: 'spire', roofC: '#8a9a94' },
   { n: 'Lowenstein Bros. Building', h: 30, wall: '#e8e6de', trim: '#cfcac0', win: 'grid', bay: 3.2, base: 4.5 },
@@ -42,6 +43,8 @@ const SPECS: Spec[] = [
   { n: 'First American Bank Building', h: 44, wall: '#eeeeea', trim: '#d8d8d4', win: 'strip', bay: 3.0, base: 5, baseC: '#30363c' },
   { n: 'Jefferson Plaza', h: 44, wall: '#c8c8c4', trim: '#b0b0ac', win: 'strip', bay: 2.4, base: 5, baseC: '#30363c' },
 ];
+// Court Square's own buildings, then the riverfront's (riverfront.ts), all through the same facade kit
+const SPECS: Spec[] = [...COURT_SPECS, ...RIVERFRONT_SPECS];
 
 // one bay of a facade, the full height of the building (v runs 0 at the ground to 1 at the top)
 function paintFacade(s: Spec, seed: number, brickImg: HTMLImageElement | null) {
