@@ -48,7 +48,7 @@ function ids(D: RealData) {
 export const ballparkIds = (D: RealData) => new Set(ids(D));
 
 // ---------- painted textures
-function brickCanvas(w: number, h: number, base: string, g: CanvasRenderingContext2D, x0 = 0, y0 = 0, bw = 18, bh = 7) {
+export function brickCanvas(w: number, h: number, base: string, g: CanvasRenderingContext2D, x0 = 0, y0 = 0, bw = 18, bh = 7) {
   g.fillStyle = base; g.fillRect(x0, y0, w, h);
   for (let y = 0, r = 0; y < h; y += bh, r++) {
     g.fillStyle = 'rgba(0,0,0,0.16)'; g.fillRect(x0, y0 + y, w, 1);
@@ -99,7 +99,7 @@ function grassTex() {
   for (let i = 0; i < 3000; i++) { g.fillStyle = `rgba(${Math.random() < 0.5 ? '0,40,0' : '200,255,160'},0.08)`; g.fillRect(Math.random() * 256, Math.random() * 256, 1, 2); }
   return tex(c, true);
 }
-function textTex(lines: { t: string; size: number; color: string; y: number; font?: string }[], w: number, h: number, bg: string, border?: string) {
+export function textTex(lines: { t: string; size: number; color: string; y: number; font?: string }[], w: number, h: number, bg: string, border?: string) {
   const [c, g] = canvas(w, h), [l, lg] = canvas(w, h);
   g.fillStyle = bg; g.fillRect(0, 0, w, h); lg.fillStyle = '#000'; lg.fillRect(0, 0, w, h);
   if (border) { g.strokeStyle = border; g.lineWidth = Math.max(4, h / 20); g.strokeRect(g.lineWidth, g.lineWidth, w - 2 * g.lineWidth, h - 2 * g.lineWidth); }
