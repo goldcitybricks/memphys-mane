@@ -25,6 +25,7 @@ async function connect() {
     link = await join(code, { role: 'pad' }, {
       msg: (m) => {
         if (m.t === 'welcome') { slot = Number(m.slot); $('status').textContent = `P${slot} · ROOM ${code}`; }
+        if (m.t === 'mode') setMode(String(m.m));
         if (m.t === 'full') fail('THAT GAME IS FULL');
         if (m.t === 'buzz') navigator.vibrate?.(Math.min(400, Number(m.ms) || 60));
       },
@@ -43,6 +44,32 @@ function fail(why: string) {
   $('msg').style.color = ''; $('msg').textContent = `${why}. CHECK THE CODE ON THE TV AND TRY AGAIN.`;
   $('status').textContent = 'NOT CONNECTED';
 }
+
+// ---------- labels: the TV says when Mane gets in or out of a ride, and the pad relabels itself to match
+// (the PS2 layout in src/mound/pads.ts: X is the gas, Square the brake and reverse, Triangle gets out)
+type Mode = 'foot' | 'car' | 'board';
+const LABELS: Record<string, Record<Mode, string>> = {
+  '.l2': { foot: 'PREV BLASTER', car: 'LOOK LEFT', board: 'GRAB' },
+  '.l1': { foot: 'CENTER CAM', car: 'RADIO', board: 'CENTER CAM' },
+  '.r2': { foot: 'NEXT BLASTER', car: 'LOOK RIGHT', board: 'GRAB' },
+  '.r1': { foot: 'SKATEBOARD', car: 'HAND BRAKE', board: 'GET OFF' },
+  '.tri': { foot: 'GET IN · TALK', car: 'EXIT', board: 'TALK' },
+  '.cir': { foot: 'FIRE', car: 'DRIVE-BY', board: 'FLIP' },
+  '.squ': { foot: 'JUMP', car: 'BRAKE · REVERSE', board: 'OLLIE' },
+  '.crs': { foot: 'SPRINT', car: 'GAS · DRIVE', board: 'PUSH' },
+  '#ls': { foot: 'MOVE', car: 'STEER', board: 'STEER' },
+  '#l3': { foot: '—', car: 'HORN', board: '—' },
+  '#r3': { foot: 'LOOK BACK', car: 'RIDE JOB', board: 'LOOK BACK' },
+};
+let mode: Mode = 'foot';
+function setMode(m: string) {
+  if (m !== 'foot' && m !== 'car' && m !== 'board') return;
+  mode = m;
+  for (const [sel, l] of Object.entries(LABELS)) { const el = document.querySelector(`#pad ${sel} small`); if (el) el.textContent = l[mode]; }
+  document.body.classList.toggle('driving', mode === 'car');
+  if (link) $('status').textContent = `${slot ? `P${slot} · ` : ''}${mode === 'car' ? 'DRIVING' : mode === 'board' ? 'SKATING' : 'ON FOOT'}`;
+}
+setMode('foot');
 
 // keep the screen on while you play
 let lock: { release(): Promise<void> } | null = null;
