@@ -116,6 +116,7 @@ export class RealTraffic extends Traffic implements StreetNav {
   }
   private place(c: RCar, l: Lane) {
     c.ri = l.ri; c.dr = l.dr; c.s = l.s; c.off = this.laneOff(l.ri); c.lane = c.off;
+    c.model.root.userData.standY = undefined; // a fresh spot: on the deck if it's a bridge it is heading along
     const q = this.at(c.ri, c.dr, c.s);
     c.yaw = Math.atan2(q.dx, q.dz); c.x = q.x - q.dz * c.lane; c.z = q.z + q.dx * c.lane;
     c.max = VMAX[this.D.roads[c.ri].k] * (0.8 + R() * 0.3); c.speed = c.max * 0.7; c.t = c.s; c.dir = c.dr;
@@ -131,6 +132,7 @@ export class RealTraffic extends Traffic implements StreetNav {
     const style = pickStyle(this.n++, nearestZone(REAL_ZONES, q.x, q.z), this.D.roads[l.ri].n ?? '', R);
     const model = makeVehicle(style, this.n);
     if (isTwo(style.kind)) addRider(model, this.n * 17 + 3);
+    model.root.userData.tilt = [model.length, model.width]; // tips to the slope (terrain.ts)
     this.scene.add(model.root);
     const c = { model, road: ROADS[0], dir: 1, t: 0, lane: 0, speed: 0, max: 10, x: 0, z: 0, yaw: 0, bump: 0, honkAt: 0, aether: style.kind === 'aether', hold: 0, pull: 0, ri: 0, dr: 1, s: 0, off: 0 } as RCar;
     this.place(c, l);

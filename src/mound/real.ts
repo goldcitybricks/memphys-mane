@@ -15,6 +15,7 @@ import { buildControl, type Control } from './signals';
 import { parkAirwaysSigns } from './landmarks';
 import { buildMoonStudio } from './moonstudio';
 import { BOUNDS } from './layout';
+import { groundY, nodeDeck, railDeck, roadDeck, settle, setupDecks, surfaceY } from './terrain';
 import * as T from './textures';
 import type { Assets, Surface } from './assets';
 import type { Spot, World } from './world';
@@ -460,6 +461,8 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
 
   // collision for every building, once
   for (const b of D.buildings) C.addPoly(b.p, b.h);
+  // the bridges' decks, carried across from end to end over the real ground (terrain.ts)
+  setupDecks(D);
   // Beale, the Main Street Mall and South Main dressed as they really look (storefronts, signs, arches, lamp posts)
   let control!: Control;
   const downtown = buildDowntown(D, C, lowSpec);
@@ -473,30 +476,41 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // Orange Mound's landmarks from Jack's photos: the welcome sign, Melrose stadium, the community center, the Park Ave houses
   const mound = buildOrangeMound(D, C, lowSpec, A);
   root.add(mound.root);
+  // the hand-built places sit on the real ground (pieces they add later are settled as the chunks stream)
+  const placed = [downtown.root, fairgrounds.root, moon.root, mound.root];
+  for (const r of placed) settle(r);
 
-  // ---------- the parts that stay: parks, water, lots (flat shapes, all in a few meshes)
+  // ---------- the parts that stay: water (flat, at its own level), and the parks and lots, which are cut up by chunk
+  // so they can lie on the ground's hills without the whole city's worth of them being built at once
+  const areaTris = new Map<number, { t: string; p: number[] }[]>();
   {
-    const gG = new Geo(), pG = new Geo(), kG = new Geo(), wG = new Geo(), cG = new Geo();
-    // commercial ground first, so parks and lots drawn on top of it win
+    const wG = new Geo();
     for (const a of D.areas) {
       const pts: THREE.Vector2[] = []; for (let k = 0; k < a.p.length; k += 2) pts.push(new THREE.Vector2(a.p[k], a.p[k + 1]));
       let tris: number[][];
       try { tris = THREE.ShapeUtils.triangulateShape(pts, []); } catch { continue; }
-      const g = a.t === 'g' ? gG : a.t === 'p' ? pG : a.t === 'k' ? kG : a.t === 'c' ? cG : wG;
-      const y = a.t === 'w' ? 0.012 : a.t === 'k' ? 0.008 : a.t === 'c' ? 0.001 : 0.004;
-      const s = a.t === 'k' ? 6 : 5;
-      for (const [i, j, k] of tris) g.tri([pts[i].x, y, pts[i].y], [pts[j].x, y, pts[j].y], [pts[k].x, y, pts[k].y], [pts[i].x / s, pts[i].y / s], [pts[j].x / s, pts[j].y / s], [pts[k].x / s, pts[k].y / s], UP, WHITE);
+      if (a.t === 'w') {
+        // the water's top: the lowest the surface gets anywhere in it (the river's level, the lake's level)
+        let lv = Infinity;
+        for (const pt of pts) lv = Math.min(lv, surfaceY(pt.x, pt.y));
+        for (const [i, j, k] of tris) lv = Math.min(lv, surfaceY((pts[i].x + pts[j].x + pts[k].x) / 3, (pts[i].y + pts[j].y + pts[k].y) / 3));
+        const y = lv + 0.012;
+        for (const [i, j, k] of tris) wG.tri([pts[i].x, y, pts[i].y], [pts[j].x, y, pts[j].y], [pts[k].x, y, pts[k].y], [pts[i].x / 5, pts[i].y / 5], [pts[j].x / 5, pts[j].y / 5], [pts[k].x / 5, pts[k].y / 5], UP, WHITE);
+        continue;
+      }
+      for (const [i, j, k] of tris) {
+        const tp = [pts[i].x, pts[i].y, pts[j].x, pts[j].y, pts[k].x, pts[k].y];
+        const i0 = cx(Math.min(tp[0], tp[2], tp[4])), i1 = cx(Math.max(tp[0], tp[2], tp[4])), j0 = cx(Math.min(tp[1], tp[3], tp[5])), j1 = cx(Math.max(tp[1], tp[3], tp[5]));
+        for (let a2 = i0; a2 <= i1; a2++) for (let b2 = j0; b2 <= j1; b2++) { const kk = key(a2, b2); (areaTris.get(kk) ?? areaTris.set(kk, []).get(kk)!).push({ t: a.t, p: tp }); }
+      }
     }
-    if (!gG.empty) root.add(gG.build(M.park));
-    if (!pG.empty) root.add(pG.build(M.park));
-    if (!kG.empty) root.add(kG.build(M.lot));
-    if (!cG.empty) root.add(cG.build(M.paved));
-    if (!wG.empty) root.add(wG.build(M.water));
-    // the Mississippi: everything west of the riverbank polygon edge is water anyway; a big sheet under the city
-    const river = new Geo(); river.flat([[bx0 - 3000, bz0 - 3000], [bx0 - 3000, bz1 + 3000], [bx0 + 300, bz1 + 3000], [bx0 + 300, bz0 - 3000]], -0.6, 20);
-    const rm = river.build(M.water); root.add(rm);
-    root.add(parkAirwaysSigns(C)); // honorary 8Ball Boulevard and MJG Avenue signs
-    control = buildControl(D, C, lowSpec); root.add(control.root); // traffic lights and street signs from OSM
+    if (!wG.empty) { const wm = wG.build(M.water); wm.userData.abs = true; root.add(wm); }
+    // the Mississippi: everything west of the riverbank polygon edge is water anyway; a big sheet under the city, at the river's level
+    let lv = Infinity; for (let z = bz0; z <= bz1; z += 200) lv = Math.min(lv, surfaceY(bx0 + 60, z));
+    const river = new Geo(); river.flat([[bx0 - 3000, bz0 - 3000], [bx0 - 3000, bz1 + 3000], [bx0 + 300, bz1 + 3000], [bx0 + 300, bz0 - 3000]], (Number.isFinite(lv) ? lv : 0) - 0.6, 20);
+    const rm = river.build(M.water); rm.userData.abs = true; root.add(rm);
+    const signs = parkAirwaysSigns(C); root.add(signs); settle(signs); // honorary 8Ball Boulevard and MJG Avenue signs
+    control = buildControl(D, C, lowSpec); root.add(control.root); settle(control.root); // traffic lights and street signs from OSM
   }
 
   // ---------- building one chunk
@@ -533,7 +547,46 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   function buildChunk(i: number, j: number) {
     const g = new THREE.Group();
     const b = buckets.get(key(i, j));
-    const G = { paved: new Geo(), asphalt: new Geo(), walk: new Geo(), curb: new Geo(), paintW: new Geo(), paintY: new Geo(), rail: new Geo(), gravel: new Geo(), roof: new Geo(), flatRoof: new Geo(), parapet: new Geo(), clutter: new Geo(), store: new Geo(), grass: new Geo(), decal: new Geo() };
+    // bridges are built at their true height (terrain.ts carries the decks across); everything else is bent onto the ground
+    const GA = { deck: new Geo(), rail: new Geo(), side: new Geo() };
+    const CONC = col('#b4b0a8');
+    // the streets and tracks down on the ground in this chunk, so a bridge's piers stand clear of them
+    const below: number[][] = [];
+    if (b) {
+      for (const code of b.roads) { const ri = Math.floor(code / 100000), k = code % 100000, r = D.roads[ri]; if (!r.b2) below.push([r.p[k], r.p[k + 1], r.p[k + 2], r.p[k + 3], r.w / 2 + 1.5]); }
+      for (const code of b.rails) { const ri = Math.floor(code / 100000), k = code % 100000, r = D.rails[ri]; if (!r.b) below.push([r.p[k], r.p[k + 1], r.p[k + 2], r.p[k + 3], 3]); }
+    }
+    const clearBelow = (x: number, z: number) => !below.some(([ax, az, ex, ez, h]) => {
+      const dx = ex - ax, dz = ez - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      return Math.hypot(x - ax - dx * t, z - az - dz * t) < h;
+    });
+    // one straight stretch of a bridge, its deck at ya at the start and yb at the end: the deck (if given), a low
+    // concrete wall each side with the slab's edge under it, the slab's underside, and piers down to the ground
+    const bridgeSpan = (sg: number[], ya: number, yb: number, hw: number, deck: Geo | null, s: number) => {
+      const [ax, az, ex, ez] = sg, len = Math.hypot(ex - ax, ez - az); if (len < 0.05) return;
+      const ux = (ex - ax) / len, uz = (ez - az) / len, nx = uz, nz = -ux; // (nx, nz) is the left side
+      const P = (t: number, off: number, y: number) => [ax + ux * t + nx * off, y, az + uz * t + nz * off];
+      const Y = (t: number) => ya + ((yb - ya) * t) / len;
+      if (deck) deck.quad(P(0, hw, ya), P(0, -hw, ya), P(len, -hw, yb), P(len, hw, yb), [(ax + nx * hw) / s, (az + nz * hw) / s], [(ax - nx * hw) / s, (az - nz * hw) / s], [(ex - nx * hw) / s, (ez - nz * hw) / s], [(ex + nx * hw) / s, (ez + nz * hw) / s], UP);
+      const wall = deck ? 0.8 : 0.35, slab = 1.1, w2 = hw + 0.3;
+      for (const sd of [1, -1]) {
+        const o = [sd * nx, 0, sd * nz], i = [-sd * nx, 0, -sd * nz];
+        GA.side.quad(P(0, sd * w2, ya - slab), P(len, sd * w2, yb - slab), P(len, sd * w2, yb + wall), P(0, sd * w2, ya + wall), [0, 0], [len / 3, 0], [len / 3, 0.6], [0, 0.6], o, CONC);
+        GA.side.quad(P(0, sd * hw, ya), P(len, sd * hw, yb), P(len, sd * hw, yb + wall), P(0, sd * hw, ya + wall), [0, 0], [len / 3, 0], [len / 3, 0.3], [0, 0.3], i, CONC);
+        GA.side.quad(P(0, sd * hw, ya + wall), P(len, sd * hw, yb + wall), P(len, sd * w2, yb + wall), P(0, sd * w2, ya + wall), [0, 0], [len / 3, 0], [len / 3, 0.1], [0, 0.1], UP, CONC);
+      }
+      GA.side.quad(P(0, w2, ya - slab), P(0, -w2, ya - slab), P(len, -w2, yb - slab), P(len, w2, yb - slab), [0, 0], [1, 0], [1, len / 3], [0, len / 3], [0, -1, 0], CONC.clone().multiplyScalar(0.7));
+      if (!deck) GA.side.quad(P(0, w2, ya - 0.05), P(0, -w2, ya - 0.05), P(len, -w2, yb - 0.05), P(len, w2, yb - 0.05), [0, 0], [1, 0], [1, len / 3], [0, len / 3], UP, CONC.clone().multiplyScalar(0.55));
+      // piers, every 24 m or so along the line (lined up across pieces), where the deck is well up off the ground
+      const yaw = Math.atan2(ux, -uz);
+      const st = (24 - (((ax * 0.41 + az * 0.67) % 24) + 24) % 24) % 24;
+      for (let t = st; t < len; t += 24) {
+        const x = ax + ux * t, z = az + uz * t, gy = groundY(x, z), top = Y(t) - slab;
+        if (top - gy < 2.2 || !clearBelow(x, z)) continue;
+        GA.side.box(x, gy - 0.4, z, w2 * 1.6, top - gy + 0.4, 1.0, yaw, CONC, false);
+      }
+    };
+    const G = { park: new Geo(), pitch: new Geo(), lot: new Geo(), paved2: new Geo(), paved: new Geo(), asphalt: new Geo(), walk: new Geo(), curb: new Geo(), paintW: new Geo(), paintY: new Geo(), rail: new Geo(), gravel: new Geo(), roof: new Geo(), flatRoof: new Geo(), parapet: new Geo(), clutter: new Geo(), store: new Geo(), grass: new Geo(), decal: new Geo() };
 
     // ---------- rooftops: what you see from the bridges and the tall buildings. AC units, vents, a stair hut, and
     // on the older brick blocks a wooden water tank on legs. Spots are picked inside the outline, clear of the parapet.
@@ -590,6 +643,23 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     let cover = 0;
     if (b) for (const bi of b.bld) { const bd = D.buildings[bi]; if (bd.r !== 1) cover += Math.abs(signedArea(bd.p)); }
     (cover > CH * CH * 0.18 ? G.paved : G.grass).flat([[x0, z0], [x0, z0 + CH], [x0 + CH, z0 + CH], [x0 + CH, z0]], -0.02, 5);
+    // this chunk's share of the parks, lots and commercial ground: each triangle cut to the chunk's square
+    for (const { t, p } of areaTris.get(key(i, j)) ?? []) {
+      let poly: [number, number][] = [[p[0], p[1]], [p[2], p[3]], [p[4], p[5]]];
+      for (const [ax, sgn, lim] of [[0, 1, x0], [0, -1, x0 + CH], [1, 1, z0], [1, -1, z0 + CH]] as const) {
+        const out: [number, number][] = [];
+        for (let q = 0; q < poly.length; q++) {
+          const a = poly[q], e = poly[(q + 1) % poly.length], da = (a[ax] - lim) * sgn, de = (e[ax] - lim) * sgn;
+          if (da >= 0) out.push(a);
+          if ((da < 0) !== (de < 0)) { const u = da / (da - de); out.push([a[0] + (e[0] - a[0]) * u, a[1] + (e[1] - a[1]) * u]); }
+        }
+        poly = out; if (poly.length < 3) break;
+      }
+      if (poly.length < 3) continue;
+      const geo = t === 'g' ? G.park : t === 'p' ? G.pitch : t === 'k' ? G.lot : G.paved2;
+      const y = t === 'k' ? 0.008 : t === 'c' ? 0.001 : 0.004, sc = t === 'k' ? 6 : 5;
+      for (let q = 1; q + 1 < poly.length; q++) geo.tri([poly[0][0], y, poly[0][1]], [poly[q][0], y, poly[q][1]], [poly[q + 1][0], y, poly[q + 1][1]], [poly[0][0] / sc, poly[0][1] / sc], [poly[q][0] / sc, poly[q][1] / sc], [poly[q + 1][0] / sc, poly[q + 1][1] / sc], UP, WHITE);
+    }
     if (b) {
       // roads: only the segments whose middle is in this chunk
       const segs = new Map<number, number[]>();
@@ -598,9 +668,11 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
         const r = D.roads[ri];
         const h = r.w / 2;
         const L = offsetLine(r.p, h), R = offsetLine(r.p, -h);
+        const dy = roadDeck.get(ri);
         for (const k of ks) {
           const y = 0.03 + (5 - Math.min(5, r.k)) * 0.002;
           const seg = (a: number[]) => a.slice(k, k + 4);
+          if (dy) { bridgeSpan(seg(r.p), dy[k / 2] + y, dy[k / 2 + 1] + y, h, GA.deck, 7); continue; }
           ribbon(G.asphalt, seg(L), seg(R), y, 7);
           // wear on this stretch: manholes, a storm drain at the curb, oil stains in the lanes, a patched cut
           const ax = r.p[k], az = r.p[k + 1], ex = r.p[k + 2], ez = r.p[k + 3], len = Math.hypot(ex - ax, ez - az);
@@ -674,10 +746,10 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       }
       // junctions: an asphalt pad, so the corners aren't grass
       for (const n of b.nodes) {
-        const x = D.nodes[n * 2], z = D.nodes[n * 2 + 1], rr = maxW[n] / 2 + SW * 0.9;
+        const x = D.nodes[n * 2], z = D.nodes[n * 2 + 1], nd = nodeDeck.get(n), rr = maxW[n] / 2 + (nd === undefined ? SW * 0.9 : 0);
         const pts: [number, number][] = [];
         for (let a = 0; a < 12; a++) pts.push([x + Math.cos((a / 12) * Math.PI * 2) * rr, z + Math.sin((a / 12) * Math.PI * 2) * rr]);
-        G.asphalt.flat(pts, 0.036, 7);
+        if (nd === undefined) G.asphalt.flat(pts, 0.036, 7); else GA.deck.flat(pts, nd + 0.036, 7); // out on a bridge: up on the deck
       }
       // rails (and the trolley tracks, set into the street)
       for (const code of b.rails) {
@@ -685,7 +757,14 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
         const seg = r.p.slice(k, k + 4);
         const len = Math.hypot(seg[2] - seg[0], seg[3] - seg[1]);
         const l = offsetLine(seg, 1.0), rr = offsetLine(seg, -1.0);
-        const y = r.t ? 0.055 : 0.07;
+        const y = r.t ? 0.055 : 0.07, dy = railDeck.get(ri);
+        if (dy) {
+          // a rail bridge (the trestles over the streets): ties and rails up on a deck, no ballast
+          const ya = dy[k / 2] + y, yb = dy[k / 2 + 1] + y;
+          GA.rail.quad([l[0], ya, l[1]], [rr[0], ya, rr[1]], [rr[2], yb, rr[3]], [l[2], yb, l[3]], [0, 0], [1, 0], [1, len / 2.5], [0, len / 2.5], UP);
+          bridgeSpan(seg, ya - 0.02, yb - 0.02, 1.9, null, 3);
+          continue;
+        }
         G.rail.quad([l[0], y, l[1]], [rr[0], y, rr[1]], [rr[2], y, rr[3]], [l[2], y, l[3]], [0, 0], [1, 0], [1, len / 2.5], [0, len / 2.5], UP);
         if (!r.t) ribbon(G.gravel, offsetLine(seg, 2.2), offsetLine(seg, -2.2), 0.05, 3);
       }
@@ -833,7 +912,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       const seen2 = new Set<number>();
       for (const code of b.roads) {
         const ri = Math.floor(code / 100000), k = code % 100000, r = D.roads[ri];
-        if (r.k > 4 || seen2.has(code)) continue; seen2.add(code);
+        if (r.k > 4 || r.b2 || seen2.has(code)) continue; seen2.add(code);
         const ax = r.p[k], az = r.p[k + 1], ex = r.p[k + 2], ez = r.p[k + 3], len = Math.hypot(ex - ax, ez - az); if (len < 8) continue;
         const ux = (ex - ax) / len, uz = (ez - az) / len, gap = r.k <= 2 ? 30 : r.k === 3 ? 36 : 52;
         // the spacing runs on from a fixed origin, so lamps line up across segments and chunks
@@ -907,11 +986,15 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     }
     const shadow = !lowSpec;
     const add = (geo: Geo, m: THREE.Material, cast = false) => { if (!geo.empty) g.add(geo.build(m, cast && shadow)); };
+    add(G.park, M.park); add(G.pitch, M.park); add(G.lot, M.lot); add(G.paved2, M.paved);
     add(G.grass, M.grass); add(G.paved, M.paved); add(G.asphalt, M.asphalt); add(G.walk, M.walk); add(G.curb, M.walk); add(G.paintW, M.paintW); add(G.paintY, M.paintY);
     add(G.gravel, M.gravel); add(G.rail, M.rail); add(G.roof, M.roof, true); add(G.flatRoof, M.flatRoof); add(G.parapet, M.parapet); add(G.clutter, M.clutter, true); add(G.store, storeMat); add(G.decal, decalMat);
     for (const k of Object.keys(W) as (keyof typeof FAC)[]) add(W[k], wallMat[k], true);
+    for (const [geo, m, cast] of [[GA.deck, M.asphalt, false], [GA.rail, M.rail, false], [GA.side, M.walk, true]] as const) if (!geo.empty) { const me = geo.build(m, cast && shadow); me.userData.abs = true; g.add(me); }
     // trees: along the neighborhood streets and in the parks
     if (b) addTrees(g, b, i, j);
+    // everything lies on the real ground (terrain.ts); the bridges were built at their own height
+    settle(g);
     return g;
   }
 
@@ -952,7 +1035,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     });
     for (const code of b.roads) {
       const ri = Math.floor(code / 100000); if (seen.has(ri)) continue; seen.add(ri);
-      const r = D.roads[ri]; if (r.k !== 4) continue;
+      const r = D.roads[ri]; if (r.k !== 4 || r.b2) continue;
       for (const side of [1, -1]) {
         const l = offsetLine(r.p, side * (r.w / 2 + SW + 1.2));
         for (let k = 0; k + 3 < l.length; k += 2) {
@@ -1012,12 +1095,15 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       for (const [i, j] of want) queue.push(i, j);
     }
     // build a few per frame (all of them at the very start)
-    let n = chunks.size === 0 ? 999 : 1;
+    let n = chunks.size === 0 ? 999 : 1, built = false;
     while (queue.length && n-- > 0) {
+      built = true;
       const i = queue.shift()!, j = queue.shift()!;
       if (chunks.has(key(i, j))) continue;
       const gr = buildChunk(i, j); chunks.set(key(i, j), { g: gr, i, j }); root.add(gr);
     }
+    // anything added to the city since (a landmark, a prop) gets set on the ground too; what's already settled is skipped
+    if (built) settle(root);
   }
 
   // ---------- the spots the activities need

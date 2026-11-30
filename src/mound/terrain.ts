@@ -1,0 +1,399 @@
+// The real ground of Memphis: the Chickasaw Bluff falling to the river, the Wolf River bottoms, the rail embankments
+// and the gentle rises of Midtown, from the USGS 3DEP elevation model (public domain), baked by
+// tools/mound/terrain_build.py into a 10 m grid.
+//
+// How the world sits on it: the game's logic stays flat (x, z, and a height above the local ground), so collision,
+// traffic and every system keep working as they did. What changes is what you see:
+// - everything built once (the streets, the buildings, the landmarks) is bent onto the ground when it is built
+//   (settle): its triangles are cut along the grid's folds and every point is raised by the ground under it, so a road
+//   lies exactly on the grass beside it and a wall meets the ground all along its foot;
+// - everything that moves (Mane, cars, people, pickups) is raised to the ground just for the frame being drawn
+//   (liftFrame, then dropFrame), and cars tip to the slope under their wheels;
+// - bridges (from OpenStreetMap) carry their decks straight across from one end to the other, over the low ground
+//   below, and whatever is on a deck stays on it while whatever passes underneath stays down on the ground.
+// The ground is a set of flat triangles (two per grid cell), so the same height is worked out the same way everywhere.
+import * as THREE from 'three';
+
+declare const __BUILD__: string;
+
+interface Meta { x0: number; z0: number; step: number; w: number; h: number; unit: number; base: number }
+let M: Meta | null = null;
+let G: Float32Array = new Float32Array(1); // the ground (a river or lake bed sits a meter under the water)
+let S: Float32Array = new Float32Array(1); // the surface: the water's top where there is water, else the ground
+const BED = 1.0;
+
+export const terrainOn = () => M !== null;
+
+// load the heightmap; on any trouble the world just stays flat
+export async function loadTerrain() {
+  try {
+    const [meta, blob] = await Promise.all([
+      fetch(`assets/mound/terrain.json?v=${__BUILD__}`).then((r) => { if (!r.ok) throw new Error('terrain ' + r.status); return r.json() as Promise<Meta>; }),
+      fetch(`assets/mound/terrain.png?v=${__BUILD__}`).then((r) => { if (!r.ok) throw new Error('terrain ' + r.status); return r.blob(); }),
+    ]);
+    const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+    const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+    const g = c.getContext('2d', { willReadFrequently: true })!;
+    g.drawImage(bmp, 0, 0);
+    const px = g.getImageData(0, 0, bmp.width, bmp.height).data;
+    const n = meta.w * meta.h;
+    G = new Float32Array(n); S = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const h = ((px[i * 4] << 8) + px[i * 4 + 1] - 32768) * meta.unit;
+      S[i] = h; G[i] = px[i * 4 + 2] > 127 ? h - BED : h;
+    }
+    M = meta;
+  } catch (e) {
+    console.warn('flat ground:', e);
+    M = null;
+  }
+}
+
+function sample(A: Float32Array, x: number, z: number) {
+  const m = M!;
+  let fx = (x - m.x0) / m.step, fz = (z - m.z0) / m.step;
+  fx = fx < 0 ? 0 : fx > m.w - 1.000001 ? m.w - 1.000001 : fx;
+  fz = fz < 0 ? 0 : fz > m.h - 1.000001 ? m.h - 1.000001 : fz;
+  const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * m.w + i;
+  const h00 = A[k], h10 = A[k + 1], h01 = A[k + m.w], h11 = A[k + m.w + 1];
+  // the cell's two triangles meet along the diagonal from its (0,0) corner to its (1,1) corner
+  return u >= v ? h00 + u * (h10 - h00) + v * (h11 - h10) : h00 + v * (h01 - h00) + u * (h11 - h01);
+}
+// the ground's height
+export const groundY = (x: number, z: number) => (M ? sample(G, x, z) : 0);
+// where something floating or standing ends up: the water's top over water, else the ground
+export const surfaceY = (x: number, z: number) => (M ? sample(S, x, z) : 0);
+// the ground's slope (rise per meter east, rise per meter south), smoothed over a cell each way
+export function slopeAt(x: number, z: number): [number, number] {
+  if (!M) return [0, 0];
+  const s = M.step;
+  return [(sample(G, x + s, z) - sample(G, x - s, z)) / (2 * s), (sample(G, x, z + s) - sample(G, x, z - s)) / (2 * s)];
+}
+
+// ---------- bending built geometry onto the ground
+// cut a convex polygon (each vertex a flat list of attribute values, x y z first) at every grid fold it crosses
+type Vtx = number[];
+const famX = (v: Vtx) => (v[0] - M!.x0) / M!.step;
+const famZ = (v: Vtx) => (v[2] - M!.z0) / M!.step;
+const famD = (v: Vtx) => (v[0] - M!.x0 - (v[2] - M!.z0)) / M!.step;
+function cutAt(poly: Vtx[], f: (v: Vtx) => number, k: number): [Vtx[], Vtx[]] {
+  const lo: Vtx[] = [], hi: Vtx[] = [];
+  const n = poly.length;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i], b = poly[(i + 1) % n], fa = f(a) - k, fb = f(b) - k;
+    if (fa <= 0) lo.push(a); if (fa >= 0) hi.push(a);
+    if ((fa < 0 && fb > 0) || (fa > 0 && fb < 0)) {
+      const t = fa / (fa - fb), v = new Array(a.length);
+      for (let q = 0; q < a.length; q++) v[q] = a[q] + (b[q] - a[q]) * t;
+      lo.push(v); hi.push(v);
+    }
+  }
+  return [lo, hi];
+}
+function cutAll(polys: Vtx[][], f: (v: Vtx) => number): Vtx[][] {
+  const out: Vtx[][] = [];
+  for (let p of polys) {
+    let lo = Infinity, hi = -Infinity;
+    for (const v of p) { const x = f(v); if (x < lo) lo = x; if (x > hi) hi = x; }
+    for (let k = Math.floor(lo + 1e-6) + 1; k < hi - 1e-6; k++) {
+      const [a, b] = cutAt(p, f, k);
+      if (a.length >= 3) out.push(a);
+      p = b; if (p.length < 3) break;
+    }
+    if (p.length >= 3) out.push(p);
+  }
+  return out;
+}
+
+// a copy of the geometry (world coordinates) lying on the ground. Triangles bigger than `fine` meters across are
+// cut along the grid so they follow the ground exactly; smaller ones just have their points raised.
+export function bend(src: THREE.BufferGeometry, fine = 2.5): THREE.BufferGeometry {
+  if (!M) return src;
+  const g = src.index ? src.toNonIndexed() : src;
+  const names = Object.keys(g.attributes).filter((k) => k === 'position' || !(g.attributes[k] as unknown as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute);
+  const at = names.map((k) => g.attributes[k] as THREE.BufferAttribute);
+  // position first
+  const pi = names.indexOf('position'); if (pi > 0) { [names[0], names[pi]] = [names[pi], names[0]]; [at[0], at[pi]] = [at[pi], at[0]]; }
+  const sizes = at.map((a) => a.itemSize), W = sizes.reduce((a, b) => a + b, 0);
+  const out: number[][] = at.map(() => []);
+  const count = at[0].count;
+  const vtx = (i: number) => { const v: number[] = []; for (let a = 0; a < at.length; a++) { const arr = at[a].array, s = sizes[a]; for (let q = 0; q < s; q++) v.push(arr[i * s + q]); } return v; };
+  const emit = (v: Vtx) => { let o = 0; for (let a = 0; a < at.length; a++) { const s = sizes[a]; for (let q = 0; q < s; q++) out[a].push(v[o + q]); o += s; } };
+  const pa = at[0].array;
+  const copy = (i: number) => { for (let a = 0; a < at.length; a++) { const arr = at[a].array, s = sizes[a], o = out[a]; for (let q = 0; q < s; q++) o.push(arr[i * s + q]); } };
+  for (let t = 0; t + 2 < count; t += 3) {
+    const x0 = pa[t * 3], x1 = pa[t * 3 + 3], x2 = pa[t * 3 + 6], z0 = pa[t * 3 + 2], z1 = pa[t * 3 + 5], z2 = pa[t * 3 + 8];
+    const ex = Math.max(x0, x1, x2) - Math.min(x0, x1, x2), ez = Math.max(z0, z1, z2) - Math.min(z0, z1, z2);
+    if (ex < fine && ez < fine) { copy(t); copy(t + 1); copy(t + 2); continue; }
+    const A = vtx(t), B = vtx(t + 1), C = vtx(t + 2);
+    let polys: Vtx[][] = [[A, B, C]];
+    polys = cutAll(polys, famX); polys = cutAll(polys, famZ); polys = cutAll(polys, famD);
+    for (const p of polys) for (let k = 1; k + 1 < p.length; k++) { emit(p[0]); emit(p[k]); emit(p[k + 1]); }
+  }
+  void W;
+  const ng = new THREE.BufferGeometry();
+  const ni = names.indexOf('normal');
+  const P = out[0];
+  for (let i = 0; i < P.length; i += 3) {
+    const x = P[i], z = P[i + 2];
+    P[i + 1] += sample(G, x, z);
+    if (ni >= 0) {
+      // the normal follows the slope: a flat face tips with the ground, a wall stays upright
+      const N = out[ni], [gx, gz] = slopeAt(x, z), ny = N[i + 1];
+      const nx = N[i] - gx * ny, nz = N[i + 2] - gz * ny, l = Math.hypot(nx, ny, nz) || 1;
+      N[i] = nx / l; N[i + 1] = ny / l; N[i + 2] = nz / l;
+    }
+  }
+  names.forEach((k, a) => ng.setAttribute(k, new THREE.Float32BufferAttribute(out[a], sizes[a])));
+  ng.groups = []; ng.computeBoundingSphere(); ng.computeBoundingBox();
+  return ng;
+}
+
+const isIdentity = (m: THREE.Matrix4) => { const e = m.elements; return e[0] === 1 && e[5] === 1 && e[10] === 1 && e[1] === 0 && e[2] === 0 && e[4] === 0 && e[6] === 0 && e[8] === 0 && e[9] === 0 && e[12] === 0 && e[13] === 0 && e[14] === 0; };
+const box = new THREE.Box3();
+// one piece inside something bent in place, raised by the ground under it (worked out in world space)
+function raise(c: THREE.Object3D) {
+  if (!c.parent) return;
+  const p = new THREE.Vector3().setFromMatrixPosition(c.matrixWorld);
+  p.y += sample(G, p.x, p.z);
+  c.position.copy(c.parent.worldToLocal(p));
+  c.updateMatrix(); c.updateMatrixWorld(true);
+}
+// sit a built thing on the ground, once. Merged meshes in world coordinates are bent onto it; a thing standing on
+// its own spot (a sign, a statue, a whole little building) is raised as one piece, by the low side of its footprint,
+// so it never floats. Marked userData.abs: already placed at its true height (bridges, water), left alone.
+export function settle(o: THREE.Object3D) {
+  if (!M || o.userData.settled || o.userData.abs) return;
+  o.updateMatrixWorld(true);
+  visit(o);
+  function visit(n: THREE.Object3D) {
+    if (n.userData.settled || n.userData.abs) return;
+    const ident = isIdentity(n.matrixWorld);
+    const mesh = n as THREE.Mesh;
+    if (ident && (mesh as unknown as THREE.InstancedMesh).isInstancedMesh) {
+      const im = n as THREE.InstancedMesh, e = im.instanceMatrix.array as Float32Array;
+      for (let i = 0; i < im.count; i++) e[i * 16 + 13] += sample(G, e[i * 16 + 12], e[i * 16 + 14]);
+      im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); im.computeBoundingBox?.();
+      n.userData.settled = true; return;
+    }
+    if (ident && (mesh.isMesh || (n as THREE.LineSegments).isLine || (n as THREE.Points).isPoints) && mesh.geometry) {
+      mesh.geometry = bend(mesh.geometry, mesh.isMesh ? 2.5 : 1e9);
+      n.userData.settled = true;
+      for (const c of n.children) visit(c);
+      return;
+    }
+    // a plain group: look inside (every time, so pieces added to it later get settled too)
+    if (ident || (n as THREE.Scene).isScene) { for (const c of n.children) visit(c); return; }
+    // a piece standing on its own spot
+    box.setFromObject(n);
+    if (!box.isEmpty() && (box.max.x - box.min.x > 8 || box.max.z - box.min.z > 8)) {
+      // something big built in place (a row of storefronts, a stadium): bent onto the ground like the streets, so it
+      // meets the walls and sidewalks around it all along its length
+      n.traverse((c) => {
+        const me = c as THREE.Mesh;
+        if ((me as unknown as THREE.InstancedMesh).isInstancedMesh || (c as THREE.Sprite).isSprite) { raise(c); return; }
+        if (!(me.isMesh || (c as THREE.Line).isLine) || !me.geometry || c.userData.abs) return;
+        const w = me.matrixWorld, g = me.geometry.clone().applyMatrix4(w);
+        const bent = bend(g, me.isMesh ? 2.5 : 1e9); bent.applyMatrix4(new THREE.Matrix4().copy(w).invert());
+        bent.computeBoundingSphere(); me.geometry = bent;
+      });
+      n.userData.settled = true; return;
+    }
+    let y: number;
+    if (box.isEmpty()) { const p = new THREE.Vector3().setFromMatrixPosition(n.matrixWorld); y = sample(G, p.x, p.z); }
+    else {
+      const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
+      y = sample(G, cx, cz);
+      if (box.max.x - box.min.x > 3 || box.max.z - box.min.z > 3) for (const [x, z] of [[box.min.x, box.min.z], [box.max.x, box.min.z], [box.min.x, box.max.z], [box.max.x, box.max.z]]) y = Math.min(y, sample(G, x, z));
+    }
+    // the lift is in world space; the parent chain above is plain (or it would have been bent as one piece)
+    n.position.y += y;
+    n.updateMatrix(); n.updateMatrixWorld(true);
+    n.userData.settled = true;
+  }
+}
+
+// ---------- bridges: decks carried across from one end to the other
+interface Deck { ax: number; az: number; ay: number; bx: number; bz: number; by: number; hw: number }
+const DCELL = 40;
+const decks = new Map<number, Deck[]>();
+const dkey = (i: number, j: number) => i * 100003 + j;
+// the deck heights for every bridge piece of road (by road index) and rail (by rail index): one per point of its line
+export const roadDeck = new Map<number, number[]>();
+export const railDeck = new Map<number, number[]>();
+// junctions in the middle of a bridge (every road there is a bridge): their deck height
+export const nodeDeck = new Map<number, number>();
+
+interface DeckData { nodes: number[]; roads: { a: number; b: number; p: number[]; w: number; b2?: 1 }[]; rails: { p: number[]; b?: 1 }[] }
+export function setupDecks(D: DeckData) {
+  decks.clear(); roadDeck.clear(); railDeck.clear(); nodeDeck.clear();
+  if (!M) return;
+  const len = (p: number[]) => { const L = [0]; for (let i = 2; i < p.length; i += 2) L.push(L[L.length - 1] + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1])); return L; };
+  // which junctions touch ground (a road that isn't a bridge): those hold the deck's ends at the ground
+  const onGround = new Set<number>(), bridgeAt = new Map<number, number[]>();
+  D.roads.forEach((r, i) => {
+    if (!r.b2) { onGround.add(r.a); onGround.add(r.b); return; }
+    for (const n of [r.a, r.b]) (bridgeAt.get(n) ?? bridgeAt.set(n, []).get(n)!).push(i);
+  });
+  const H = new Map<number, number>();
+  for (const n of bridgeAt.keys()) H.set(n, sample(G, D.nodes[n * 2], D.nodes[n * 2 + 1]));
+  // the junctions out on a bridge take the average of their neighbors along it, weighted by nearness: a straight run
+  // between the two ends (and the top of a long ramp where pieces meet in the air)
+  const free = [...bridgeAt.keys()].filter((n) => !onGround.has(n));
+  const roadLen = new Map<number, number>();
+  for (const n of free) for (const ri of bridgeAt.get(n)!) if (!roadLen.has(ri)) { const L = len(D.roads[ri].p); roadLen.set(ri, Math.max(1, L[L.length - 1])); }
+  // a bridge with no end on the ground (cut off at the edge of the map): hold it at its highest end
+  const comp = new Map<number, number>();
+  for (const n of bridgeAt.keys()) {
+    if (comp.has(n)) continue;
+    const stack = [n], list: number[] = []; comp.set(n, n);
+    while (stack.length) { const c = stack.pop()!; list.push(c); for (const ri of bridgeAt.get(c)!) { const r = D.roads[ri]; for (const m of [r.a, r.b]) if (!comp.has(m)) { comp.set(m, n); stack.push(m); } } }
+    if (!list.some((c) => onGround.has(c))) { const top = Math.max(...list.map((c) => H.get(c)!)); for (const c of list) { H.set(c, top); onGround.add(c); } }
+  }
+  for (let it = 0; it < 400; it++) {
+    for (const n of free) {
+      if (onGround.has(n)) continue;
+      let s = 0, w = 0;
+      for (const ri of bridgeAt.get(n)!) { const r = D.roads[ri], m = r.a === n ? r.b : r.a; if (m === n) continue; const k = 1 / roadLen.get(ri)!; s += H.get(m)! * k; w += k; }
+      if (w > 0) H.set(n, s / w);
+    }
+  }
+  for (const n of free) if (!onGround.has(n)) nodeDeck.set(n, H.get(n)!);
+  const addDeck = (p: number[], ys: number[], hw: number) => {
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const d: Deck = { ax: p[i], az: p[i + 1], ay: ys[i / 2], bx: p[i + 2], bz: p[i + 3], by: ys[i / 2 + 1], hw };
+      const i0 = Math.floor((Math.min(d.ax, d.bx) - hw) / DCELL), i1 = Math.floor((Math.max(d.ax, d.bx) + hw) / DCELL);
+      const j0 = Math.floor((Math.min(d.az, d.bz) - hw) / DCELL), j1 = Math.floor((Math.max(d.az, d.bz) + hw) / DCELL);
+      for (let a = i0; a <= i1; a++) for (let b = j0; b <= j1; b++) { const k = dkey(a, b); (decks.get(k) ?? decks.set(k, []).get(k)!).push(d); }
+    }
+  };
+  // a straight run between the two ends, never under the ground it crosses
+  const along = (p: number[], ya: number, yb: number) => { const L = len(p), T = L[L.length - 1] || 1; return L.map((l, i) => Math.max(ya + ((yb - ya) * l) / T, sample(G, p[i * 2], p[i * 2 + 1]))); };
+  D.roads.forEach((r, i) => { if (!r.b2) return; const ys = along(r.p, H.get(r.a)!, H.get(r.b)!); roadDeck.set(i, ys); addDeck(r.p, ys, r.w / 2 + 0.6); });
+  D.rails.forEach((r, i) => {
+    if (!r.b) return; const n = r.p.length;
+    const ys = along(r.p, sample(G, r.p[0], r.p[1]), sample(G, r.p[n - 2], r.p[n - 1])); railDeck.set(i, ys); addDeck(r.p, ys, 2.4);
+  });
+  // underpasses: where a street or track runs under a bridge, its ground dips so there's a truck's height of room
+  // under the slab (the 10 m survey grid rounds off the real dips), easing back up at an 8% grade
+  const ROOM = 6.2, GRADE = 0.08, m = M;
+  const under = (p: number[], hw: number) => {
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const ax = p[i], az = p[i + 1], ex = p[i + 2], ez = p[i + 3], sl = Math.hypot(ex - ax, ez - az); if (sl < 0.1) continue;
+      const ux = (ex - ax) / sl, uz = (ez - az) / sl;
+      const cand = new Set<Deck>();
+      for (let a = Math.floor(Math.min(ax, ex) / DCELL); a <= Math.floor(Math.max(ax, ex) / DCELL); a++) for (let b = Math.floor(Math.min(az, ez) / DCELL); b <= Math.floor(Math.max(az, ez) / DCELL); b++) for (const d of decks.get(dkey(a, b)) ?? []) cand.add(d);
+      for (const d of cand) {
+        // where the two lines cross
+        const dx = d.bx - d.ax, dz = d.bz - d.az, den = ux * dz - uz * dx; if (Math.abs(den) < 1e-6) continue;
+        const t = ((d.ax - ax) * dz - (d.az - az) * dx) / den, s2 = ((d.ax - ax) * uz - (d.az - az) * ux) / den;
+        // (a street that starts or ends on the bridge's line is its approach, not a way under it)
+        if (t < 0.3 || t > sl - 0.3 || s2 < 0 || s2 > 1) continue;
+        const X = ax + ux * t, Z = az + uz * t, need = d.ay + (d.by - d.ay) * s2 - ROOM;
+        const drop = sample(G, X, Z) - need; if (drop <= 0) continue;
+        const flat = d.hw + 6, reach = flat + drop / GRADE + m.step;
+        const i0 = Math.max(0, Math.floor((X - reach - m.x0) / m.step)), i1 = Math.min(m.w - 1, Math.ceil((X + reach - m.x0) / m.step));
+        const j0 = Math.max(0, Math.floor((Z - reach - m.z0) / m.step)), j1 = Math.min(m.h - 1, Math.ceil((Z + reach - m.z0) / m.step));
+        for (let jj = j0; jj <= j1; jj++) for (let ii = i0; ii <= i1; ii++) {
+          const vx = m.x0 + ii * m.step - X, vz = m.z0 + jj * m.step - Z, al = Math.abs(vx * ux + vz * uz), lat = Math.abs(vx * uz - vz * ux);
+          if (lat > hw + 4 || al > reach) continue;
+          const k = jj * m.w + ii, want = need + GRADE * Math.max(0, al - flat);
+          if (G[k] > want) { const wet = S[k] - G[k] > 0.5; G[k] = want; S[k] = wet ? Math.min(S[k], want + BED) : want; }
+        }
+      }
+    }
+  };
+  D.roads.forEach((r) => { if (!r.b2) under(r.p, r.w / 2); });
+  D.rails.forEach((r) => { if (!r.b) under(r.p, 2.5); });
+}
+// the decks over a spot: their heights
+const deckOut: number[] = [], deckAlign: number[] = [];
+export function decksAt(x: number, z: number, fx = 0, fz = 0): number[] {
+  deckOut.length = 0; deckAlign.length = 0;
+  const L = decks.get(dkey(Math.floor(x / DCELL), Math.floor(z / DCELL)));
+  if (!L) return deckOut;
+  for (const d of L) {
+    const dx = d.bx - d.ax, dz = d.bz - d.az, l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - d.ax) * dx + (z - d.az) * dz) / l2));
+    if (Math.hypot(x - d.ax - dx * t, z - d.az - dz * t) <= d.hw) { deckOut.push(d.ay + (d.by - d.ay) * t); deckAlign.push(Math.abs(dx * fx + dz * fz) / Math.sqrt(l2)); }
+  }
+  return deckOut;
+}
+// what something at a spot stands on: the ground (or the water), or a bridge deck. `prev` is where it stood last
+// frame, so a car crossing a bridge stays on the deck and one passing under it stays on the road below. Something
+// new on the map (prev unknown) heading along a bridge (fx, fz) starts out on its deck
+export function standY(x: number, z: number, prev?: number, fx = 0, fz = 0): number {
+  if (!M) return 0;
+  const g = sample(S, x, z);
+  const ds = decksAt(x, z, fx, fz);
+  if (!ds.length) return g;
+  if (prev === undefined) { let best = g; for (let i = 0; i < ds.length; i++) if (deckAlign[i] > 0.85 && ds[i] > best) best = ds[i]; return best; }
+  let best = g, bd = Math.abs(g - prev);
+  for (const d of ds) { const e = Math.abs(d - prev); if (e < bd && d > g + 0.05) { best = d; bd = e; } }
+  return best;
+}
+
+// ---------- raising what moves, for one frame
+const saved: { o: THREE.Object3D; y: number; q?: THREE.Quaternion }[] = [];
+const savedInst: { m: THREE.InstancedMesh; ys: Float32Array }[] = [];
+const tq = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), nrm = new THREE.Vector3();
+function lift(o: THREE.Object3D, skip: Set<THREE.Object3D>) {
+  if (!o.visible || skip.has(o) || o.userData.abs) return;
+  const p = o.position;
+  const mesh = o as THREE.InstancedMesh;
+  const plain = p.x === 0 && p.y === 0 && p.z === 0 && o.rotation.x === 0 && o.rotation.y === 0 && o.rotation.z === 0 && o.scale.x === 1 && o.scale.y === 1 && o.scale.z === 1;
+  if (plain && mesh.isInstancedMesh) {
+    // drops, wet spots, potholes: each one on the ground under it
+    const e = mesh.instanceMatrix.array as Float32Array, ys = new Float32Array(mesh.count);
+    for (let i = 0; i < mesh.count; i++) { ys[i] = e[i * 16 + 13]; e[i * 16 + 13] += sample(S, e[i * 16 + 12], e[i * 16 + 14]); }
+    mesh.instanceMatrix.needsUpdate = true; savedInst.push({ m: mesh, ys });
+    return;
+  }
+  if (plain && !(o as THREE.Mesh).isMesh && !(o as THREE.Line).isLine && !(o as THREE.Points).isPoints && !(o as THREE.Light).isLight) {
+    for (const c of o.children) lift(c, skip);
+    return;
+  }
+  if (plain) return; // drawn in world coordinates around the camera (the rain): it moves with the camera
+  const prev = o.userData.standY as number | undefined;
+  const t = o.userData.tilt as [number, number] | undefined;
+  let y: number;
+  if (t) {
+    // a car on its four wheels: the height between them, tipped to the slope they sit on
+    const yaw = o.rotation.y, fx = Math.sin(yaw), fz = Math.cos(yaw), hl = t[0] * 0.4, hw = t[1] * 0.4;
+    const c = standY(p.x, p.z, prev, fx, fz);
+    const f = standY(p.x + fx * hl, p.z + fz * hl, c), b = standY(p.x - fx * hl, p.z - fz * hl, c);
+    const l = standY(p.x + fz * hw, p.z - fx * hw, c), r = standY(p.x - fz * hw, p.z + fx * hw, c);
+    y = (f + b + l + r) / 4;
+    // slope along the car and across it, as a normal
+    const sf = (f - b) / (2 * hl), ss = (l - r) / (2 * hw);
+    nrm.set(-(fx * sf + fz * ss), 1, -(fz * sf - fx * ss)).normalize();
+    tq.setFromUnitVectors(up, nrm);
+    saved.push({ o, y: p.y, q: o.quaternion.clone() });
+    o.quaternion.premultiply(tq);
+  } else {
+    y = standY(p.x, p.z, prev);
+    saved.push({ o, y: p.y });
+  }
+  o.userData.standY = y;
+  p.y += y;
+  if (!o.matrixAutoUpdate) o.updateMatrix();
+}
+let camSaved: number | null = null;
+// raise everything that moves (the scene's own children, less the built world) and the camera, for this frame's draw.
+// actor: whatever the camera follows (Mane or the car), so the camera rides at the same height
+export function liftFrame(scene: THREE.Scene, camera: THREE.Camera, actor: THREE.Object3D | null, skip: Set<THREE.Object3D>) {
+  if (!M) return 0;
+  for (const c of scene.children) lift(c, skip);
+  const ay = actor ? ((actor.userData.standY as number | undefined) ?? surfaceY(actor.position.x, actor.position.z)) : surfaceY(camera.position.x, camera.position.z);
+  camSaved = camera.position.y;
+  // the camera rides with the actor, but never dips under the ground behind (looking up a hill)
+  camera.position.y = Math.max(camera.position.y + ay, sample(S, camera.position.x, camera.position.z) + Math.max(0.6, camSaved - 1));
+  camera.updateMatrixWorld();
+  return ay;
+}
+export function dropFrame(camera: THREE.Camera) {
+  for (const s of saved) { s.o.position.y = s.y; if (s.q) s.o.quaternion.copy(s.q); if (!s.o.matrixAutoUpdate) s.o.updateMatrix(); }
+  saved.length = 0;
+  for (const s of savedInst) { const e = s.m.instanceMatrix.array as Float32Array; for (let i = 0; i < s.ys.length; i++) e[i * 16 + 13] = s.ys[i]; s.m.instanceMatrix.needsUpdate = true; }
+  savedInst.length = 0;
+  if (camSaved !== null) { camera.position.y = camSaved; camera.updateMatrixWorld(); camSaved = null; }
+}

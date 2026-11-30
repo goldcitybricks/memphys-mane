@@ -154,7 +154,7 @@ export class Services {
     }
     const crew = makePerson(Math.floor(Math.random() * 9999), { look: kind === 'fire' ? 'worker' : 'doctor', top: kind === 'fire' ? '#3a3020' : '#f2f2f4', pants: kind === 'fire' ? '#3a3020' : '#22365c', cap: kind === 'fire' ? '#c8202a' : '#d42a2a' });
     crew.root.visible = false; this.scene.add(crew.root);
-    rig.model.root.position.set(best.x, 0, best.z); this.scene.add(rig.model.root);
+    rig.model.root.position.set(best.x, 0, best.z); rig.model.root.userData.tilt = [rig.model.length, rig.model.width]; this.scene.add(rig.model.root);
     const tr: Truck = { ...rig, kind, x: best.x, z: best.z, yaw: Math.atan2(to.x - best.x, to.z - best.z), v: 0, path: [], pathAt: 0, parked: false, leaving: false, crew, crewOut: 0 };
     this.trucks.push(tr);
     return tr;
