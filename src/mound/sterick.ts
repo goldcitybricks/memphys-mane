@@ -61,7 +61,7 @@ const speckle = (g: CanvasRenderingContext2D, x: number, y: number, w: number, h
   for (let i = 0; i < n; i++) { g.fillStyle = r() < 0.5 ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.25)'; g.fillRect(x + r() * w, y + r() * h, 1.5, 1.5); }
 };
 // a facade tile: `cols` x `floors` windows on a wall color, optionally brick; the lit map has most windows on
-function gridTex(o: { base: string; brick?: boolean; cols: number; floors: number; ww: number; wh: number; glass?: string; trim?: string; arch?: boolean; px?: [number, number] }) {
+export function gridTex(o: { base: string; brick?: boolean; cols: number; floors: number; ww: number; wh: number; glass?: string; trim?: string; arch?: boolean; px?: [number, number] }) {
   const [w, h] = o.px ?? [128, 256];
   const [c, g] = canvas(w, h), [l, lg] = canvas(w, h), r = rng(w * 7 + o.cols * 31 + o.floors);
   if (o.brick) brickCanvas(w, h, o.base, g, 0, 0, 14, 6); else { g.fillStyle = o.base; g.fillRect(0, 0, w, h); for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(0,0,0,${(r() * 0.05).toFixed(3)})`; g.fillRect(r() * w, r() * h, 3, 3); } }
@@ -98,7 +98,7 @@ function shaftTex() {
   return { map: tex(c, true), lit: tex(l, true) };
 }
 // a storefront: big dark panes in black frames, a transom row above
-function storeTex() {
+export function storeTex() {
   const [c, g] = canvas(256, 128), [l, lg] = canvas(256, 128);
   g.fillStyle = '#1e2022'; g.fillRect(0, 0, 256, 128); lg.fillStyle = '#000'; lg.fillRect(0, 0, 256, 128);
   for (const x of [8, 132]) {

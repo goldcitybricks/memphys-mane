@@ -13,6 +13,7 @@ import { buildOrangeMound } from './orangemound';
 import { buildCourtSquare, courtSquareIds } from './courtsquare';
 import { buildBallpark, ballparkIds } from './ballpark';
 import { buildSterick, sterickIds } from './sterick';
+import { buildPeabody, peabodyIds, peabodyNoCollide } from './peabody';
 import { makeTreeKit, type Species } from './trees';
 import { buildControl, type Control } from './signals';
 import { parkAirwaysSigns } from './landmarks';
@@ -488,12 +489,14 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   D.rails.forEach((r, i) => { for (let k = 0; k + 3 < r.p.length; k += 2) bucket((r.p[k] + r.p[k + 2]) / 2, (r.p[k + 1] + r.p[k + 3]) / 2).rails.push(i * 100000 + k); });
 
   // collision for every building, once
-  for (const b of D.buildings) C.addPoly(b.p, b.h);
+  // (not the skywalk the map drew as a building standing in B.B. King)
+  const noCollide = peabodyNoCollide(D);
+  D.buildings.forEach((b, i) => { if (!noCollide.has(i)) C.addPoly(b.p, b.h); });
   // the bridges' decks, carried across from end to end over the real ground (terrain.ts)
   setupDecks(D);
   // Beale, the Main Street Mall and South Main dressed as they really look (storefronts, signs, arches, lamp posts)
   let control!: Control;
-  const downtown = buildDowntown(D, C, lowSpec, new Set([...courtSquareIds(D), ...ballparkIds(D), ...sterickIds(D)]));
+  const downtown = buildDowntown(D, C, lowSpec, new Set([...courtSquareIds(D), ...ballparkIds(D), ...sterickIds(D), ...peabodyIds(D)]));
   root.add(downtown.root);
   // Tiger Lane and the stadium at the Fairgrounds (Liberty Park): the lawn mall, flags, lamps, parking rows, the monument
   const fairgrounds = buildFairgrounds(D, C, lowSpec);
@@ -513,11 +516,14 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // across Madison: the Sterick's base, the music college, the phone company's mast, the hotel, the Commonwealth
   const sterick = buildSterick(D, C, lowSpec);
   root.add(sterick.root);
+  // the grand hotel (THE MALLARD), the office block with the rotunda and its skywalks, from Jack's shots
+  const peabody = buildPeabody(D, C, lowSpec);
+  root.add(peabody.root);
   // the hand-built places sit on the real ground (pieces they add later are settled as the chunks stream)
   // Uptown / The Pinch and South Memphis: the landmark signs on the first two routes through the fill
   const southUptown = buildSouthUptown(D, C);
   root.add(southUptown.root);
-  const placed = [downtown.root, fairgrounds.root, moon.root, mound.root, southUptown.root, ballpark.root, sterick.root];
+  const placed = [downtown.root, fairgrounds.root, moon.root, mound.root, southUptown.root, ballpark.root, sterick.root, peabody.root];
   for (const r of placed) settle(r);
 
   // ---------- the parts that stay: water (flat, at its own level), and the parks and lots, which are cut up by chunk
@@ -826,7 +832,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       // buildings
       for (const bi of b.bld) {
         if (moon.replaced.has(bi)) continue;
-        if (mound.skip.has(bi) || court.skip.has(bi) || ballpark.skip.has(bi) || sterick.skip.has(bi)) continue; // remodeled by orangemound.ts / courtsquare.ts
+        if (mound.skip.has(bi) || court.skip.has(bi) || ballpark.skip.has(bi) || sterick.skip.has(bi) || peabody.skip.has(bi)) continue; // remodeled by orangemound.ts / courtsquare.ts
         const bd = D.buildings[bi];
         const R = T.rng(bi * 7 + 3);
         if (bd.r === 1 || bd.r === 2) {
@@ -1243,6 +1249,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       court.setNight(night);
       ballpark.setNight(night);
       sterick.setNight(night);
+      peabody.setNight(night);
       southUptown.setNight(night);
       control?.setNight(night);
       for (const [m, c] of [[M.asphalt, '#b0b0b4'], [M.lot, '#c4c4c8'], [M.walk, '#d8d4cc']] as const) {

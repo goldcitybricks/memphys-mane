@@ -618,6 +618,7 @@ export function buildDowntown(D: RealData, C: Colliders, lowSpec: boolean, reser
   {
     const ids = named.get('The Peabody Memphis') ?? [];
     for (const i of ids) {
+      if (reserve.has(i)) continue; // built in full by peabody.ts
       const bd = D.buildings[i]; bd.h = 50;
       const f = faceToward(bd.p, linesOf(D, /^Union Avenue$/));
       if (f) {
