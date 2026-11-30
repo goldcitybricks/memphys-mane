@@ -19,12 +19,12 @@ import type { RealData } from './real';
 import type { Assets } from './assets';
 
 // ---------- small helpers
-type P2 = [number, number];
-function rng(seed: number) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
-const col = (h: string) => new THREE.Color(h);
+export type P2 = [number, number];
+export function rng(seed: number) { let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+export const col = (h: string) => new THREE.Color(h);
 const WHITE = col('#ffffff');
 
-function nearestOn(lines: number[][], x: number, z: number) {
+export function nearestOn(lines: number[][], x: number, z: number) {
   let best = { d: Infinity, x: 0, z: 0 };
   for (const p of lines) for (let i = 0; i + 3 < p.length; i += 2) {
     const ax = p[i], az = p[i + 1], dx = p[i + 2] - ax, dz = p[i + 3] - az, L2 = dx * dx + dz * dz || 1;
@@ -34,15 +34,15 @@ function nearestOn(lines: number[][], x: number, z: number) {
   }
   return best;
 }
-const centroid = (p: number[]): P2 => { let x = 0, z = 0; const n = p.length / 2; for (let k = 0; k < p.length; k += 2) { x += p[k]; z += p[k + 1]; } return [x / n, z / n]; };
-const signedArea = (p: number[]) => { let s = 0; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) s += p[j] * p[i + 1] - p[i] * p[j + 1]; return s / 2; };
-function inside(p: number[], x: number, z: number) {
+export const centroid = (p: number[]): P2 => { let x = 0, z = 0; const n = p.length / 2; for (let k = 0; k < p.length; k += 2) { x += p[k]; z += p[k + 1]; } return [x / n, z / n]; };
+export const signedArea = (p: number[]) => { let s = 0; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) s += p[j] * p[i + 1] - p[i] * p[j + 1]; return s / 2; };
+export function inside(p: number[], x: number, z: number) {
   let c = false;
   for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if ((p[i + 1] > z) !== (p[j + 1] > z) && x < p[j] + ((z - p[j + 1]) * (p[i] - p[j])) / (p[i + 1] - p[j + 1])) c = !c;
   return c;
 }
 // the smallest rectangle around an outline: centre, the two sizes and the angle of the first side
-function orientedRect(p: number[]) {
+export function orientedRect(p: number[]) {
   let best = { area: Infinity, cx: 0, cz: 0, w: 0, d: 0, yaw: 0 };
   const n = p.length / 2;
   for (let i = 0; i < n; i++) {
@@ -56,13 +56,13 @@ function orientedRect(p: number[]) {
 }
 
 // a local frame on the ground: a runs along u, b runs along n (n is "out", toward the street)
-interface Fr { ox: number; oz: number; ux: number; uz: number; nx: number; nz: number }
-const frame = (ox: number, oz: number, nx: number, nz: number): Fr => ({ ox, oz, nx, nz, ux: -nz, uz: nx });
-const W = (F: Fr, a: number, b: number): P2 => [F.ox + F.ux * a + F.nx * b, F.oz + F.uz * a + F.nz * b];
-const Wd = (F: Fr, a: number, b: number): P2 => [F.ux * a + F.nx * b, F.uz * a + F.nz * b]; // a direction
+export interface Fr { ox: number; oz: number; ux: number; uz: number; nx: number; nz: number }
+export const frame = (ox: number, oz: number, nx: number, nz: number): Fr => ({ ox, oz, nx, nz, ux: -nz, uz: nx });
+export const W = (F: Fr, a: number, b: number): P2 => [F.ox + F.ux * a + F.nx * b, F.oz + F.uz * a + F.nz * b];
+export const Wd = (F: Fr, a: number, b: number): P2 => [F.ux * a + F.nx * b, F.uz * a + F.nz * b]; // a direction
 
 // ---------- a mesh builder: world-space triangles, each turned to face along the hint we give
-class G {
+export class G {
   pos: number[] = []; nor: number[] = []; uv: number[] = []; col: number[] = [];
   tri(a: number[], b: number[], c: number[], ua: number[], ub: number[], uc: number[], hint: number[], k: THREE.Color = WHITE) {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
@@ -146,8 +146,8 @@ class G {
 }
 
 // ---------- painted textures
-function canvas(w: number, h: number) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')!] as const; }
-function tex(c: HTMLCanvasElement, repeat = false, aniso = 8) {
+export function canvas(w: number, h: number) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')!] as const; }
+export function tex(c: HTMLCanvasElement, repeat = false, aniso = 8) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
