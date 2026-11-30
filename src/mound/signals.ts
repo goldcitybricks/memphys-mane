@@ -4,7 +4,7 @@
 // signs and signals are a handful of draw calls.
 import * as THREE from 'three';
 import type { RealData } from './real';
-import type { Colliders } from './collide';
+import type { Colliders, Soft } from './collide';
 import { nodeDeck, roofed } from './terrain';
 
 export type Light = 'g' | 'y' | 'r';
@@ -168,7 +168,14 @@ export function buildControl(D: RealData, C: Colliders, lowSpec: boolean): Contr
   // a sign on a post at the right curb of a road piece, near one end, facing (fx, fz)
   const stops: THREE.Matrix4[] = [], ones: THREE.Matrix4[] = [], limits = new Map<number, THREE.Matrix4[]>();
   const taken: number[][] = [];
-  const spot = (x: number, z: number) => { if (roofed(x, z)) return false; if (taken.some(([a, b]) => Math.hypot(a - x, b - z) < 2)) return false; taken.push([x, z]); C.addCircle(x, z, 0.12); return true; };
+  // each sign post is soft: a ride knocks it flat (main.ts). Its pieces are listed by array and index until the meshes exist
+  const softs: { soft: Soft; refs: [unknown[], number][] }[] = [];
+  let sp: (typeof softs)[number] | null = null;
+  const spot = (x: number, z: number) => {
+    if (roofed(x, z)) return false; if (taken.some(([a, b]) => Math.hypot(a - x, b - z) < 2)) return false; taken.push([x, z]);
+    const soft: Soft = { x, z, parts: [] }; C.addCircle(x, z, 0.12).soft = soft; sp = { soft, refs: [] }; softs.push(sp); return true;
+  };
+  const put = <T,>(arr: T[], m: T) => { sp!.refs.push([arr, arr.length]); arr.push(m); };
   D.roads.forEach((r, ri) => {
     if (r.k > 5) return;
     for (const end of ['a', 'b'] as const) {
@@ -177,14 +184,14 @@ export function buildControl(D: RealData, C: Colliders, lowSpec: boolean): Contr
       const cross = Math.max(5, ...ends[n].filter((q) => q !== ri).map((q) => D.roads[q].w / 2)) + 1.5;
       const x = NX(n) - dx * cross + rx * (r.w / 2 + 1), z = NZ(n) - dz * cross + rz * (r.w / 2 + 1);
       if (!spot(x, z)) continue;
-      posts.push(M4(x, 0, z, 0)); stops.push(M4(x, 2.35, z, yawOf(-dx, -dz)));
+      put(posts, M4(x, 0, z, 0)); put(stops, M4(x, 2.35, z, yawOf(-dx, -dz)));
     }
     const L = len(ri);
     if (r.o && L > 35 && r.k <= 4) {
       // at the start of a one-way, on the right, its face toward the cross street, the arrow pointing the way to go
       const p = r.p, l0 = Math.hypot(p[2] - p[0], p[3] - p[1]) || 1, dx = (p[2] - p[0]) / l0, dz = (p[3] - p[1]) / l0, rx = -dz, rz = dx;
       const x = p[0] + dx * 7 + rx * (r.w / 2 + 1), z = p[1] + dz * 7 + rz * (r.w / 2 + 1);
-      if (spot(x, z)) { posts.push(M4(x, 0, z, 0)); ones.push(M4(x, 2.45, z, Math.atan2(-dz, dx))); } // its face to the right, the arrow pointing the way to go
+      if (spot(x, z)) { put(posts, M4(x, 0, z, 0)); put(ones, M4(x, 2.45, z, Math.atan2(-dz, dx))); } // its face to the right, the arrow pointing the way to go
     }
     const v = (r as { v?: number }).v;
     if (v && L > 140 && r.k <= 3) {
@@ -193,7 +200,7 @@ export function buildControl(D: RealData, C: Colliders, lowSpec: boolean): Contr
         const [x0, z0, x1, z1] = fwd ? [p[0], p[1], p[2], p[3]] : [p[m - 2], p[m - 1], p[m - 4], p[m - 3]];
         const l0 = Math.hypot(x1 - x0, z1 - z0) || 1, dx = (x1 - x0) / l0, dz = (z1 - z0) / l0, rx = -dz, rz = dx;
         const x = x0 + dx * 18 + rx * (r.w / 2 + 1), z = z0 + dz * 18 + rz * (r.w / 2 + 1);
-        if (spot(x, z)) { posts.push(M4(x, 0, z, 0)); (limits.get(v) ?? limits.set(v, []).get(v)!).push(M4(x, 2.2, z, yawOf(-dx, -dz))); }
+        if (spot(x, z)) { put(posts, M4(x, 0, z, 0)); put(limits.get(v) ?? limits.set(v, []).get(v)!, M4(x, 2.2, z, yawOf(-dx, -dz))); }
       }
     }
   });
@@ -213,16 +220,18 @@ export function buildControl(D: RealData, C: Colliders, lowSpec: boolean): Contr
     const x = NX(n) - ax * (rb.w / 2 + 2.2) - bx * (ra.w / 2 + 2.2), z = NZ(n) - az * (rb.w / 2 + 2.2) - bz * (ra.w / 2 + 2.2);
     if (Math.hypot(x - NX(n), z - NZ(n)) > 40) continue; // before spot(), which adds the post's collider
     if (!spot(x, z)) continue;
-    posts.push(M4(x, 0, z, 0, 1, 1.18, 1)); // the post stops under the blades, so it never cuts across the names
+    put(posts, M4(x, 0, z, 0, 1, 1.18, 1)); // the post stops under the blades, so it never cuts across the names
     for (const [ri, y, dx, dz] of [[A, 3.22, ax, az], [Bn, 3.51, bx, bz]] as [number, number, number, number][]) {
       const nm = short(D.roads[ri].n!); let ix = nameIx.get(nm); if (ix === undefined) { ix = names.length; names.push(nm); nameIx.set(nm, ix); }
-      blades.push({ m: M4(x, y, z, yawOf(-dz, dx)), i: ix }); // the blade runs along its street
+      put(blades, { m: M4(x, y, z, yawOf(-dz, dx)), i: ix }); // the blade runs along its street
     }
   }
-  inst(postG, poleM, posts);
-  inst(plate(0.76, 0.76), signM(stopTex), stops);
-  inst(plate(1.1, 0.4), signM(oneTex), ones);
-  for (const [v, ms] of limits) inst(plate(0.6, 0.8), signM(limitFor(v)), ms);
+  const meshOf = new Map<unknown[], THREE.InstancedMesh>();
+  const keep = (arr: unknown[], im: THREE.InstancedMesh | null) => { if (im) meshOf.set(arr, im); };
+  keep(posts, inst(postG, poleM, posts));
+  keep(stops, inst(plate(0.76, 0.76), signM(stopTex), stops));
+  keep(ones, inst(plate(1.1, 0.4), signM(oneTex), ones));
+  for (const [v, ms] of limits) keep(ms, inst(plate(0.6, 0.8), signM(limitFor(v)), ms));
   if (blades.length) {
     // one atlas of every street name, 8 across; each blade picks its cell through a per-instance offset
     const COLS = 8, CW = 256, CHh = 36, rows = Math.ceil(names.length / COLS);
@@ -250,8 +259,9 @@ export function buildControl(D: RealData, C: Colliders, lowSpec: boolean): Contr
         .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = vMapUv * vec2(${su.toFixed(6)}, ${sv.toFixed(6)}) + uvOff;\nvEmissiveMapUv = vMapUv;`);
     };
     m.customProgramCacheKey = () => 'blade-atlas';
-    inst(g, m, blades.map((b) => b.m));
+    keep(blades, inst(g, m, blades.map((b) => b.m)));
   }
+  for (const q of softs) for (const [arr, i] of q.refs) { const im = meshOf.get(arr); if (im) q.soft.parts.push([im, i]); }
 
   // ---------- run the lights
   let lastKey = '';
