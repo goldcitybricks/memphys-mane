@@ -298,12 +298,12 @@ export function buildPeabody(D: RealData, C: Colliders, lowSpec: boolean): Peabo
     const cp = D.buildings[K.center].p, H = 20;
     const ot = centerTex(), Og = new G(), Sg = new G();
     // shop windows under a gray band on the street faces, offices above; leave the rotunda's arc to the rotunda
-    const RC: P2 = [-134, -278], RR = 18.6;
+    const RC: P2 = [-136.9, -276.9], RR = 21.8; // fitted to the map's curved corner
     const onArc = (E: { p: P2; q: P2 }) => { const [a, b] = loc((E.p[0] + E.q[0]) / 2, (E.p[1] + E.q[1]) / 2); return Math.hypot(a - RC[0], b - RC[1]) < RR + 2.5 && a > -150 && b < -262; };
     extrude((E) => (onArc(E) ? null : Sg), cp, 0, 4.6, 6, 4.6);
     extrude((E) => (onArc(E) ? null : Og), cp, 4.6, H, 8, 8);
     extrude((E) => (onArc(E) ? null : Pt), cp, H, H + 0.8, 1, 1, col('#ecebe6'));
-    root.add(Sg.build(storeM), Og.build(lit({ map: ot.map, emissiveMap: ot.lit }, 0.6), shadow));
+    root.add(Sg.build(storeM), Og.build(lit({ map: ot.map, emissiveMap: ot.lit, side: THREE.DoubleSide }, 0.6), shadow));
     flat(Pt, cp, H + 0.05, col('#d8d6d0'));
     // the set-back top floor, the machinery, the solar panels in their sawtooth rows
     walls([Pt, Pt, Pt, Pt], -205, -150, -250, -205, H, H + 4.5, 1, 1, col('#e6e5e0')); top(Pt, -205, -150, -250, -205, H + 4.5, col('#c8c6c0'));
@@ -383,12 +383,16 @@ export function buildPeabody(D: RealData, C: Colliders, lowSpec: boolean): Peabo
       Pt.quad([r0[0], y1, r0[1]], [r1[0], y1, r1[1]], [m1[0], y1 + 0.9, m1[1]], [m0[0], y1 + 0.9, m0[1]], [0, 0], [1, 0], [1, 1], [0, 1], [n0[0], 3, n0[1]], col('#d8d6d0'));
       Pt.quad([r3[0], y1, r3[1]], [r2[0], y1, r2[1]], [m1[0], y1 + 0.9, m1[1]], [m0[0], y1 + 0.9, m0[1]], [0, 0], [1, 0], [1, 1], [0, 1], [n1[0], 3, n1[1]], col('#d8d6d0'));
     };
-    walk(true, -123, -78, -198.5, 4.5, 6.4, 10); // the wide one to the hotel garage, over B.B. King
-    walk(true, -112.6, -80, -251.5, 2.2, 7, 9.8); // the tube from the bell tower
+    // the wide one over B.B. King into the Peabody Place garage, on two concrete piers
+    walk(true, -123, -92.5, -214, 4.5, 6.4, 10); // into the garage's west face
+    for (const b of [-210.4, -217.6]) Pt.box(frame(...L(-100, b), NS[0][0], NS[0][1]), 0, 0, 0, 1.3, 6.4, 1.3, col('#c4c0b6'));
+    Pt.box(frame(...L(-100, -214), NS[0][0], NS[0][1]), 0, 0, 5.6, 1.4, 0.8, 9.4, col('#c4c0b6'));
+    for (const b of [-210.4, -217.6]) C.addCircle(...L(-100, b), 0.8);
+    walk(true, -112.6, -93, -251.5, 2.2, 7, 9.8); // the tube from the bell tower into the same garage
     walk(false, -297.5, -321, -141.5, 2.4, 6.4, 9.6); // south over Peabody Place
     root.add(Sk.build(SkM, shadow));
     // the far ends: a stair tower each where there is no building to meet
-    for (const [a, b] of [[-75, -251.5]] as P2[]) { const s = new G(); walls([s, s, s, s], a - 3.5, a + 3.5, b - 3.5, b + 3.5, 0, 11.5, 1, 1, col('#dcd8cc')); top(Pt, a - 3.8, a + 3.8, b - 3.8, b + 3.8, 11.6, col('#8a8680')); root.add(s.build(paint, shadow)); C.addPoly([...L(a - 3.5, b - 3.5), ...L(a + 3.5, b - 3.5), ...L(a + 3.5, b + 3.5), ...L(a - 3.5, b + 3.5)], 11.5); }
+    for (const [a, b] of [] as P2[]) { const s = new G(); walls([s, s, s, s], a - 3.5, a + 3.5, b - 3.5, b + 3.5, 0, 11.5, 1, 1, col('#dcd8cc')); top(Pt, a - 3.8, a + 3.8, b - 3.8, b + 3.8, 11.6, col('#8a8680')); root.add(s.build(paint, shadow)); C.addPoly([...L(a - 3.5, b - 3.5), ...L(a + 3.5, b - 3.5), ...L(a + 3.5, b + 3.5), ...L(a - 3.5, b + 3.5)], 11.5); }
     // the hotel's blade sign on the 2nd Street face of the block
     const bl = bladeTex(PEABODY_NAMES.hotelShort, 'The'), bw = 1.7, bh = bw / bl.aspect;
     for (const s of [1, -1]) sign(bl, -225.2, -186 + s * 0.2, 8 + bh / 2, bw, bh, 0, s, 1.1);
