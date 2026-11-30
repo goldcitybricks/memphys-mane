@@ -9,6 +9,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { buildWorld, MAP_SCALE, setMapScale } from './world';
 import { footprint, RealTraffic } from './realtraffic';
 import { WetLook } from './wetlook';
+import { dropFrame, liftFrame, slopeAt, loadTerrain, surfaceY } from './terrain';
 import { buildRealWorld, loadReal, realMode, realStreetLabels, REAL_MAP_SCALE, REAL_ZONES, type RealData } from './real';
 import { BOUNDS, zoneAt, type Zone } from './layout';
 import { Colliders } from './collide';
@@ -105,7 +106,8 @@ async function boot() {
   // ?real: the real Memphis from OpenStreetMap (a test mode while it's built out)
   const REAL = realMode();
   let realData: RealData | null = null;
-  const realP = REAL ? loadReal().then((d) => { realData = d; }) : Promise.resolve();
+  // the real ground under it (the bluff, the river bottoms, the hills of Midtown); flat if it can't load
+  const realP = REAL ? Promise.all([loadReal().then((d) => { realData = d; }), loadTerrain()]) : Promise.resolve();
   try { A = await loadAssets(renderer, (f) => { $('loadP').textContent = `LOADING THE NEIGHBORHOOD... ${Math.round(f * 100)}%`; }); await peopleP; $('loadP').textContent = REAL ? 'LOADING MEMPHIS...' : $('loadP').textContent; await realP; }
   catch { $('loadP').textContent = "COULDN'T LOAD THE NEIGHBORHOOD. CHECK YOUR CONNECTION AND RELOAD."; return; }
   $('loadP').textContent = 'BUILDING THE BLOCK...';
@@ -135,6 +137,7 @@ async function boot() {
   const realWorld = REAL && realData ? buildRealWorld(lowSpec, A, realData) : null;
   const world = realWorld ?? buildWorld(lowSpec, A);
   scene.add(world.root);
+  const liftSkip = new Set<THREE.Object3D>([world.root, sun, sun.target]);
   const C: Colliders = world.colliders;
   // who's on the sidewalks: mostly neighbors, some skaters, and fans in gold and black on their way to a game
   // what people on the street might be carrying: indexes into BLASTERS
@@ -233,7 +236,7 @@ async function boot() {
     const win = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.38, 0.85), new THREE.MeshStandardMaterial({ color: '#1a2230', metalness: 0.9, roughness: 0.06 })); win.position.set(0.03, 0.48, -0.5); door.add(win);
     door.position.set(model.width / 2 - 0.04, 0.62, 0.85); door.visible = false; model.root.add(door);
     const v: Veh = { model, x, z, yaw, v: 0, steer: 0, roll: 0, pitch: 0, name, home, taken: 0, lat: 0, dmg: 0, flat: -1, door, doorT: 0, doorOpen: 0, paint, paintBase: body.clone(), smokeT: 0, dead: false, y: 0, vy: 0, air: false, airT: 0, climb: 0, launch: null };
-    model.root.position.set(x, 0, z); model.root.rotation.y = yaw;
+    model.root.position.set(x, 0, z); model.root.rotation.y = yaw; model.root.userData.tilt = [model.length, model.width];
     if (!model.root.parent) scene.add(model.root);
     vehicles.push(v); return v;
   };
@@ -3168,6 +3171,8 @@ async function boot() {
     const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw);
     // nose up on a ramp, nose following the arc in the air
     const slope = car.air ? Math.max(-0.5, Math.min(0.5, car.vy / Math.max(6, Math.abs(car.v)))) * 0.8 : (groundAt(car.x + fx, car.z + fz) - groundAt(car.x - fx, car.z - fz)) / 2;
+    // the real ground's grade: uphill takes some speed, downhill gives some back (not on the water)
+    if (!car.air && !boat) { const [gx, gz] = slopeAt(car.x, car.z); car.v -= (gx * fx + gz * fz) * 3.2 * dt * Math.min(1, Math.abs(car.v) / 2); }
     car.pitch += ((thr > 0 && !car.dead ? -0.015 : hand || thr < 0 ? 0.03 : 0) * Math.min(1, Math.abs(car.v) / 10) - Math.atan(slope) - car.pitch) * Math.min(1, dt * (car.air ? 3 : 10));
     const half = car.model.length / 2 - 0.95;
     let hit = false, side = 0;
@@ -3488,16 +3493,20 @@ async function boot() {
     // the sun's shadow box follows the action (snapped to texels so shadows don't shimmer)
     const snap = (S * 2) / sun.shadow.mapSize.x;
     const sx = Math.round(a.x / snap) * snap, sz = Math.round(a.z / snap) * snap;
-    sun.position.set(sx + SUN_DIR.x * 200, SUN_DIR.y * 200, sz + SUN_DIR.z * 200);
-    sun.target.position.set(sx, 0, sz);
     updatePeople(peopleDt, camera.position, lowSpec ? 60 : 90);
     gfx.update(now, a);
+    // the real ground: everything that moves (and the camera) sits on it just for this draw; the sun's box rides along
+    const ay = liftFrame(scene, camera, mode === 'car' ? cur.model.root : mane.root, liftSkip);
+    sun.position.set(sx + SUN_DIR.x * 200, ay + SUN_DIR.y * 200, sz + SUN_DIR.z * 200);
+    sun.target.position.set(sx, ay, sz);
     if (composer) composer.render(); else renderer.render(scene, camera);
+    dropFrame(camera);
     const w = window.innerWidth, h = window.innerHeight;
     for (let i = live.length - 1; i >= 0; i--) {
       const b = live[i];
       if (now > b.until) { b.el.remove(); live.splice(i, 1); continue; }
-      const p = b.pos().project(camera);
+      const bp = b.pos(); bp.y += surfaceY(bp.x, bp.z) - ay; // the camera is back on the flat for the logic
+      const p = bp.project(camera);
       const vis = p.z < 1 && Math.abs(p.x) < 1.1 && Math.abs(p.y) < 1.1;
       b.el.style.display = vis ? 'block' : 'none';
       b.el.style.left = ((p.x + 1) / 2) * w + 'px'; b.el.style.top = ((1 - p.y) / 2) * h + 'px';
@@ -3565,7 +3574,7 @@ async function boot() {
     heat, addHeat, washes, fits, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; },
     get idleT() { return idleT; }, set idleT(v: number) { idleT = v; },
     makeClassic, ARCHES, wetHit: (h: WetHit) => wetHit(h), get spills() { return spills.length; }, ffSpills: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { updateSpills(0.05); for (const c of traffic.cars) if (c.spill) c.spill = Math.max(0, c.spill - 0.05); } },
-    crews, potholes, ffCrews: (sec: number) => { for (let t = 0; t < sec; t += 0.05) crews.update(0.05, crewState()); }, damage, flatTire, repair, blue, gates, gateStep, blastStep, smokeStep, writtenUp, thirsty, get burnt() { return burnt.size; }, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, fare, rc, tro, get trolley() { return trolley; }, flying, rideHorn, startFare, chime, launchRC, ff3c: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { stage3cStep(0.05); loopStep(0.05); } }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
+    surfaceY, crews, potholes, ffCrews: (sec: number) => { for (let t = 0; t < sec; t += 0.05) crews.update(0.05, crewState()); }, damage, flatTire, repair, blue, gates, gateStep, blastStep, smokeStep, writtenUp, thirsty, get burnt() { return burnt.size; }, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, fare, rc, tro, get trolley() { return trolley; }, flying, rideHorn, startFare, chime, launchRC, ff3c: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { stage3cStep(0.05); loopStep(0.05); } }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
     setTime: (h: number) => { gameMin = h * 60; }, setWeather: (w: Weather) => { weather = w; weatherT = 9999; }, get wet() { return wet; }, set wet(v: number) { wet = v; }, get rainK() { return rainK; }, set rainK(v: number) { rainK = v; cloudK = v; },
     simDrive: (n: number, thr: number, steer: number, hand = false) => { if (hand) Input.press('brake'); for (let i = 0; i < n; i++) { Input.y = thr; Input.x = steer; driveCar(1 / 60); } if (hand) Input.release('brake'); Input.x = 0; Input.y = 0; const c = cur; return { x: +c.x.toFixed(1), z: +c.z.toFixed(1), v: +c.v.toFixed(1), lat: +c.lat.toFixed(2), yaw: +c.yaw.toFixed(2), dmg: Math.round(c.dmg), flat: c.flat, door: +c.doorOpen.toFixed(2), dead: c.dead }; },
   };

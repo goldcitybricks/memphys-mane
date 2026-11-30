@@ -158,7 +158,7 @@ export class Heat {
       }
     }
     model.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
-    model.root.position.set(x, 0, z); model.root.rotation.y = yaw;
+    model.root.position.set(x, 0, z); model.root.rotation.y = yaw; model.root.userData.tilt = [model.length, model.width];
     this.scene.add(model.root);
     const u: Unit = { kind, model, x, z, yaw, v: 0, road, stuck: 0, reverse: 0, lights, officer: null, parked, born: performance.now(), spray: 0, leave: false, path: [], pathAt: 0 };
     this.units.push(u);

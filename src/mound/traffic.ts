@@ -92,6 +92,7 @@ export class Traffic {
     const style = pickStyle(this.n++, zoneAt(px, pz), road.name);
     const model = makeVehicle(style, this.n);
     if (isTwo(style.kind)) addRider(model, this.n * 17 + 3);
+    model.root.userData.tilt = [model.length, model.width];
     this.scene.add(model.root);
     const dir = R() < 0.5 ? 1 : -1;
     const p = lanePos(road, t, dir, laneOffset(road));
