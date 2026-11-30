@@ -3218,14 +3218,17 @@ async function boot() {
   }
 
   // ---------- car damage: dents and duller paint, smoke from the hood, flats, and an engine that finally quits
-  function damage(v: Veh, n: number) {
+  // quiet: a car Mane isn't in (no toasts for it)
+  function damage(v: Veh, n: number, quiet = false) {
     if (v.dead) return;
     const was = v.dmg;
     v.dmg = Math.min(100, v.dmg + n);
     if (v.paint) { v.paint.color.copy(v.paintBase).lerp(new THREE.Color('#5a5650'), v.dmg / 260); v.paint.roughness = 0.3 + v.dmg / 200; }
-    if (was < 40 && v.dmg >= 40) toast('SHE\'S SMOKING', 'GET IT FIXED AT A MANE ST SUDS, OR GRAB ANOTHER RIDE', 1600);
+    if (was < 40 && v.dmg >= 40 && !quiet) toast('SHE\'S SMOKING', 'GET IT FIXED AT A MANE ST SUDS, OR GRAB ANOTHER RIDE', 1600);
     if (v.dmg >= 100) {
-      v.dead = true; v.v *= 0.5; Sound.sfx('crash', 0.6, 0.7); Sound.engine(false);
+      v.dead = true; v.v *= 0.5;
+      if (quiet) { if (!burnt.has(v)) cook.set(v, 1.8 + Math.random() * 2.2); return; }
+      Sound.sfx('crash', 0.6, 0.7); Sound.engine(false);
       // a wrecked engine cooks for a few seconds, pouring black smoke, then the radiator blows
       if (!burnt.has(v)) { cook.set(v, 5); toast('SHE\'S GONNA BLOW!', 'THE RADIATOR IS ABOUT TO GO. GET OUT AND BACK UP!', 2600); }
       else toast('ENGINE\'S DONE', v.home ? 'UNCLE T WILL HAVE BIG BLUE TOWED BACK TO THE PIT. GRAB ANOTHER RIDE.' : 'THIS ONE ISN\'T GOING ANYWHERE. GRAB ANOTHER RIDE.', 2600);
@@ -3254,6 +3257,15 @@ async function boot() {
     });
     if (v.paint) { v.paint.color.set('#2a2724'); v.paint.roughness = 0.95; }
     hop = { v, t: 0 };
+    // the cars parked next to it catch: right up against it they start pouring smoke and go a few seconds later,
+    // a little farther off they just get scorched and start smoking (and the next one can set off the next)
+    for (const o of vehicles) {
+      if (o === v || burnt.has(o) || cook.has(o) || !o.model.root.visible) continue;
+      const od = Math.hypot(o.x - v.x, o.z - v.z);
+      if (od > 9) continue;
+      const mine = mode === 'car' && cur === o;
+      damage(o, od < 5.5 ? 100 : 45 + (9 - od) * 6, !mine);
+    }
     const d = Math.hypot(v.x - P.x, v.z - P.z);
     shake = Math.max(shake, Math.max(0.3, 1 - d / 40));
     if (mode === 'car' && cur === v) { exitCar(); hurt(30); toast('BLOWN OUT!', 'MANE GOT TOSSED CLEAR. DUSTED OFF, A LITTLE SINGED, STILL THIRSTY', 2800); }
