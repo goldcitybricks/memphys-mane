@@ -1,7 +1,9 @@
 // Keyboard, mouse, touch and controllers (via pads.ts) for the free-roam level. Game code reads `Input` only.
 // Touch: the stick rests bottom-left; a left thumb on it, or anywhere on the left 45%, drives it, drag on the right half turns the camera, buttons on the right.
 
-export type Btn = 'action' | 'jump' | 'brake' | 'radio' | 'horn' | 'sprint' | 'menu' | 'fire' | 'swap' | 'board' | 'map' | 'lookL' | 'lookR';
+export type Btn = 'action' | 'jump' | 'brake' | 'radio' | 'horn' | 'sprint' | 'menu' | 'fire' | 'swap' | 'board' | 'map' | 'lookL' | 'lookR'
+  // controller only: centre the camera, look behind, cycle the camera distance, previous/next blaster, a ride's job
+  | 'center' | 'behind' | 'camView' | 'prevW' | 'nextW' | 'job';
 
 class InputImpl {
   x = 0; // -1..1 right
