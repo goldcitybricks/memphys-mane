@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { Colliders } from './collide';
 import { buildDowntown } from './downtown';
 import { makeTreeKit, type Species } from './trees';
+import { buildControl, type Control } from './signals';
 import { parkAirwaysSigns } from './landmarks';
 import { BOUNDS } from './layout';
 import * as T from './textures';
@@ -26,7 +27,8 @@ export interface RealData {
   pois: { x: number; z: number; n: string; s?: string; a?: string; t?: string; l?: string; b?: string; c?: string }[];
 }
 
-export const realMode = () => new URLSearchParams(location.search).has('real');
+// the real Memphis map is the game now; ?classic opens the original made-up map
+export const realMode = () => !new URLSearchParams(location.search).has('classic');
 
 export async function loadReal(onProgress?: (f: number) => void): Promise<RealData> {
   const res = await fetch(`assets/mound/memphis.json?v=${__BUILD__}`);
@@ -225,7 +227,7 @@ const ROOF_COLORS = ['#4a4a4e', '#3a3a3e', '#5a4a40', '#4a3a34', '#3e4a40', '#5a
 const BRICK_TINTS = ['#ffffff', '#f0e0d8', '#e0d0c8', '#d8c8b8', '#fff0e0'];
 const STUCCO_TINTS = ['#f0e8d8', '#e8dcc8', '#d8d0c0', '#f0e0c8', '#e0e4e8'];
 
-export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World & { stream(x: number, z: number): void; credit: string } {
+export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World & { stream(x: number, z: number): void; credit: string; control: Control } {
   const root = new THREE.Group();
   const C = new Colliders();
   const [bx0, bz0, bx1, bz1] = D.box;
@@ -333,6 +335,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // collision for every building, once
   for (const b of D.buildings) C.addPoly(b.p, b.h);
   // Beale, the Main Street Mall and South Main dressed as they really look (storefronts, signs, arches, lamp posts)
+  let control!: Control;
   const downtown = buildDowntown(D, C, lowSpec);
   root.add(downtown.root);
 
@@ -358,6 +361,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     const river = new Geo(); river.flat([[bx0 - 3000, bz0 - 3000], [bx0 - 3000, bz1 + 3000], [bx0 + 300, bz1 + 3000], [bx0 + 300, bz0 - 3000]], -0.6, 20);
     const rm = river.build(M.water); root.add(rm);
     root.add(parkAirwaysSigns(C)); // honorary 8Ball Boulevard and MJG Avenue signs
+    control = buildControl(D, C, lowSpec); root.add(control.root); // traffic lights and street signs from OSM
   }
 
   // ---------- building one chunk
@@ -922,6 +926,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       }
     },
     stream,
+    control,
     credit: D.credit,
   };
 }

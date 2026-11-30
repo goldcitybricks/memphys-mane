@@ -24,6 +24,8 @@ KZ = 110574.0
 AREA = [(-5750, -2950), (-4000, -2950), (-4000, -2130), (-3000, -1830), (-2000, -1710), (-2000, -2950), (3850, -2950),
         (3850, 3450), (1000, 3450), (1000, 1600), (-2000, 1600), (-2000, 470), (-4000, 470), (-4000, 600), (-5750, 600)]
 
+CTL = {}  # traffic control nodes: id -> (traffic_signals | stop, direction, stop=all)
+
 def load(folder):
     nodes, ways, rels, pois = {}, {}, {}, {}
     for f in sorted(glob.glob(folder + '/*.osm')):
@@ -34,6 +36,8 @@ def load(folder):
                 tags = {t.get('k'): t.get('v') for t in el.findall('tag')}
                 if 'name' in tags and ('shop' in tags or 'amenity' in tags or 'tourism' in tags or 'leisure' in tags or 'historic' in tags):
                     pois[i] = tags
+                if tags.get('highway') in ('traffic_signals', 'stop'):
+                    CTL[i] = (tags['highway'], tags.get('direction', ''), tags.get('stop', ''))
                 el.clear()
             elif el.tag == 'way':
                 i = int(el.get('id'))
@@ -146,6 +150,20 @@ def main():
             r = {'k': code, 'w': round(w * scale, 1), 'l': lanes, 'a': gn(seg[0]), 'b': gn(seg[-1]), 'p': flat(pts)}
             if t.get('name'): r['n'] = t['name']
             if t.get('oneway') == 'yes': r['o'] = 1
+            ms = t.get('maxspeed', '')
+            if ms.endswith('mph'):
+                try: r['v'] = int(ms.split()[0])
+                except ValueError: pass
+            # stop signs on this piece: which end they guard (the end the sign is nearer, or the one its direction faces)
+            for k, n in enumerate(seg):
+                c = CTL.get(n)
+                if not c or c[0] != 'stop': continue
+                if k == 0 or k == len(seg) - 1: end = 'a' if k == 0 else 'b'
+                else:
+                    da, db = math.hypot(*(x - y for x, y in zip(P(n), P(seg[0])))), math.hypot(*(x - y for x, y in zip(P(n), P(seg[-1]))))
+                    end = 'b' if c[1] == 'forward' else 'a' if c[1] == 'backward' else ('a' if da < db else 'b')
+                    if min(da, db) > 30: continue
+                r['s' + end] = 2 if c[2] == 'all' else 1
             if t.get('bridge') == 'yes': r['b2'] = 1
             roads.append(r)
     for wid, (ids, t) in ways.items():
@@ -226,10 +244,16 @@ def main():
         for k in ('shop', 'amenity', 'tourism', 'leisure', 'brand', 'cuisine'):
             if t.get(k): o[k[0] if k != 'cuisine' else 'c'] = t[k]
         poi.append(o)
+    # traffic signals: where they stand (the game snaps them to junctions)
+    sig = []
+    for nid, c in CTL.items():
+        if c[0] != 'traffic_signals' or nid not in nodes: continue
+        x, z = P(nid)
+        if inbox(x, z, 50): sig.extend((q(x), q(z)))
     data = {'credit': '© OpenStreetMap contributors (ODbL)', 'origin': [LAT0, LON0], 'scale': scale, 'box': [round(v) for v in (bx0, bz0, bx1, bz1)], 'area': [round(c) for p in poly for c in p], 'nodes': gnodes,
-            'roads': roads, 'rails': rails, 'buildings': blds, 'areas': areas, 'pois': poi}
+            'roads': roads, 'rails': rails, 'buildings': blds, 'areas': areas, 'pois': poi, 'sig': sig}
     with open(out, 'w') as f: json.dump(data, f, separators=(',', ':'))
-    print(f'nodes {len(gnodes)//2} roads {len(roads)} rails {len(rails)} buildings {len(blds)} areas {len(areas)} pois {len(poi)}')
+    print(f'signals {len(sig)//2} stops {sum(("sa" in r) + ("sb" in r) for r in roads)} nodes {len(gnodes)//2} roads {len(roads)} rails {len(rails)} buildings {len(blds)} areas {len(areas)} pois {len(poi)}')
 
 if __name__ == '__main__':
     main()
