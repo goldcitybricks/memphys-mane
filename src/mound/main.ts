@@ -14,7 +14,7 @@ import { Trains } from './trains';
 import { buildRealWorld, loadReal, realMode, realStreetLabels, REAL_MAP_SCALE, REAL_WIDE, REAL_ZONES, type RealData } from './real';
 import { SOUTH_UPTOWN_PLACES } from './southuptown';
 import { BOUNDS, zoneAt, type Zone } from './layout';
-import { Colliders } from './collide';
+import { Colliders, type Soft } from './collide';
 import { Input } from './input';
 import { PAD_HELP, Pads } from './pads';
 import { Sound } from './sound';
@@ -610,7 +610,7 @@ async function boot() {
     streetClock.hour = gameMin / 60;
     skyStep(dt); crowdStep(dt);
     updatePicks(dt, now);
-    heatStep(dt, now); washStep(dt, now); smokeStep(dt); gateStep(dt); homeStep(); autosave(dt); fitStep(dt, now); waypointStep(dt);
+    heatStep(dt, now); washStep(dt, now); smokeStep(dt); gateStep(dt); wreckStep(dt); homeStep(); autosave(dt); fitStep(dt, now); waypointStep(dt);
     if (hyd <= 0) thirsty();
     hud();
 
@@ -3393,6 +3393,45 @@ async function boot() {
     if (heat.level > save.maxHeat) { save.maxHeat = heat.level; writeSave(save); }
     startJack(v, inside ? o.rig : null, ex, ez, inside ? o : null, null);
   }
+  // ---------- knocked-over signs: the post tips over the way the ride was going, slides a little, and lies there,
+  // with a few bits of metal and glass flying off
+  const wrecks: { s: Soft; t: number; dx: number; dz: number; m0: THREE.Matrix4[] }[] = [];
+  const bits: { m: THREE.Mesh; vx: number; vy: number; vz: number; t: number }[] = [];
+  const bitG = new THREE.BoxGeometry(0.12, 0.03, 0.09), bitMs = ['#8a8c90', '#d8dadc', '#c02020', '#1f6b3a'].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, metalness: 0.4 }));
+  function knockProp(sp: Soft, car: Veh) {
+    const sgn = Math.sign(car.v) || 1, dx = Math.sin(car.yaw) * sgn, dz = Math.cos(car.yaw) * sgn;
+    wrecks.push({ s: sp, t: 0, dx, dz, m0: sp.parts.map(([im, i]) => { const m = new THREE.Matrix4(); im.getMatrixAt(i, m); return m; }) });
+    const heavy = /truck|tow|van|boxy|suv|pickup/.test(car.model.style.kind);
+    car.v *= isTwo(car.model.style.kind) ? 0.75 : heavy ? 0.95 : 0.88;
+    shake = Math.max(shake, heavy ? 0.08 : 0.15);
+    Sound.sfx('clang', 0.5, 0.7 + Math.random() * 0.3);
+    for (let k = 0; k < (lowSpec ? 5 : 9); k++) {
+      const m = new THREE.Mesh(bitG, bitMs[k % bitMs.length]); m.position.set(sp.x, 0.4 + Math.random() * 1.6, sp.z); scene.add(m);
+      const sp2 = Math.abs(car.v) * (0.25 + Math.random() * 0.35);
+      bits.push({ m, vx: dx * sp2 + (Math.random() - 0.5) * 3, vy: 2 + Math.random() * 3, vz: dz * sp2 + (Math.random() - 0.5) * 3, t: 0 });
+    }
+  }
+  const wrM = new THREE.Matrix4(), wrR = new THREE.Matrix4(), wrA = new THREE.Vector3();
+  function wreckStep(dt: number) {
+    for (let w = wrecks.length - 1; w >= 0; w--) {
+      const q = wrecks[w]; q.t += dt;
+      const k = Math.min(1, q.t / 0.45), ang = k * k * 1.48, slide = (1 - (1 - k) * (1 - k)) * 1.3;
+      // tip over around the foot of the post, top toward (dx, dz)
+      wrA.set(q.dz, 0, -q.dx).normalize(); wrR.makeRotationAxis(wrA, ang);
+      q.s.parts.forEach(([im, i], n) => {
+        wrM.makeTranslation(-q.s.x, 0, -q.s.z).premultiply(wrR).premultiply(new THREE.Matrix4().makeTranslation(q.s.x + q.dx * slide, 0.05 * k, q.s.z + q.dz * slide));
+        im.setMatrixAt(i, wrM.multiply(q.m0[n])); im.instanceMatrix.needsUpdate = true;
+      });
+      if (k >= 1) { for (const [im] of q.s.parts) im.computeBoundingSphere(); wrecks.splice(w, 1); }
+    }
+    for (let b = bits.length - 1; b >= 0; b--) {
+      const q = bits[b]; q.t += dt; q.vy -= 18 * dt;
+      q.m.position.x += q.vx * dt; q.m.position.y += q.vy * dt; q.m.position.z += q.vz * dt;
+      if (q.m.position.y < 0.02) { q.m.position.y = 0.02; q.vy *= -0.3; q.vx *= 0.6; q.vz *= 0.6; }
+      q.m.rotation.x += q.vx * dt * 3; q.m.rotation.z += q.vz * dt * 3;
+      if (q.t > 2.2) { scene.remove(q.m); bits.splice(b, 1); }
+    }
+  }
   let rammed = 0, wipeout = false;
   let driveLook = 0; // -1 looking out the left window, 1 the right, 0 straight ahead
   // the blaster you're carrying, pointed out of a moving car: same water, same tank
@@ -3468,6 +3507,8 @@ async function boot() {
     let hit = false, side = 0;
     for (const s of [half, -half]) {
       const p = { x: car.x + fx * s, z: car.z + fz * s };
+      // little street signs don't stop a ride: rolling through, it knocks them flat and keeps going (a bit slower)
+      if (!boat && !tiny && Math.abs(car.v) > 2.5 && car.y < 1.5) for (const sp of C.smash(p.x, p.z, two ? 0.5 : 1.05)) knockProp(sp, car);
       const r = boat ? { hit: false, nx: 0, nz: 0 } : C.resolve(p, two ? 0.5 : tiny ? 0.3 : 1.05, car.y);
       if (r.hit) { car.x += p.x - (car.x + fx * s); car.z += p.z - (car.z + fz * s); hit = true; side = Math.max(side, 1 - Math.abs(r.nx * fx + r.nz * fz)); }
     }

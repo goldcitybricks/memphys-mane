@@ -1,8 +1,11 @@
 // Flat collision on the ground plane: buildings are boxes, trees and poles are circles. A grid keeps lookups cheap.
+import type * as THREE from 'three';
 import type { Rect } from './layout';
 
 export interface Box extends Rect { h: number }
-export interface Circle { x: number; z: number; r: number }
+export interface Circle { x: number; z: number; r: number; soft?: Soft }
+// a little street prop a ride can plow through (a one-way sign, a stop sign): its instances, so it can be knocked flat
+export interface Soft { x: number; z: number; parts: [THREE.InstancedMesh, number][] }
 // a building footprint of any shape (the real map's buildings): flat x,z pairs, with its bounding box
 export interface Poly extends Rect { p: number[]; h: number }
 
@@ -34,10 +37,25 @@ export class Colliders {
     return q;
   }
   addCircle(x: number, z: number, r: number) {
-    const c = { x, z, r };
+    const c: Circle = { x, z, r };
     this.circles.push(c);
     this.cells(x - r, z - r, x + r, z + r, (k) => this.cell(k).c.push(c));
     return c;
+  }
+
+  // a ride plowing through: every soft prop this circle touches comes out of the colliders and is handed back
+  smash(x: number, z: number, r: number): Soft[] {
+    const out: Soft[] = [];
+    const ci = Math.floor(x / CELL), cj = Math.floor(z / CELL);
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
+      const c = this.grid.get(i + ',' + j); if (!c) continue;
+      for (const s of c.c) if (s.soft && Math.hypot(x - s.x, z - s.z) < r + s.r) { out.push(s.soft); s.soft = undefined; this.removeCircle(s); }
+    }
+    return out;
+  }
+  private removeCircle(c: Circle) {
+    this.cells(c.x - c.r, c.z - c.r, c.x + c.r, c.z + c.r, (k) => { const g = this.grid.get(k); if (g) { const n = g.c.indexOf(c); if (n >= 0) g.c.splice(n, 1); } });
+    const n = this.circles.indexOf(c); if (n >= 0) this.circles.splice(n, 1);
   }
 
   // is this footprint free (for placing things at build time)
