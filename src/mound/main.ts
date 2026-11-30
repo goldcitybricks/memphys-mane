@@ -550,7 +550,7 @@ async function boot() {
     streetClock.hour = gameMin / 60;
     skyStep(dt); crowdStep(dt);
     updatePicks(dt, now);
-    heatStep(dt, now); washStep(dt, now); smokeStep(dt); homeStep(); autosave(dt); fitStep(dt, now); waypointStep(dt);
+    heatStep(dt, now); washStep(dt, now); smokeStep(dt); gateStep(dt); homeStep(); autosave(dt); fitStep(dt, now); waypointStep(dt);
     if (hyd <= 0) thirsty();
     hud();
 
@@ -714,7 +714,7 @@ async function boot() {
     if (mode !== 'board') { $('trick').innerHTML = ''; $('bal').style.display = 'none'; }
     stage3cStep(dt);
     // cars sit where they were left
-    for (const v of vehicles) { v.model.root.position.set(v.x, v.y, v.z); v.model.root.rotation.set(v.pitch, v.yaw, v.roll, 'YXZ'); if (v.hy) liftBody(v, dt); }
+    for (const v of vehicles) { const hy_ = v.model.root.userData.hopY ?? 0; v.model.root.position.set(v.x, v.y + hy_, v.z); v.model.root.rotation.set(v.pitch, v.yaw, v.roll + hy_ * 0.12, 'YXZ'); if (v.hy) liftBody(v, dt); }
     loopStep(dt);
     aircraftStep(dt, now);
 
@@ -835,6 +835,81 @@ async function boot() {
   const clock = (t: number) => `${Math.floor(Math.max(0, t) / 60)}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`;
 
 
+  // ---------- the Splashgate: a swirling water portal on the sidewalk at Overton Square and another on Beale.
+  // Walk or drive into one and you come out at the other
+  type Gate = { name: string; to: string; x: number; z: number; rx: number; rz: number; yaw: number; g: THREE.Group; swirl: THREE.ShaderMaterial };
+  const gates: Gate[] = [];
+  let gateArmed = true, gateT = 0;
+  if (REAL && realTraffic) {
+    const swirlSrc = {
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: `uniform float uT; varying vec2 vUv;
+        void main(){ vec2 p = vUv * 2.0 - 1.0; float r = length(p); if (r > 1.0) discard;
+          float a = atan(p.y, p.x) + uT * 1.6 + r * 5.0;
+          float w = 0.5 + 0.5 * sin(a * 4.0 - uT * 3.0 + r * 8.0);
+          vec3 c = mix(vec3(0.05, 0.35, 0.75), vec3(0.55, 0.95, 1.0), w * (1.0 - r * 0.5));
+          float al = (0.55 + 0.4 * w) * smoothstep(1.0, 0.75, r) + (1.0 - smoothstep(0.0, 0.35, r)) * 0.4;
+          gl_FragColor = vec4(c * (1.2 - r * 0.4), al); }`,
+    };
+    const label = (txt: string) => {
+      const c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d')!;
+      g.fillStyle = 'rgba(8,30,60,0.78)'; g.beginPath(); g.roundRect(8, 16, 496, 96, 24); g.fill();
+      g.strokeStyle = '#7fe6ff'; g.lineWidth = 6; g.stroke();
+      g.fillStyle = '#e8fbff'; g.font = 'bold 44px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 256, 66);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false })); sp.scale.set(5, 1.25, 1); return sp;
+    };
+    const ringMat = new THREE.MeshBasicMaterial({ color: '#7fe6ff', toneMapped: false });
+    const padMat = new THREE.MeshBasicMaterial({ color: '#3ab8ff', transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const spots: [string, string, number, number][] = [['OVERTON SQUARE', 'BEALE ST', 950, -600], ['BEALE ST', 'OVERTON SQUARE', -4700, -1062]];
+    for (const [name, to, x, z] of spots) {
+      const c = realTraffic.curbAt(x, z); if (!c) continue;
+      const g = new THREE.Group(); g.position.set(c.x, 0, c.z);
+      const swirl = new THREE.ShaderMaterial({ ...swirlSrc, uniforms: { uT: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+      const face = new THREE.Group(); face.position.y = 2.4; g.add(face);
+      face.add(new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.18, 10, 40), ringMat));
+      face.add(new THREE.Mesh(new THREE.CircleGeometry(2.0, 40), swirl));
+      const pad = new THREE.Mesh(new THREE.RingGeometry(1.4, 2.6, 40), padMat); pad.rotation.x = -Math.PI / 2; pad.position.y = 0.06; g.add(pad);
+      const lb = label(`SPLASHGATE · TO ${to}`); lb.position.y = 5.4; g.add(lb);
+      g.userData.face = face; scene.add(g);
+      gates.push({ name, to, x: c.x, z: c.z, rx: c.rx, rz: c.rz, yaw: c.yaw, g, swirl });
+    }
+  }
+  function gateStep(dt: number) {
+    if (!gates.length) return;
+    gateT += dt;
+    const ax = mode === 'car' ? cur.x : P.x, az = mode === 'car' ? cur.z : P.z;
+    let near = Infinity;
+    for (const gt of gates) {
+      gt.swirl.uniforms.uT.value = gateT;
+      const face = gt.g.userData.face as THREE.Group;
+      face.rotation.y = Math.atan2(camera.position.x - gt.x, camera.position.z - gt.z);
+      face.position.y = 2.4 + Math.sin(gateT * 2) * 0.08;
+      const d = Math.hypot(ax - gt.x, az - gt.z); near = Math.min(near, d);
+      if (!gateArmed || mode === 'board' || d > (mode === 'car' ? 3.6 : 1.9)) continue;
+      const dest = gates.find((q) => q !== gt)!;
+      gateArmed = false;
+      // out the far side: on foot a few steps down the sidewalk, in a car in the street, headed down it
+      const ox = Math.sin(dest.yaw), oz = Math.cos(dest.yaw);
+      let nx: number, nz: number;
+      if (mode === 'car') { nx = dest.rx + ox * 8; nz = dest.rz + oz * 8; cur.yaw = dest.yaw; cur.lat = 0; }
+      else { nx = dest.x + ox * 4; nz = dest.z + oz * 4; P.yaw = dest.yaw; }
+      const dx = nx - ax, dz = nz - az;
+      if (mode === 'car') { cur.x = nx; cur.z = nz; } else { P.x = nx; P.z = nz; P.y = groundAt(nx, nz); C.resolve(P, 0.42); }
+      camPos.x += dx; camPos.z += dz;
+      shake = Math.max(shake, 0.25);
+      Sound.sfx('splash', 0.7, 1.3); Sound.sfx('ding', 0.4, 1.5);
+      toast('SPLASHGATE', `${gt.name} → ${dest.name}`, 1800);
+      return;
+    }
+    if (!gateArmed && near > 7) gateArmed = true;
+  }
+  // ---------- where you come to (real map): hospitals and police stations, by their real names
+  type Place = { name: string; x: number; z: number };
+  const HOSPITALS: Place[] = [{ name: 'LE BONHEUR', x: -2883, z: -1628 }, { name: 'METHODIST MIDTOWN', x: -121, z: -538 }, { name: 'CHRIST COMMUNITY ON BROAD', x: 3131, z: -1882 }];
+  const PRECINCTS: Place[] = [{ name: '201 POPLAR', x: -4290, z: -2066 }, { name: 'CRUMP STATION', x: -2718, z: -147 }, { name: 'TILLMAN STATION', x: 3567, z: -1550 }, { name: 'THE ENTERTAINMENT DISTRICT UNIT', x: -4541, z: -1056 }];
+  const nearestOf = (list: Place[], x: number, z: number) => list.reduce((a, q) => (Math.hypot(q.x - x, q.z - z) < Math.hypot(a.x - x, a.z - z) ? q : a));
+  const DAZED = ['MY EYES! I CAN\'T SEE!', 'OK OK, TIMEOUT!', 'THAT\'S COLD!', 'IN MY EARS, MANE?!'];
   // ---------- hydration (health), ice (armor), cash, the clock
   let hyd = 100, ice = 0, gameMin = 10 * 60, lowWarned = false;
   function hurt(n: number) { const a = Math.min(ice, n); ice -= a; hyd = Math.max(0, hyd - (n - a)); }
@@ -842,10 +917,20 @@ async function boot() {
     const lost = Math.min(save.cash, 20); save.cash -= lost; writeSave(save);
     if (mode === 'car') exitCar(); if (mode === 'board') boardOff();
     if (run.on) endRun(false); if (jam.on) endJam();
-    P.x = world.playerSpawn.x; P.z = world.playerSpawn.z; P.yaw = world.playerSpawn.yaw; P.y = 0;
+    // wake up at the nearest hospital, or at Uncle T's (the safehouse) when that's closer
+    const home = { name: 'UNCLE T', x: world.playerSpawn.x, z: world.playerSpawn.z };
+    const hs = REAL ? nearestOf([...HOSPITALS, home], P.x, P.z) : home;
+    if (hs !== home && realTraffic) { const p = realTraffic.sidewalkAt(hs.x, hs.z); P.x = p.x; P.z = p.z; P.yaw = 0; }
+    else { P.x = world.playerSpawn.x; P.z = world.playerSpawn.z; P.yaw = world.playerSpawn.yaw; }
+    P.y = 0; C.resolve(P, 0.42);
     hyd = 100; ice = 0; lowWarned = false;
-    toast('MANE GOT THIRSTY', `UNCLE T SAT YOU DOWN WITH A COLD ONE${lost ? ` · -$${lost}` : ''}`, 3500);
-    say('UNCLE T', 'Drink some water, nephew! It\'s hot out there.', () => headPos(uncleT.root, 2.4), 3500);
+    if (hs !== home) {
+      toast('DEHYDRATED', `THE NURSES AT ${hs.name} HOOKED YOU UP WITH FLUIDS${lost ? ` · -$${lost}` : ''}`, 3500);
+      say('NURSE', 'Drink some water, baby! It\'s hot out there.', () => new THREE.Vector3(P.x + 1, 2.4, P.z), 3500);
+    } else {
+      toast('DEHYDRATED', `UNCLE T SAT YOU DOWN WITH A COLD ONE${lost ? ` · -$${lost}` : ''}`, 3500);
+      say('UNCLE T', 'Drink some water, nephew! It\'s hot out there.', () => headPos(uncleT.root, 2.4), 3500);
+    }
   }
   // ---------- day, night and weather: one real second is one minute on the clock
   type Weather = 'clear' | 'cloudy' | 'rain';
@@ -1091,9 +1176,12 @@ async function boot() {
     if (run.on) endRun(false); if (jam.on) endJam();
     for (const i of carried) ammo[i] = Math.floor(ammo[i] / 2);
     heat.clear(); showWeapon();
-    P.x = 330; P.z = 67; P.y = 0; P.yaw = Math.PI; C.resolve(P, 0.42);
-    toast('WRITTEN UP', `A LONG TALK ABOUT WATER CONSERVATION${fine ? ` · FINE $${fine}` : ''} · TANKS HALF DRAINED`, 4200);
-    say('OFFICER', 'Every drop counts, Mane. Go on home. And hydrate.', () => new THREE.Vector3(P.x + 1, 2.4, P.z), 3800);
+    // released outside the nearest station: 201 Poplar whenever you're caught Downtown
+    const st = REAL ? (P.x < -3600 ? PRECINCTS[0] : nearestOf(PRECINCTS.slice(1), P.x, P.z)) : null;
+    if (st && realTraffic) { const p = realTraffic.sidewalkAt(st.x, st.z); P.x = p.x; P.z = p.z; } else { P.x = 330; P.z = 67; }
+    P.y = 0; P.yaw = Math.PI; C.resolve(P, 0.42);
+    toast('BUSTED', `${st ? `RELEASED AT ${st.name} · ` : ''}A LONG TALK ABOUT WATER CONSERVATION${fine ? ` · FINE $${fine}` : ''} · TANKS HALF DRAINED`, 4200);
+    say('OFFICER', 'Every drop counts, Mane. Go on now. And hydrate.', () => new THREE.Vector3(P.x + 1, 2.4, P.z), 3800);
     Sound.sfx('whiff', 0.6);
   }
   const heatEl = $('heat');
@@ -2737,7 +2825,11 @@ async function boot() {
       const onCar = h.y < 2.4 && insideCar(h.x, h.z, u.x, u.z, u.yaw, burst ? 1.5 : 0);
       const onCop = !!o && Math.hypot(o.x - h.x, o.z - h.z) < (burst ? h.r : 0.55) && h.y < 2.1;
       if (onCar || onCop) {
-        if (onCop) { wetLook.soak(o!.rig); const n = (o!.rig.root.userData.soaks ?? 0) + 1; o!.rig.root.userData.soaks = n; if (n >= 12) dropCarry(o!.rig, o!.x, o!.z); }
+        if (onCop) {
+          wetLook.soak(o!.rig); const n = (o!.rig.root.userData.soaks ?? 0) + 1; o!.rig.root.userData.soaks = n; if (n >= 12) dropCarry(o!.rig, o!.x, o!.z);
+          // fight back: every few soaks the officer stops to wipe their eyes, and the cuffs come off for now
+          if (n % 4 === 0 && (o!.rig.root.userData.dazedUntil ?? 0) < now) { o!.rig.root.userData.dazedUntil = now + 2800; heat.caught = 0; lineFor(o!.rig, 'OFFICER', DAZED[Math.floor(Math.random() * DAZED.length)], () => new THREE.Vector3(o!.x, 2.5, o!.z)); }
+        }
         if ((soakSaid.get(u) ?? 0) < now) { addHeat(2); lineFor(u, 'OFFICER', onCop ? ['NOT THE UNIFORM!', 'THAT\'S IT, YOU\'RE GETTING WRITTEN UP!', 'ASSAULT WITH A WET... NEVERMIND. STOP!'][Math.floor(Math.random() * 3)] : ['HEY! THAT\'S A CITY VEHICLE!', 'WIPERS! WIPERS!'][Math.floor(Math.random() * 2)], () => new THREE.Vector3(onCop ? o!.x : u.x, 2.5, onCop ? o!.z : u.z)); }
         return true;
       }
@@ -3073,7 +3165,9 @@ async function boot() {
     if (was < 40 && v.dmg >= 40) toast('SHE\'S SMOKING', 'GET IT FIXED AT A MANE ST SUDS, OR GRAB ANOTHER RIDE', 1600);
     if (v.dmg >= 100) {
       v.dead = true; v.v *= 0.5; Sound.sfx('crash', 0.6, 0.7); Sound.engine(false);
-      toast('ENGINE\'S DONE', v.home ? 'UNCLE T WILL HAVE BIG BLUE TOWED BACK TO THE PIT. GRAB ANOTHER RIDE.' : 'THIS ONE ISN\'T GOING ANYWHERE. GRAB ANOTHER RIDE.', 2600);
+      // a wrecked engine cooks for a few seconds, pouring black smoke, then the radiator blows
+      if (!burnt.has(v)) { cook.set(v, 5); toast('SHE\'S GONNA BLOW!', 'THE RADIATOR IS ABOUT TO GO. GET OUT AND BACK UP!', 2600); }
+      else toast('ENGINE\'S DONE', v.home ? 'UNCLE T WILL HAVE BIG BLUE TOWED BACK TO THE PIT. GRAB ANOTHER RIDE.' : 'THIS ONE ISN\'T GOING ANYWHERE. GRAB ANOTHER RIDE.', 2600);
     }
   }
   function flatTire(v: Veh, i: number) {
@@ -3082,7 +3176,49 @@ async function boot() {
     const wh = v.model.wheels[k]; wh.scale.set(1, 0.72, 0.72); wh.position.y *= 0.72;
     Sound.sfx('burst', 0.5); toast('FLAT TIRE!', 'IT PULLS TO ONE SIDE. A MANE ST SUDS DELUXE FIXES IT.', 1600);
   }
+  // the blowout: a flash, a big steam and smoke burst, the car hops and comes down charred. Nobody gets hurt worse than a soaking
+  const cook = new Map<Veh, number>(), burnt = new Set<Veh>();
+  const flashMat = new THREE.SpriteMaterial({ map: puffTex, color: '#ffb050', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+  const boomFlash = new THREE.Sprite(flashMat); boomFlash.visible = false; scene.add(boomFlash);
+  const blast = Array.from({ length: lowSpec ? 10 : 20 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, transparent: true, depthWrite: false })); s.visible = false; scene.add(s); return { s, t: 1, vx: 0, vy: 0, vz: 0 }; });
+  let flashT = 0, hop: { v: Veh; t: number } | null = null;
+  function blow(v: Veh) {
+    cook.delete(v); burnt.add(v);
+    Sound.sfx('crash', 1, 0.5); Sound.sfx('burst', 0.9, 0.55); Sound.sfx('splash', 0.6, 0.6);
+    boomFlash.position.set(v.x, 1.6, v.z); boomFlash.visible = true; flashT = 0;
+    blast.forEach((p, i) => {
+      const a = (i / blast.length) * Math.PI * 2, sp = 2.5 + Math.random() * 3;
+      p.s.position.set(v.x, 1 + Math.random(), v.z); p.t = 0; p.vx = Math.cos(a) * sp; p.vz = Math.sin(a) * sp; p.vy = 2 + Math.random() * 4; p.s.visible = true;
+      (p.s.material as THREE.SpriteMaterial).color.set(i % 3 === 0 ? '#f4f0ea' : i % 3 === 1 ? '#9a928a' : '#3a3530');
+    });
+    if (v.paint) { v.paint.color.set('#2a2724'); v.paint.roughness = 0.95; }
+    hop = { v, t: 0 };
+    const d = Math.hypot(v.x - P.x, v.z - P.z);
+    shake = Math.max(shake, Math.max(0.3, 1 - d / 40));
+    if (mode === 'car' && cur === v) { exitCar(); hurt(30); toast('BLOWN OUT!', 'MANE GOT TOSSED CLEAR. DUSTED OFF, A LITTLE SINGED, STILL THIRSTY', 2800); }
+    else if (d < 7) { hurt(12); toast('TOO CLOSE!', 'THAT RADIATOR SPRAYED HOT STEAM EVERYWHERE', 1800); }
+    else toast('KABOOSH!', v.home ? 'BIG BLUE BLEW ITS RADIATOR. UNCLE T IS GONNA HEAR ABOUT THIS.' : 'THAT RIDE IS A WRECK NOW', 2000);
+  }
+  function blastStep(dt: number) {
+    for (const [v, t] of cook) {
+      if (!v.dead) { cook.delete(v); continue; }
+      const n = t - dt; cook.set(v, n);
+      if (n <= 0) blow(v);
+    }
+    if (boomFlash.visible) { flashT += dt; const k = flashT / 0.5; if (k >= 1) boomFlash.visible = false; else { boomFlash.scale.setScalar(4 + k * 14); flashMat.opacity = 1 - k; } }
+    for (const p of blast) {
+      if (!p.s.visible) continue;
+      p.t += dt * 0.45;
+      if (p.t >= 1) { p.s.visible = false; continue; }
+      p.s.position.x += p.vx * dt; p.s.position.z += p.vz * dt; p.s.position.y += p.vy * dt;
+      p.vx *= 1 - dt * 1.5; p.vz *= 1 - dt * 1.5; p.vy = Math.max(0.8, p.vy - dt * 3);
+      p.s.scale.setScalar(1.5 + p.t * 6);
+      (p.s.material as THREE.SpriteMaterial).opacity = 0.85 * (1 - p.t);
+    }
+    if (hop) { hop.t += dt; const y = Math.max(0, Math.sin(Math.min(1, hop.t / 0.7) * Math.PI) * 1.4); hop.v.model.root.userData.hopY = y; if (hop.t >= 0.7) { hop.v.model.root.userData.hopY = 0; hop = null; } }
+  }
   function repair(v: Veh) {
+    burnt.delete(v); cook.delete(v);
     v.dmg = 0; v.dead = false;
     if (v.paint) { v.paint.color.copy(v.paintBase); v.paint.roughness = 0.3; }
     if (v.flat >= 0) { const wh = v.model.wheels[v.flat]; wh.position.y /= 0.72; wh.scale.set(1, 1, 1); v.flat = -1; }
@@ -3092,11 +3228,12 @@ async function boot() {
   const puffs = Array.from({ length: lowSpec ? 16 : 32 }, () => { const s = new THREE.Sprite(puffMat.clone()); s.visible = false; scene.add(s); return { s, t: 1, vx: 0, vz: 0 }; });
   let puffI = 0;
   function smokeStep(dt: number) {
+    blastStep(dt);
     for (const v of vehicles) {
       if (v.dmg < 40 || Math.hypot(v.x - P.x, v.z - P.z) > 90) continue;
       v.smokeT -= dt;
       if (v.smokeT > 0) continue;
-      v.smokeT = v.dmg >= 70 ? 0.08 : 0.2;
+      v.smokeT = cook.has(v) ? 0.04 : v.dmg >= 70 ? 0.08 : 0.2;
       const p = puffs[puffI++ % puffs.length];
       const f = v.model.length / 2 - 0.7;
       p.s.position.set(v.x + Math.sin(v.yaw) * f, 1.1, v.z + Math.cos(v.yaw) * f);
@@ -3293,7 +3430,7 @@ async function boot() {
     heat, addHeat, washes, fits, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; },
     get idleT() { return idleT; }, set idleT(v: number) { idleT = v; },
     makeClassic, ARCHES, wetHit: (h: WetHit) => wetHit(h), get spills() { return spills.length; }, ffSpills: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { updateSpills(0.05); for (const c of traffic.cars) if (c.spill) c.spill = Math.max(0, c.spill - 0.05); } },
-    damage, flatTire, repair, blue, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, fare, rc, tro, get trolley() { return trolley; }, flying, rideHorn, startFare, chime, launchRC, ff3c: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { stage3cStep(0.05); loopStep(0.05); } }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
+    damage, flatTire, repair, blue, gates, gateStep, blastStep, smokeStep, writtenUp, thirsty, get burnt() { return burnt.size; }, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, fare, rc, tro, get trolley() { return trolley; }, flying, rideHorn, startFare, chime, launchRC, ff3c: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { stage3cStep(0.05); loopStep(0.05); } }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
     setTime: (h: number) => { gameMin = h * 60; }, setWeather: (w: Weather) => { weather = w; weatherT = 9999; }, get wet() { return wet; }, set wet(v: number) { wet = v; }, get rainK() { return rainK; }, set rainK(v: number) { rainK = v; cloudK = v; },
     simDrive: (n: number, thr: number, steer: number, hand = false) => { if (hand) Input.press('brake'); for (let i = 0; i < n; i++) { Input.y = thr; Input.x = steer; driveCar(1 / 60); } if (hand) Input.release('brake'); Input.x = 0; Input.y = 0; const c = cur; return { x: +c.x.toFixed(1), z: +c.z.toFixed(1), v: +c.v.toFixed(1), lat: +c.lat.toFixed(2), yaw: +c.yaw.toFixed(2), dmg: Math.round(c.dmg), flat: c.flat, door: +c.doorOpen.toFixed(2), dead: c.dead }; },
   };

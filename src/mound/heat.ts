@@ -281,6 +281,10 @@ export class Heat {
         const tx = o.back ? u.x : s.x, tz = o.back ? u.z : s.z;
         const ddx = tx - o.x, ddz = tz - o.z, dd = Math.hypot(ddx, ddz);
         const sp = o.back ? 5 : 6.6 + this.level * 0.15;
+        // soaked hard enough, an officer is busy wiping their face for a moment: you can fight back and get away
+        const dazed = (o.rig.root.userData.dazedUntil ?? 0) > now;
+        if (dazed) { o.rig.root.rotation.z = Math.sin(now / 60) * 0.08; animateWalk(o.rig, o.phase, 0, 0.04); o.rig.root.position.set(o.x, 0, o.z); continue; }
+        o.rig.root.rotation.z = 0;
         if (dd > 0.9) { o.x += (ddx / dd) * sp * dt; o.z += (ddz / dd) * sp * dt; o.yaw = Math.atan2(ddx, ddz); o.phase += dt * sp * 1.9; }
         this.C.resolve(o, 0.4);
         animateWalk(o.rig, o.phase, dd > 0.9 ? 1.3 : 0, 0.04);
@@ -310,7 +314,7 @@ export class Heat {
         hooks.hosed(u.x, u.z, k * dt * Math.max(0, 1 - d / 24));
       }
     }
-    if (close) { this.caught += dt; if (this.caught > (s.inCar ? 2.4 : 0.9)) busted = 'caught'; }
+    if (close) { this.caught += dt; if (this.caught > (s.inCar ? 2.4 : 2.2)) busted = 'caught'; }
     else this.caught = Math.max(0, this.caught - dt * 2);
     if (this.level === 0) this.caught = 0;
     return busted;
