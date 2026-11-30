@@ -19,7 +19,7 @@ export type Style =
 export interface Reaction { style: Style; hit: Hit; t: number; dur: number; flee: number; x0: number; z0: number; yaw0: number; dir: number }
 
 const TEMPER: Record<string, Temper> = {
-  mechanic: 'tough', utility: 'tough', guard: 'tough', hooper: 'tough', courier: 'tough', busDriver: 'tough', producer: 'tough', bealePlayer: 'tough', bandMember: 'tough',
+  mechanic: 'tough', utility: 'tough', guard: 'tough', police: 'tough', hooper: 'tough', courier: 'tough', busDriver: 'tough', producer: 'tough', bealePlayer: 'tough', bandMember: 'tough',
   churchLady: 'dramatic', auntie: 'dramatic', choir: 'dramatic', jookin: 'dramatic', artist: 'dramatic', bluesFan: 'dramatic',
   porchElder: 'elder', uncle: 'elder', deacon: 'elder', fisher: 'elder', gardener: 'elder',
   kid: 'kid', student: 'kid', skater: 'kid', tigersFan: 'kid', jogger: 'kid',
