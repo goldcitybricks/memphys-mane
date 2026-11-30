@@ -12,6 +12,7 @@ import { buildOrangeMound } from './orangemound';
 import { makeTreeKit, type Species } from './trees';
 import { buildControl, type Control } from './signals';
 import { parkAirwaysSigns } from './landmarks';
+import { buildMoonStudio } from './moonstudio';
 import { BOUNDS } from './layout';
 import * as T from './textures';
 import type { Assets, Surface } from './assets';
@@ -462,6 +463,9 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   let control!: Control;
   const downtown = buildDowntown(D, C, lowSpec);
   root.add(downtown.root);
+  // Moon Studio (Sun Studio in the game), Union at Marshall: a hand-built landmark that replaces its OSM block
+  const moon = buildMoonStudio(D, C, lowSpec);
+  root.add(moon.root);
   // Orange Mound's landmarks from Jack's photos: the welcome sign, Melrose stadium, the community center, the Park Ave houses
   const mound = buildOrangeMound(D, C, lowSpec, A);
   root.add(mound.root);
@@ -683,6 +687,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       }
       // buildings
       for (const bi of b.bld) {
+        if (moon.replaced.has(bi)) continue;
         if (mound.skip.has(bi)) continue; // remodeled by orangemound.ts
         const bd = D.buildings[bi];
         const R = T.rng(bi * 7 + 3);
@@ -1078,6 +1083,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       storeMat.emissiveIntensity = 0.08 + night * 1.1;
       lampPoolMat.opacity = night * 0.7; lampHeadMat.emissiveIntensity = night * 3;
       downtown.setNight(night);
+      moon.setNight(night);
       mound.setNight(night);
       control?.setNight(night);
       for (const [m, c] of [[M.asphalt, '#b0b0b4'], [M.lot, '#c4c4c8'], [M.walk, '#d8d4cc']] as const) {
