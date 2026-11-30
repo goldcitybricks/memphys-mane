@@ -14,7 +14,7 @@ export interface Crew { name: string; short: string; color: string; trim: string
 // original clubs, not anybody real: what holds them together is a hobby and a corner of town
 export const CREWS: Crew[] = [
   {
-    name: 'MOUND MOTOR CLUB', short: 'THE MOTOR CLUB', color: '#7a3ab8', trim: '#f5c542', turf: ['ORANGE MOUND', 'THE TRACKS'],
+    name: 'MOUND MOTOR CLUB', short: 'THE MOTOR CLUB', color: '#ff8a1f', trim: '#1d2f66', turf: ['ORANGE MOUND', 'THE TRACKS'],
     rides: ['boxy', 'sedan', 'pickup', 'suv'],
     car: ['THAT\'S A CLUB CAR, MANE!', 'YOU IN THE MOUND IN OUR RIDE?', 'WE WAXED THAT THIS MORNING!', 'PULL OVER, CAN!'],
     foot: ['GIVE US THE KEYS BACK!', 'WALK IT OFF, CAN MAN!', 'CLUB RULES, MANE!'],
@@ -38,7 +38,7 @@ export const CREWS: Crew[] = [
     spot: ['UM. THAT\'S OUR CAR.', 'IS HE IN THE SET\'S RIDE?'],
   },
   {
-    name: 'BLUFF CITY BRASS', short: 'THE BRASS', color: '#ff8a1f', trim: '#1d2f66', turf: ['DOWNTOWN', 'BEALE STREET', 'SOUTH MAIN', 'RIVERFRONT', 'MEDICAL DISTRICT'],
+    name: 'BLUFF CITY BRASS', short: 'THE BRASS', color: '#7a3ab8', trim: '#f5c542', turf: ['DOWNTOWN', 'BEALE STREET', 'SOUTH MAIN', 'RIVERFRONT', 'MEDICAL DISTRICT'],
     rides: ['van', 'suv', 'boxy', 'truck'],
     car: ['THAT VAN HAS OUR TUBA IN IT!', 'BRING BACK THE BAND\'S RIDE!', 'WE GOT A GIG IN TWENTY, MANE!'],
     foot: ['FROM THE TOP, Y\'ALL!', 'HIT HIM ON THE ONE!', 'NOBODY TAKES THE BAND VAN!'],
