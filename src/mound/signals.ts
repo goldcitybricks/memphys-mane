@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import type { RealData } from './real';
 import type { Colliders } from './collide';
+import { nodeDeck, roofed } from './terrain';
 
 export type Light = 'g' | 'y' | 'r';
 export interface Control {
@@ -104,6 +105,8 @@ export function buildControl(D: RealData, C: Colliders, lowSpec: boolean): Contr
       const cross = Math.max(6, ...ends[n].filter((q) => q !== ri).map((q) => D.roads[q].w / 2)) + 2.5;
       const px = NX(n) - dx * cross + rx * (r.w / 2 + 1.3), pz = NZ(n) - dz * cross + rz * (r.w / 2 + 1.3);
       const reach = Math.max(3, r.w / 2 + 0.5), yaw = yawOf(-dx, -dz); // heads face the approaching drivers
+      // a junction up on a bridge, or a corner under one: no mast there (it would stand on the ground through the deck)
+      if (nodeDeck.has(n) || roofed(px, pz) || roofed(px - rx * reach, pz - rz * reach)) continue;
       poles.push(M4(px, 0, pz, 0)); C.addCircle(px, pz, 0.25);
       arms.push(M4(px - rx * reach / 2, 6.1, pz - rz * reach / 2, yawOf(rx, rz), 1, 1, reach));
       for (const at of [reach * 0.55, reach]) {
@@ -165,7 +168,7 @@ export function buildControl(D: RealData, C: Colliders, lowSpec: boolean): Contr
   // a sign on a post at the right curb of a road piece, near one end, facing (fx, fz)
   const stops: THREE.Matrix4[] = [], ones: THREE.Matrix4[] = [], limits = new Map<number, THREE.Matrix4[]>();
   const taken: number[][] = [];
-  const spot = (x: number, z: number) => { if (taken.some(([a, b]) => Math.hypot(a - x, b - z) < 2)) return false; taken.push([x, z]); C.addCircle(x, z, 0.12); return true; };
+  const spot = (x: number, z: number) => { if (roofed(x, z)) return false; if (taken.some(([a, b]) => Math.hypot(a - x, b - z) < 2)) return false; taken.push([x, z]); C.addCircle(x, z, 0.12); return true; };
   D.roads.forEach((r, ri) => {
     if (r.k > 5) return;
     for (const end of ['a', 'b'] as const) {

@@ -120,11 +120,28 @@ export function bend(src: THREE.BufferGeometry, fine = 2.5): THREE.BufferGeometr
   const vtx = (i: number) => { const v: number[] = []; for (let a = 0; a < at.length; a++) { const arr = at[a].array, s = sizes[a]; for (let q = 0; q < s; q++) v.push(arr[i * s + q]); } return v; };
   const emit = (v: Vtx) => { let o = 0; for (let a = 0; a < at.length; a++) { const s = sizes[a]; for (let q = 0; q < s; q++) out[a].push(v[o + q]); o += s; } };
   const pa = at[0].array;
+  // materials by group (a box or an extruded wall with a material per side): each triangle keeps its group
+  const tg = g.groups.length ? new Int32Array(Math.floor(count / 3)).fill(-1) : null;
+  if (tg) for (const gr of g.groups) for (let v = gr.start; v < Math.min(count, gr.start + gr.count); v += 3) tg[Math.floor(v / 3)] = gr.materialIndex ?? 0;
+  const groups: { start: number; count: number; materialIndex: number }[] = [];
+  const mark = (from: number, mi: number) => {
+    const to = out[0].length / 3; if (to <= from) return;
+    const last = groups[groups.length - 1];
+    if (last && last.materialIndex === mi && last.start + last.count === from) last.count += to - from;
+    else groups.push({ start: from, count: to - from, materialIndex: mi });
+  };
   const copy = (i: number) => { for (let a = 0; a < at.length; a++) { const arr = at[a].array, s = sizes[a], o = out[a]; for (let q = 0; q < s; q++) o.push(arr[i * s + q]); } };
   for (let t = 0; t + 2 < count; t += 3) {
+    const mi = tg ? tg[t / 3] : 0;
+    if (tg && mi < 0) continue;
+    const from = out[0].length / 3;
+    tri(t);
+    if (tg) mark(from, mi);
+  }
+  function tri(t: number) {
     const x0 = pa[t * 3], x1 = pa[t * 3 + 3], x2 = pa[t * 3 + 6], z0 = pa[t * 3 + 2], z1 = pa[t * 3 + 5], z2 = pa[t * 3 + 8];
     const ex = Math.max(x0, x1, x2) - Math.min(x0, x1, x2), ez = Math.max(z0, z1, z2) - Math.min(z0, z1, z2);
-    if (ex < fine && ez < fine) { copy(t); copy(t + 1); copy(t + 2); continue; }
+    if (ex < fine && ez < fine) { copy(t); copy(t + 1); copy(t + 2); return; }
     const A = vtx(t), B = vtx(t + 1), C = vtx(t + 2);
     let polys: Vtx[][] = [[A, B, C]];
     polys = cutAll(polys, famX); polys = cutAll(polys, famZ); polys = cutAll(polys, famD);
@@ -145,7 +162,8 @@ export function bend(src: THREE.BufferGeometry, fine = 2.5): THREE.BufferGeometr
     }
   }
   names.forEach((k, a) => ng.setAttribute(k, new THREE.Float32BufferAttribute(out[a], sizes[a])));
-  ng.groups = []; ng.computeBoundingSphere(); ng.computeBoundingBox();
+  for (const gr of groups) ng.addGroup(gr.start, gr.count, gr.materialIndex);
+  ng.computeBoundingSphere(); ng.computeBoundingBox();
   return ng;
 }
 
@@ -318,6 +336,13 @@ export function decksAt(x: number, z: number, fx = 0, fz = 0): number[] {
   }
   return deckOut;
 }
+// a bridge deck over this spot (higher than the ground by more than `gap`): no lamp, sign or pole goes here, or it
+// would stick up through the deck
+export function roofed(x: number, z: number, gap = 0.3): boolean {
+  if (!M) return false;
+  const g = sample(G, x, z);
+  return decksAt(x, z).some((d) => d > g + gap);
+}
 // what something at a spot stands on: the ground (or the water), or a bridge deck. `prev` is where it stood last
 // frame, so a car crossing a bridge stays on the deck and one passing under it stays on the road below. Something
 // new on the map (prev unknown) heading along a bridge (fx, fz) starts out on its deck
@@ -333,6 +358,9 @@ export function standY(x: number, z: number, prev?: number, fx = 0, fz = 0): num
 }
 
 // ---------- raising what moves, for one frame
+let curb: (x: number, z: number) => number = () => 0;
+// how high the sidewalk is at a spot (real.ts knows where the sidewalks are)
+export function setCurb(fn: (x: number, z: number) => number) { curb = fn; }
 const saved: { o: THREE.Object3D; y: number; q?: THREE.Quaternion }[] = [];
 const savedInst: { m: THREE.InstancedMesh; ys: Float32Array }[] = [];
 const tq = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), nrm = new THREE.Vector3();
@@ -360,8 +388,10 @@ function lift(o: THREE.Object3D, skip: Set<THREE.Object3D>) {
     // a car on its four wheels: the height between them, tipped to the slope they sit on
     const yaw = o.rotation.y, fx = Math.sin(yaw), fz = Math.cos(yaw), hl = t[0] * 0.4, hw = t[1] * 0.4;
     const c = standY(p.x, p.z, prev, fx, fz);
-    const f = standY(p.x + fx * hl, p.z + fz * hl, c), b = standY(p.x - fx * hl, p.z - fz * hl, c);
-    const l = standY(p.x + fz * hw, p.z - fx * hw, c), r = standY(p.x - fz * hw, p.z + fx * hw, c);
+    // a wheel never sits far from the middle of the car: one over a deck's edge or a curb stays level with the rest
+    const W = (x: number, z: number) => { const v = standY(x, z, c); return Math.abs(v - c) > 0.6 ? c : v; };
+    const f = W(p.x + fx * hl, p.z + fz * hl), b = W(p.x - fx * hl, p.z - fz * hl);
+    const l = W(p.x + fz * hw, p.z - fx * hw), r = W(p.x - fz * hw, p.z + fx * hw);
     y = (f + b + l + r) / 4;
     // slope along the car and across it, as a normal
     const sf = (f - b) / (2 * hl), ss = (l - r) / (2 * hw);
@@ -371,6 +401,7 @@ function lift(o: THREE.Object3D, skip: Set<THREE.Object3D>) {
     o.quaternion.premultiply(tq);
   } else {
     y = standY(p.x, p.z, prev);
+    if (y === sample(S, p.x, p.z)) y += curb(p.x, p.z); // on the ground (not a deck): up on the curb if it's a sidewalk
     saved.push({ o, y: p.y });
   }
   o.userData.standY = y;
