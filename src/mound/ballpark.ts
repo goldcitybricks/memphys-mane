@@ -12,17 +12,17 @@
 //  next door: the lawn along Madison with its iron fence and brick piers, and the YMCA at Fourth & Floyd Alley (the
 //    old arched tower and the low addition with the glass rotunda)
 //
-// The park, the team and the Y are real brands, so they carry game names (proposed to Jack); change them here.
+// The park, the team and the Y are real brands, so they carry game names (the park, team and Y names approved by Jack, 30 Nov); change them here.
 import * as THREE from 'three';
 import type { Colliders } from './collide';
 import type { RealData } from './real';
 import { G, inside, centroid, col, canvas, tex, frame, W, Wd, type Fr, type P2 } from './orangemound';
 
 export const BALLPARK_NAMES = {
-  park: 'MOTORZONE PARK', // AutoZone Park
-  team: 'MEMPHYS REDBIRDS', // Memphis Redbirds
-  teamShort: 'REDBIRDS',
-  y: 'THE WHY', // the Y (YMCA), Fogelman branch
+  park: 'MOTORZONE PARK', // AutoZone Park (Jack approved, 30 Nov)
+  team: 'MEMPHYS BLUESBIRDS', // Memphis Redbirds (Jack, 30 Nov)
+  teamShort: 'BLUESBIRDS',
+  y: 'THE WHY', // the Y (YMCA), Fogelman branch (Jack approved, 30 Nov)
   yBranch: 'FOGELMAN',
 };
 
