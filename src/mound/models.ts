@@ -114,7 +114,7 @@ export function makeMane(): Rig {
 // people on the sidewalks: rounded limbs, a hoodie or tee, a head with hair or a cap
 // (once the rigged people have loaded, those are used instead: see people.ts)
 export function makePerson(seed: number, opts: PersonOpts = {}): Rig {
-  if (classicPeople) return makeClassic(classicArch(seed, opts), seed, opts.skin);
+  if (classicPeople) { const c = makeClassic(classicArch(seed, opts), seed, opts.skin, opts); if (opts.scale) c.root.scale.setScalar(opts.scale); return c; }
   const sk = makeSkinned(seed, opts);
   if (sk) return sk;
   const r = (n: number) => { seed = (seed * 9301 + 49297) % 233280; return Math.floor((seed / 233280) * n); };
@@ -179,6 +179,21 @@ export function makeDog(): Rig {
 export function animateWalk(r: Rig, phase: number, amount: number, bob = 0.05) {
   if (r.skin) { walkSkinned(r, phase, amount); return; }
   const s = Math.sin(phase) * amount;
+  const knee = r.legL.children[0];
+  if (knee && (knee as THREE.Bone).isBone) {
+    // the Memphis people: a heel-to-toe stride. The knee folds as the leg swings through, the elbows bend more on the
+    // forward swing, the hips turn a little with each step and the body dips at mid-stride.
+    const c = Math.cos(phase), a = Math.min(1.5, amount);
+    r.legL.rotation.x = s * 0.52; r.legR.rotation.x = -s * 0.52;
+    knee.userData.k = a * (0.1 + 0.85 * Math.max(0, -c)) + 0.04;
+    r.legR.children[0].userData.k = a * (0.1 + 0.85 * Math.max(0, c)) + 0.04;
+    r.armL.rotation.x = -s * 0.5; r.armR.rotation.x = s * 0.5;
+    r.armL.children[0].userData.e = -0.14 - a * (0.12 + 0.3 * Math.max(0, Math.sin(phase)));
+    r.armR.children[0].userData.e = -0.14 - a * (0.12 + 0.3 * Math.max(0, -Math.sin(phase)));
+    r.body.rotation.y = -s * 0.07;
+    r.body.position.y = (Math.abs(c) - 0.6) * bob * a;
+    return;
+  }
   r.legL.rotation.x = s * 0.8; r.legR.rotation.x = -s * 0.8;
   r.armL.rotation.x = -s * 0.7; r.armR.rotation.x = s * 0.7;
   r.body.position.y = Math.abs(Math.cos(phase)) * bob * amount;
