@@ -208,8 +208,8 @@ export function buildControl(D: RealData, C: Colliders, lowSpec: boolean): Contr
     const [ax, az] = into(A, n), [bx, bz] = into(Bn, n);
     // the corner between the two streets: back along each from the middle
     const x = NX(n) - ax * (rb.w / 2 + 2.2) - bx * (ra.w / 2 + 2.2), z = NZ(n) - az * (rb.w / 2 + 2.2) - bz * (ra.w / 2 + 2.2);
+    if (Math.hypot(x - NX(n), z - NZ(n)) > 40) continue; // before spot(), which adds the post's collider
     if (!spot(x, z)) continue;
-    if (Math.hypot(x - NX(n), z - NZ(n)) > 40) continue;
     posts.push(M4(x, 0, z, 0, 1, 1.18, 1)); // the post stops under the blades, so it never cuts across the names
     for (const [ri, y, dx, dz] of [[A, 3.22, ax, az], [Bn, 3.51, bx, bz]] as [number, number, number, number][]) {
       const nm = short(D.roads[ri].n!); let ix = nameIx.get(nm); if (ix === undefined) { ix = names.length; names.push(nm); nameIx.set(nm, ix); }

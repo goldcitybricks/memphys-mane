@@ -812,6 +812,9 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       const NEWS = [col('#c8282e'), col('#e8e0d0'), col('#2a6aa8'), col('#e8b828')];
       const wires: number[] = [];
       const held = (x: number, z: number, r: number) => { const ck = `${Math.round(x * 4)},${Math.round(z * 4)}`; if (!lampHeld.has(ck)) { lampHeld.add(ck); C.addCircle(x, z, r); } };
+      // placed here on an earlier build of this chunk: its own collider is in the way of the free() test now, so it
+      // must go back exactly where it was (skipping it would leave an invisible pole for cars to hit)
+      const was = (x: number, z: number) => lampHeld.has(`${Math.round(x * 4)},${Math.round(z * 4)}`);
       const free = (x: number, z: number, r: number) => C.free(x - r, z - r, x + r, z + r);
       const seen2 = new Set<number>();
       for (const code of b.roads) {
@@ -826,7 +829,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
           const sides = r.k <= 3 ? [n % 2 ? 1 : -1] : [1];
           for (const sd of sides) {
             const off = r.w / 2 + 0.55, x = ax + ux * t - uz * off * sd, z = az + uz * t + ux * off * sd;
-            if (!C.free(x - 0.4, z - 0.4, x + 0.4, z + 0.4)) continue;
+            if (!was(x, z) && !C.free(x - 0.4, z - 0.4, x + 0.4, z + 0.4)) continue;
             const ox = uz * sd, oz = -ux * sd, yaw = Math.atan2(-ox, oz); // from the pole out over the road; a box's depth runs along it
             L.pole.box(x, 0, z, 0.22, 7.6, 0.22, yaw, POLE);
             L.pole.box(x + ox * 1.1, 7.35, z + oz * 1.1, 0.12, 0.12, 2.2, yaw, POLE);
@@ -837,17 +840,17 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
             // the sidewalk things around a lamp on the bigger streets: a trash can, a corner of mailbox and news boxes, a bus stop
             if (r.k <= 3) {
               const at = (along: number, back: number): [number, number] => [x + ux * along - ox * back, z + uz * along - oz * back];
-              if (n % 2 === 0) { const [bx, bz] = at(2.4, 0.2); if (free(bx, bz, 0.4)) { L.prop.cyl(bx, 0, bz, 0.32, 0.95, 8, BIN); L.prop.cyl(bx, 0.95, bz, 0.36, 0.06, 8, BINLID, 0.08); held(bx, bz, 0.4); } }
+              if (n % 2 === 0) { const [bx, bz] = at(2.4, 0.2); if (was(bx, bz) || free(bx, bz, 0.4)) { L.prop.cyl(bx, 0, bz, 0.32, 0.95, 8, BIN); L.prop.cyl(bx, 0.95, bz, 0.36, 0.06, 8, BINLID, 0.08); held(bx, bz, 0.4); } }
               if (n % 5 === 1) {
                 const [mx, mz] = at(-2.6, 0.3);
-                if (free(mx, mz, 0.5)) {
+                if (was(mx, mz) || free(mx, mz, 0.5)) {
                   L.prop.box(mx, 0, mz, 0.12, 0.7, 0.12, yaw, BENCH); L.prop.box(mx, 0.7, mz, 0.55, 0.75, 0.5, yaw, MAIL); L.prop.cyl(mx, 1.45, mz, 0.27, 0.01, 8, MAIL, 0.2); held(mx, mz, 0.4);
                   for (let q = 0; q < 2; q++) { const [nx2, nz2] = at(-3.4 - q * 0.6, 0.3); L.prop.box(nx2, 0, nz2, 0.5, 1.1, 0.45, yaw, NEWS[(n + q) % 4]); }
                 }
               }
               if (r.k <= 2 && n % 9 === 4) {
                 const [sx, sz] = at(6, 0.9);
-                if (free(sx, sz, 1.6)) {
+                if (was(sx, sz) || free(sx, sz, 1.6)) {
                   // a bus stop: a bench under a glass shelter, the back panel away from the curb
                   const sy = Math.atan2(-ux, uz); // depth along the street, width out from the curb
                   L.prop.box(sx, 2.4, sz, 1.6, 0.08, 3.2, sy, BENCH);
@@ -866,7 +869,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
           let prev: number[] | null = null;
           for (let t = Math.max(st, 2); t < len - 2; t += pg) {
             const off = r.w / 2 + SW - 0.4, x = ax + ux * t - uz * off * sd, z = az + uz * t + ux * off * sd;
-            if (!free(x, z, 0.4)) { prev = null; continue; }
+            if (!was(x, z) && !free(x, z, 0.4)) { prev = null; continue; }
             const pyaw = Math.atan2(-uz * sd, -ux * sd);
             L.prop.cyl(x, 0, z, 0.16, 9.6, 6, WOOD);
             L.prop.box(x, 8.9, z, 0.12, 0.14, 2.2, pyaw, WOOD);
@@ -919,7 +922,11 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     }
   }
   function addTrees(g: THREE.Group, b: Bucket, i: number, j: number) {
-    const spots: [number, number, number][] = [];
+    // a chunk built again (it streamed out and back in) plants the same trees: worked out fresh, the trees' own
+    // colliders would block their spots and leave invisible trunks behind
+    const kept = treeSpots.get(key(i, j));
+    const spots: [number, number, number][] = kept ? [...kept] : [];
+    if (kept) { plant(g, spots, kept.before, i, j); return; }
     const R = T.rng(key(i, j) + 77);
     const seen = new Set<number>();
     const segs: number[][] = [];
@@ -946,6 +953,11 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     }
     const before = spots.length;
     for (const [x, z, r] of parkTrees.get(key(i, j)) ?? []) if (C.free(x - 1.5, z - 1.5, x + 1.5, z + 1.5) && !onRoad(x, z)) spots.push([x, z, r]);
+    treeSpots.set(key(i, j), Object.assign([...spots], { before }));
+    plant(g, spots, before, i, j);
+  }
+  const treeSpots = new Map<number, [number, number, number][] & { before: number }>();
+  function plant(g: THREE.Group, spots: [number, number, number][], before: number, i: number, j: number) {
     if (!spots.length) return;
     // street trees: mostly oaks, some crepe myrtles by the curb, a few magnolias; parks lean to big oaks
     const list = spots.map(([x, z, r], k) => {
