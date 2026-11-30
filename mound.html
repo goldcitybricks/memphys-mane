@@ -135,6 +135,15 @@
     .overlay button, .overlay a.button { pointer-events: auto; font: 800 15px ui-monospace, Menlo, monospace; color: var(--goldHi); background: transparent; border: 3px solid var(--gold); padding: 10px 20px; min-width: 240px; cursor: pointer; text-decoration: none; text-transform: uppercase; }
     .overlay button:hover, .overlay a.button:hover { background: rgba(245,197,66,0.2); }
     #loading { display: flex; }
+    /* phone as controller: the room code and QR the TV shows, and the highlight a controller moves through menus */
+    #padRoom { z-index: 25; }
+    #padRoom .row { display: flex; gap: 22px; align-items: center; justify-content: center; flex-wrap: wrap; }
+    #padQr { width: 200px; height: 200px; image-rendering: pixelated; background: #fff; border: 3px solid var(--gold); border-radius: 8px; }
+    #padCode { font-size: 54px; letter-spacing: 10px; color: var(--goldHi); font-style: italic; }
+    #padUrl { color: #bff4ff; font-size: 12px; text-transform: none; }
+    #padStatus { color: #5ce1ff; }
+    #padRoom .info { display: flex; flex-direction: column; gap: 8px; align-items: center; max-width: 360px; }
+    .overlay .padfocus { outline: 4px solid #5ce1ff; outline-offset: 3px; background: rgba(92,225,255,0.22); }
     #rotate { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: var(--ink); color: var(--gold); font: 700 18px/1.4 ui-monospace, Menlo, monospace; text-align: center; padding: 24px; z-index: 30; }
     #rotate .phone { width: 44px; height: 76px; border: 4px solid var(--gold); border-radius: 8px; animation: tilt 1.6s ease-in-out infinite; }
     @keyframes tilt { 0%, 30% { transform: rotate(0deg); } 60%, 100% { transform: rotate(-90deg); } }
@@ -188,6 +197,22 @@
     <p>ORANGE MOUND · THE FAIRGROUNDS · COOPER-YOUNG · OVERTON SQUARE</p>
     <p id="startHelp"></p>
     <button id="go">PLAY</button>
+    <button id="padOpen">&#127918; PHONE AS CONTROLLER</button>
+  </div>
+  <div class="overlay" id="padRoom">
+    <h1>PLAY WITH YOUR PHONE</h1>
+    <div class="row">
+      <img id="padQr" alt="QR code for the phone controller" />
+      <div class="info">
+        <p>SCAN WITH YOUR PHONE CAMERA, OR OPEN THIS ON YOUR PHONE AND TYPE THE CODE:</p>
+        <div id="padUrl"></div>
+        <div id="padCode">····</div>
+        <p id="padStatus"></p>
+        <p>BLUETOOTH CONTROLLERS WORK TOO: PAIR IT, THEN PRESS ANY BUTTON.</p>
+      </div>
+    </div>
+    <p id="padHelp"></p>
+    <button id="padClose">DONE</button>
   </div>
   <div class="overlay" id="menu">
     <div id="statsBox"></div>
@@ -198,6 +223,7 @@
       <button id="mStats">STATS</button>
       <button id="mSound">SOUND ON</button>
       <button id="mGfx">GRAPHICS: HIGH</button>
+      <button id="padOpen2">PHONE CONTROLLER</button>
       <a class="button" href="./">BACK TO THE GAME</a>
       <p id="menuHelp"></p>
     </div>
