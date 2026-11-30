@@ -18,10 +18,15 @@ import xml.etree.ElementTree as ET
 LAT0, LON0 = 35.1300, -90.0000  # the origin: about the middle of Midtown
 KX = math.cos(math.radians(LAT0)) * 111320.0
 KZ = 110574.0
-# the play area, clockwise from the northwest corner (meters at scale 1): Downtown and the Riverfront; the band from
-# Poplar down past Central that joins Downtown to Midtown (Poplar, Madison, Union, Peabody, Central, as Jack picked);
-# all of Midtown; and Orange Mound to the southeast
-AREA = [(-5750, -2950), (-4000, -2950), (-4000, -2130), (-3000, -1830), (-2000, -1710), (-2000, -2950), (3850, -2950),
+# the play area: the whole rectangle from the Riverfront to Orange Mound, North Parkway to the south edge of Glenview
+# (meters at scale 1). It began as the cut-out polygon in CORE; Uptown / The Pinch (the upper gap) and South Memphis
+# (French Fort, Soulsville, Glenview and the blocks between, the lower gap) filled it in on 30 Nov 2026.
+AREA = [(-5750, -2950), (3850, -2950), (3850, 3450), (-5750, 3450)]
+# the original, fully detailed play area: Downtown and the Riverfront; the band from Poplar down past Central that
+# joins Downtown to Midtown; all of Midtown; and Orange Mound to the southeast. Outside it (the fill), the map is
+# built a little lighter so phones keep up: no garages, sheds or tiny outbuildings, no unnamed service drives, and
+# building outlines simplified a bit more.
+CORE = [(-5750, -2950), (-4000, -2950), (-4000, -2130), (-3000, -1830), (-2000, -1710), (-2000, -2950), (3850, -2950),
         (3850, 3450), (1000, 3450), (1000, 1600), (-2000, 1600), (-2000, 470), (-4000, 470), (-4000, 600), (-5750, 600)]
 
 CTL = {}  # traffic control nodes: id -> (traffic_signals | stop, direction, stop=all)
@@ -103,7 +108,8 @@ def main():
     poly = [(x * scale, z * scale) for x, z in AREA]
     bx0, bz0 = min(p[0] for p in poly), min(p[1] for p in poly)
     bx1, bz1 = max(p[0] for p in poly), max(p[1] for p in poly)
-    def inside(x, z):
+    core = [(x * scale, z * scale) for x, z in CORE]
+    def inside(x, z, poly=poly):
         c = False
         for (ax, az), (ex, ez) in zip(poly, poly[1:] + poly[:1]):
             if (az > z) != (ez > z) and x < ax + (z - az) * (ex - ax) / (ez - az): c = not c
@@ -114,6 +120,7 @@ def main():
             dx, dz = ex - ax, ez - az; t = max(0, min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)))
             best = min(best, math.hypot(x - ax - dx * t, z - az - dz * t))
         return best
+    def light(x, z): return not inside(x, z, core)  # in the fill, built lighter
     def inbox(x, z, m=0):
         if not (bx0 - m <= x <= bx1 + m and bz0 - m <= z <= bz1 + m): return False
         return inside(x, z) or (m > 0 and edge_d(x, z) < m)
@@ -147,6 +154,7 @@ def main():
             seg = ids[a:b + 1]
             pts = dp([P(n) for n in seg], 0.6)
             if not any(inbox(x, z, 150) for x, z in pts): continue
+            if hw == 'service' and not t.get('name') and all(light(x, z) for x, z in pts): continue
             r = {'k': code, 'w': round(w * scale, 1), 'l': lanes, 'a': gn(seg[0]), 'b': gn(seg[-1]), 'p': flat(pts)}
             if t.get('name'): r['n'] = t['name']
             if t.get('oneway') == 'yes': r['o'] = 1
@@ -174,8 +182,15 @@ def main():
             if len(pts) >= 2 and any(inbox(x, z, 100) for x, z in pts): rails.append({'t': 1 if t['railway'] == 'tram' else 0, 'p': flat(pts), **({'b': 1} if t.get('bridge') == 'yes' else {})})
         elif ('building' in t or t.get('name') in HEIGHT_OVERRIDE and 'building:part' in t) and len(ids) >= 4 and ids[0] == ids[-1]:
             pts = dp(line(ids[:-1]), 0.35)
-            if len(pts) < 3 or not inbox(sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)): continue
+            if len(pts) < 3: continue
+            mx, mz = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
+            if not inbox(mx, mz): continue
             bt = t.get('building', 'yes')
+            if light(mx, mz) and not t.get('name'):
+                if bt in ('garage', 'garages', 'shed', 'carport', 'roof', 'hut'): continue
+                pts = dp(line(ids[:-1]), 0.9)
+                if len(pts) < 3: continue
+                if abs(sum(pts[i][0] * pts[i - 1][1] - pts[i - 1][0] * pts[i][1] for i in range(len(pts)))) / 2 < 30: continue
             h = None
             try:
                 if 'height' in t: h = float(t['height'].split()[0].replace('m', ''))
