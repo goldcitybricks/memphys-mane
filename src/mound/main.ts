@@ -3153,7 +3153,9 @@ async function boot() {
   const RIDER_WET = ['HEY! I CAN\'T SEE!', 'NOT WHILE I\'M RIDING, MANE!', 'MY BRAKES ARE WET!', 'WHOA WHOA WHOA!'];
   const RIDER_DOWN = ['AW, MAN! MY CLEAN WHITES!', 'I\'M GOOD, I\'M GOOD... I\'M NOT GOOD.', 'WHO TAUGHT YOU TO DRIVE A HOSE?', 'OK, THAT WAS KINDA REFRESHING.'];
   const riderSoak = new WeakMap<Car, number>(), riderTip = new WeakMap<Car, number>();
-  type Spill = { c: Car; rig: Rig; t: number; x: number; z: number; yaw: number; vx: number; vz: number };
+  type Spill = { c: Car; rig: Rig; t: number; x: number; z: number; yaw: number; vx: number; vz: number; down: number };
+  const RIDER_HURT = ['OWWW... MY LEG...', 'SOMEBODY CALL MY MAMA...', 'I JUST PAID THAT OFF!', 'I\'M JUST GONNA LAY HERE A MINUTE.', 'MY MONEY... MY MONEY\'S EVERYWHERE...'];
+  const RIDER_PLOWED = ['YOU RAN ME OVER, MANE!', 'I HAD THE RIGHT OF WAY!', 'IN A VAN?! REALLY?!', 'WATCH WHERE YOU DRIVING!'];
   const spills: Spill[] = [];
   function riderHit(c: Car, rig: Rig, burst: boolean) {
     const now = performance.now();
@@ -3167,7 +3169,8 @@ async function boot() {
     if (n >= 28) spillRider(c, rig);
   }
   // off the back they go: the bike lies down and slides, the rider tumbles, lies there a second, gets up and gets back on
-  function spillRider(c: Car, rig: Rig, slapped = false) {
+  // `hit`: a ride plowed into them; they go flying the way it was going, and some stay down hurt (and drop their cash)
+  function spillRider(c: Car, rig: Rig, slapped = false, hit?: { vx: number; vz: number; hurt: boolean }) {
     const now = performance.now();
     {
       riderSoak.set(c, 0);
@@ -3176,12 +3179,15 @@ async function boot() {
       const wp = new THREE.Vector3(); rig.root.getWorldPosition(wp);
       rig.root.removeFromParent(); c.model.root.userData.rider = undefined; scene.add(rig.root);
       const sp = Math.max(2, c.speed * 0.5);
-      spills.push({ c, rig, t: 0, x: wp.x, z: wp.z, yaw: c.yaw + Math.PI, vx: fx * sp, vz: fz * sp });
+      const vx = hit ? hit.vx : fx * sp, vz = hit ? hit.vz : fz * sp;
+      spills.push({ c, rig, t: 0, x: wp.x, z: wp.z, yaw: Math.atan2(-vx, -vz), vx, vz, down: hit?.hurt ? 10 + Math.random() * 4 : 2.6 });
+      if (hit?.hurt) c.hold = Math.max(c.hold, 20); // the bike waits for its rider
       setPose(rig, 'flinch');
       Sound.sfx('skid', 0.5); Sound.sfx('splash', 0.5, 0.8);
       react(c.x, c.z, null, slapped ? SLAP_REACT : LAUGH);
-      if (now > (riderTip.get(c) ?? 0)) { riderTip.set(c, now + 90000); dropCash(c.x - fz * 1.2, c.z + fx * 1.2, 2 + Math.floor(Math.random() * 7)); }
-      const downLines = slapped ? RIDER_SLAPPED : RIDER_DOWN;
+      if (hit?.hurt) { const l = Math.hypot(vx, vz) || 1, t = 0.75 * Math.max(0.3, Math.min(1, l / 8)); dropCash(wp.x + vx * t, wp.z + vz * t, 4 + Math.floor(Math.random() * 9)); }
+      else if (now > (riderTip.get(c) ?? 0)) { riderTip.set(c, now + 90000); dropCash(c.x - fz * 1.2, c.z + fx * 1.2, 2 + Math.floor(Math.random() * 7)); }
+      const downLines = hit ? (hit.hurt ? RIDER_HURT : RIDER_PLOWED) : slapped ? RIDER_SLAPPED : RIDER_DOWN;
       setTimeout(() => say('RIDER', downLines[Math.floor(Math.random() * downLines.length)], () => headPos(rig.root, 1.2), 2200), 900);
     }
   }
@@ -3192,21 +3198,23 @@ async function boot() {
         b.rotation.x = 0; b.position.y = 0; s.rig.root.position.y = 0; setPose(s.rig, 'walk');
         traffic.addPed(s.rig, s.c.road, 1, s.x, s.z).flee = 2; spills.splice(i, 1); continue;
       }
+      const dn = s.down;
       if (e < 0.6) { // flying off, tumbling
-        const k = e / 0.6; s.x += s.vx * dt; s.z += s.vz * dt;
+        const k = e / 0.6; s.x += s.vx * dt * (1 - k * 0.5); s.z += s.vz * dt * (1 - k * 0.5);
         s.rig.root.position.set(s.x, Math.sin(k * Math.PI) * 0.7 + 0.3 * (1 - k), s.z); s.rig.root.rotation.set(0, s.yaw, 0);
         b.rotation.x = -1.45 * k - Math.sin(k * Math.PI) * 1.2; b.position.y = 0.14 * k;
-      } else if (e < 2.6) { // flat on the back, arms waving
+      } else if (e < dn) { // flat on the back, arms waving (hurt: limp, one hand on the leg, the odd groan)
         s.rig.root.position.set(s.x, 0, s.z); b.rotation.x = -1.45; b.position.y = 0.14;
         setPose(s.rig, 'walk'); animateWalk(s.rig, 0, 0);
-        s.rig.armL.rotation.x = -2.7 + Math.sin(e * 9) * 0.25; s.rig.armR.rotation.x = -2.7 - Math.sin(e * 9) * 0.25;
-      } else if (e < 3.4) { // up again
-        const k = (e - 2.6) / 0.8; b.rotation.x = -1.45 * (1 - k) * (1 - k); b.position.y = 0.14 * (1 - k);
+        if (dn > 3) { s.rig.armL.rotation.x = -0.3 + Math.sin(e * 1.3) * 0.1; s.rig.armR.rotation.x = -1.1; s.rig.legR.rotation.x = -0.5 - Math.max(0, Math.sin(e * 0.9)) * 0.4; }
+        else { s.rig.armL.rotation.x = -2.7 + Math.sin(e * 9) * 0.25; s.rig.armR.rotation.x = -2.7 - Math.sin(e * 9) * 0.25; }
+      } else if (e < dn + 0.8) { // up again
+        const k = (e - dn) / 0.8; s.rig.legR.rotation.x = 0; b.rotation.x = -1.45 * (1 - k) * (1 - k); b.position.y = 0.14 * (1 - k);
         s.rig.armL.rotation.x = s.rig.armR.rotation.x = -0.6 * (1 - k);
       } else { // walk back to the bike and climb on
         b.rotation.x = 0; b.position.y = 0;
         const dx = s.c.x - s.x, dz = s.c.z - s.z, d = Math.hypot(dx, dz);
-        if (d > 0.6 && e < 9) { const st = Math.min(d, 1.4 * dt); s.x += dx / d * st; s.z += dz / d * st; s.yaw = Math.atan2(dx, dz); s.rig.root.position.set(s.x, 0, s.z); s.rig.root.rotation.set(0, s.yaw, 0); animateWalk(s.rig, e * 7, 0.7); }
+        if (d > 0.6 && e < dn + 6.4) { const st = Math.min(d, 1.4 * dt); s.x += dx / d * st; s.z += dz / d * st; s.yaw = Math.atan2(dx, dz); s.rig.root.position.set(s.x, 0, s.z); s.rig.root.rotation.set(0, s.yaw, 0); animateWalk(s.rig, e * 7, 0.7); }
         else if (!s.c.spill) {
           const seat = s.c.model.root.userData.seat ?? 0.8;
           s.rig.root.removeFromParent(); s.c.model.root.add(s.rig.root); s.rig.root.rotation.set(0, 0, 0);
@@ -3523,7 +3531,30 @@ async function boot() {
       }
     };
     const hard = Math.abs(car.v) > 8;
-    for (const c of traffic.cars) bump(c.x, c.z, c.yaw, () => { if (hard && c.bump <= 0) { addHeat(1); if (!c.aether) say('DRIVER', RAMMED[Math.floor(Math.random() * RAMMED.length)], () => new THREE.Vector3(c.x, 2.4, c.z), 1800); } c.bump = 0.5; c.speed = 0; c.hold = Math.max(c.hold, hard ? 2.5 : 0); });
+    // a bike, a scooter, a Vespa won't stop a car, let alone a van: the ride plows through, the bike goes down and
+    // the rider goes flying. Some get right back up; some lay there hurt with their money all over the street
+    const plow = !isTwo(car.model.style.kind) && !tiny && !boat && car.y < 1.4 && Math.abs(car.v) > 3;
+    const plowed = new Set<Car>();
+    if (plow) for (const c of traffic.cars) {
+      if (!isTwo(c.model.style.kind) || Math.hypot(car.x - c.x, car.z - c.z) > 7) continue;
+      if (!mine().some(([ax, az]) => circles(c.x, c.z, c.yaw).some(([bx, bz]) => Math.hypot(ax - bx, az - bz) < 2.15))) continue;
+      plowed.add(c);
+      // shove the bike off to the side it was already on
+      const fx2 = Math.sin(car.yaw), fz2 = Math.cos(car.yaw), side = Math.sign((c.x - car.x) * fz2 - (c.z - car.z) * fx2) || 1;
+      c.x += fz2 * side * 2.2 * dt * Math.abs(car.v) * 0.4; c.z -= fx2 * side * 2.2 * dt * Math.abs(car.v) * 0.4;
+      if (c.bump > 0) continue;
+      c.bump = 1.2; c.speed = 0;
+      const heavy = /truck|tow|van|boxy|suv|pickup/.test(car.model.style.kind);
+      car.v *= heavy ? 0.94 : 0.86; shake = Math.max(shake, 0.25);
+      Sound.sfx('crash', 0.5, 1.2);
+      const rig = c.model.root.userData.riderRig as Rig | undefined;
+      if (rig && c.model.root.userData.rider && !(c.spill ?? 0)) {
+        const sgn = Math.sign(car.v) || 1, sp = Math.min(12, Math.abs(car.v) * 0.6 + 2);
+        addHeat(1.5);
+        spillRider(c, rig, false, { vx: (fx2 * sgn * 0.7 + fz2 * side * 0.7) * sp, vz: (fz2 * sgn * 0.7 - fx2 * side * 0.7) * sp, hurt: Math.random() < 0.45 || Math.abs(car.v) > 18 });
+      } else if (!(c.spill ?? 0)) { c.spill = 6; }
+    }
+    for (const c of traffic.cars) if (!plowed.has(c)) bump(c.x, c.z, c.yaw, () => { if (hard && c.bump <= 0) { addHeat(1); if (!c.aether) say('DRIVER', RAMMED[Math.floor(Math.random() * RAMMED.length)], () => new THREE.Vector3(c.x, 2.4, c.z), 1800); } c.bump = 0.5; c.speed = 0; c.hold = Math.max(c.hold, hard ? 2.5 : 0); });
     for (const u of heat.units) bump(u.x, u.z, u.yaw, () => { if (hard && !u.leave && performance.now() > rammed) { rammed = performance.now() + 1500; addHeat(3); say('OFFICER', 'THAT\'S A CITY VEHICLE!', () => new THREE.Vector3(u.x, 2.6, u.z), 1600); } u.v *= 0.3; });
     for (const v of vehicles) if (v !== car) bump(v.x, v.z, v.yaw, () => { v.roll = 0.04; });
     car.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, car.x)); car.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, car.z));
