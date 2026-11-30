@@ -1,0 +1,334 @@
+// Folks who soak back. Two things live here:
+//  - car owners who don't take it lying down: jack somebody's ride and now and then they come after you with their
+//    own water gun (or just a cartoon slap), spraying the car as you pull off.
+//  - neighborhood crews: car clubs and street clubs with their own colors and their own turf. Their rides fly a
+//    little club pennant off the antenna. Take one and drive it through their part of town and the members on the
+//    sidewalk turn their blasters on the car; step out and they come for you on foot.
+// It's all water, like the rest of the town: soaked cars take on water (damage, smoke, the blowout), a soaked Mane
+// loses hydration. Soak a member enough and they give up and go dry off.
+import * as THREE from 'three';
+import type { Colliders } from './collide';
+import { animateWalk, makePerson, type CarModel, type Rig } from './models';
+
+export interface Crew { name: string; short: string; color: string; trim: string; turf: string[]; rides: string[]; car: string[]; foot: string[]; quit: string[]; spot: string[] }
+// original clubs, not anybody real: what holds them together is a hobby and a corner of town
+export const CREWS: Crew[] = [
+  {
+    name: 'MOUND MOTOR CLUB', short: 'THE MOTOR CLUB', color: '#7a3ab8', trim: '#f5c542', turf: ['ORANGE MOUND', 'THE TRACKS'],
+    rides: ['boxy', 'sedan', 'pickup', 'suv'],
+    car: ['THAT\'S A CLUB CAR, MANE!', 'YOU IN THE MOUND IN OUR RIDE?', 'WE WAXED THAT THIS MORNING!', 'PULL OVER, CAN!'],
+    foot: ['GIVE US THE KEYS BACK!', 'WALK IT OFF, CAN MAN!', 'CLUB RULES, MANE!'],
+    quit: ['AIGHT, AIGHT. I\'M SOAKED.', 'MY CLUB JACKET! I\'M OUT.', 'THAT\'S COLD, MANE. I\'M DONE.'],
+    spot: ['THAT\'S THE MOTOR CLUB\'S RIDE...', 'Y\'ALL SEE WHAT HE DRIVING?'],
+  },
+  {
+    name: 'TRESTLE RIDERS', short: 'THE TRESTLE RIDERS', color: '#14b8a6', trim: '#1a1a22', turf: ['COOPER-YOUNG'],
+    rides: ['coupe', 'moto', 'scooter', 'dirt', 'sedan'],
+    car: ['THE TRESTLE SEES YOU, MANE!', 'THAT\'S A RIDER\'S RIDE!', 'NOT ON OUR BLOCK!'],
+    foot: ['HOP OUT AND FACE US!', 'COOPER-YOUNG DON\'T PLAY!', 'RUN, CAN, RUN!'],
+    quit: ['OK, YOU GOT ME. I\'M DRIPPING.', 'MY SKETCHBOOK! I\'M OUT!', 'TRUCE, TRUCE!'],
+    spot: ['IS THAT ONE OF OURS?', 'HE GOT A RIDER\'S PENNANT ON THAT...'],
+  },
+  {
+    name: 'SQUARE SET', short: 'THE SQUARE SET', color: '#ff4fa0', trim: '#e8e8ee', turf: ['OVERTON SQUARE', 'OVERTON PARK', 'MIDTOWN'],
+    rides: ['coupe', 'suv', 'sedan', 'aether'],
+    car: ['THE VALET DIDN\'T SAY YOU COULD TAKE THAT!', 'THAT\'S A SQUARE SET CAR!', 'WE HAVE A RESERVATION IN THAT!'],
+    foot: ['YOU\'RE NOT ON THE LIST, MANE!', 'DRESS CODE IS SOAKED!', 'GET HIM!'],
+    quit: ['MY BLOWOUT! I\'M GOING HOME.', 'FINE! ENJOY THE SQUARE!', 'OK, THAT WAS REFRESHING. I\'M OUT.'],
+    spot: ['UM. THAT\'S OUR CAR.', 'IS HE IN THE SET\'S RIDE?'],
+  },
+  {
+    name: 'BLUFF CITY BRASS', short: 'THE BRASS', color: '#ff8a1f', trim: '#1d2f66', turf: ['DOWNTOWN', 'BEALE STREET', 'SOUTH MAIN', 'RIVERFRONT', 'MEDICAL DISTRICT'],
+    rides: ['van', 'suv', 'boxy', 'truck'],
+    car: ['THAT VAN HAS OUR TUBA IN IT!', 'BRING BACK THE BAND\'S RIDE!', 'WE GOT A GIG IN TWENTY, MANE!'],
+    foot: ['FROM THE TOP, Y\'ALL!', 'HIT HIM ON THE ONE!', 'NOBODY TAKES THE BAND VAN!'],
+    quit: ['MY HORN\'S FULL OF WATER. I\'M OUT.', 'THAT\'S THE SET. GOODNIGHT.', 'OK OK! ENCORE CANCELED!'],
+    spot: ['THAT\'S THE BAND VAN!', 'WHO\'S DRIVING THE BRASS RIDE?'],
+  },
+];
+const OWNER = { name: 'THE OWNER', short: 'THE OWNER', color: '#cfefff', trim: '#cfefff', turf: [], rides: [], car: ['THAT\'S MY CAR, MANE!', 'GET OUT MY CAR!', 'I GOT PAYMENTS ON THAT!'], foot: ['RUN ME MY KEYS!', 'COME HERE, CAN!', 'YOU PICKED THE WRONG CAR!'], quit: ['AIGHT. I\'LL CALL MY COUSIN FOR A RIDE.', 'KEEP IT THEN! IT\'S GOT A LEAK ANYWAY.', 'I\'M TOO WET FOR THIS.'], spot: [] } satisfies Crew;
+
+// a jacked driver who comes after you: 3 in 10 normally, every time for a crew car
+export const OWNER_FIGHT = 0.3;
+// a car that rolls into a crew's turf is theirs this often, if it's the kind they drive
+const CLUB_SHARE = 0.4;
+
+type Who = {
+  rig: Rig; crew: number; x: number; z: number; yaw: number; phase: number;
+  mad: boolean; soaks: number; fireT: number; slapT: number; said: number; daze: number; quit: number; dive: number; diveX: number; diveZ: number;
+  armed: boolean; born: number; owner: boolean;
+};
+// the car Mane is in, or last drove
+export interface CrewCar { x: number; z: number; yaw: number; v: number; model: CarModel }
+export interface CrewState { mode: 'foot' | 'car' | 'board'; x: number; z: number; yaw: number; car: CrewCar; maneMode: boolean }
+export interface CrewHooks {
+  zone(x: number, z: number): string;
+  arm(rig: Rig, b: number): void; // put blaster b in their hand
+  drop(rig: Rig, x: number, z: number): void; // they let go of what they carry
+  say(who: string, line: string, pos: () => THREE.Vector3, ms?: number): void;
+  toast(big: string, small: string, ms?: number): void;
+  sfx(name: string, vol?: number, rate?: number): void;
+  spray(x: number, y: number, z: number, dx: number, dy: number, dz: number, speed: number): void; // water you see (it hits nothing on its own)
+  soakMane(n: number): void; // hydration down (ice goes first)
+  soakCar(n: number): void; // water in the car: damage to the one Mane is driving
+  shove(dx: number, dz: number): void; // push Mane on foot
+  wet(rig: Rig): void; // dark wet clothes
+  shake(n: number): void;
+  spots(): { x: number; z: number }[]; // where people are walking right now (sidewalk spots to stand on)
+  cars(): { x: number; z: number; model: CarModel; aether?: boolean }[]; // the traffic
+}
+
+export class Crews {
+  who: Who[] = [];
+  beef = new Map<number, number>(); // crew -> when they stop being mad (ms)
+  private tagged = new WeakSet<object>();
+  private spawnT = 1;
+  private lastZone = '';
+  private warned = new Map<number, number>();
+  private badge: HTMLDivElement;
+  private seed = 1;
+  private R = () => ((this.seed = (this.seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  constructor(private scene: THREE.Scene, private C: Colliders, private hooks: CrewHooks, private lowSpec: boolean) {
+    this.badge = document.createElement('div');
+    Object.assign(this.badge.style, { position: 'fixed', left: '50%', top: '54px', transform: 'translateX(-50%)', padding: '3px 10px', borderRadius: '8px', border: '2px solid #000', font: '800 12px ui-monospace, Menlo, monospace', textTransform: 'uppercase', color: '#070a1c', display: 'none', pointerEvents: 'none', zIndex: '6', textShadow: 'none', letterSpacing: '0.5px', whiteSpace: 'nowrap' });
+    document.body.appendChild(this.badge);
+  }
+
+  crewOf(model: CarModel): number { const c = model.root.userData.crew; return typeof c === 'number' ? c : -1; }
+  turfOf(zone: string) { return CREWS.findIndex((c) => c.turf.includes(zone)); }
+  mad(c: number, now = performance.now()) { return (this.beef.get(c) ?? 0) > now; }
+
+  // the club pennant on a whip antenna at the back of the car
+  tag(model: CarModel, crew: number) {
+    if (model.root.userData.crew !== undefined) return;
+    model.root.userData.crew = crew;
+    const k = CREWS[crew];
+    const g = new THREE.Group();
+    const whip = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.018, 1.25, 4), new THREE.MeshStandardMaterial({ color: '#1a1a22', roughness: 0.6 }));
+    whip.position.y = 0.62; g.add(whip);
+    const fg = new THREE.BufferGeometry();
+    fg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, -0.3, 0, 0, -0.15, -0.46], 3)); fg.computeVertexNormals();
+    const flag = new THREE.Mesh(fg, new THREE.MeshStandardMaterial({ color: k.color, emissive: k.color, emissiveIntensity: 0.35, side: THREE.DoubleSide, roughness: 0.7 }));
+    flag.position.y = 1.25; g.add(flag);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), new THREE.MeshStandardMaterial({ color: k.trim, roughness: 0.5 }));
+    ball.position.y = 1.27; g.add(ball);
+    const kind = model.style.kind, two = kind === 'moto' || kind === 'scooter' || kind === 'dirt';
+    g.position.set(model.width / 2 - 0.18, two ? 0.75 : 1.0, -model.length / 2 + (two ? 0.35 : 0.5));
+    g.userData.flag = flag;
+    model.root.add(g); model.root.userData.pennant = g;
+  }
+
+  // the driver Mane just pulled out: do they come after the car? Returns true when Crews took the rig
+  jacked(model: CarModel, rig: Rig, x: number, z: number, forced = false): boolean {
+    const crew = this.crewOf(model);
+    if (!forced && crew < 0 && this.R() > OWNER_FIGHT) return false;
+    const w = this.add(rig, crew, x, z, true);
+    w.owner = crew < 0;
+    if (crew >= 0) {
+      this.beef.set(crew, performance.now() + 120000);
+      this.hooks.toast(`${CREWS[crew].name} CAR!`, `THAT RIDE FLIES ${CREWS[crew].short}' COLORS. STAY OUT OF ${CREWS[crew].turf[0]} OR THEY'LL SOAK IT`, 3200);
+    }
+    const k = crew >= 0 ? CREWS[crew] : OWNER;
+    this.hooks.say(crew >= 0 ? k.name : 'DRIVER', k.car[Math.floor(this.R() * k.car.length)], () => new THREE.Vector3(w.x, 2.4, w.z), 2400);
+    return true;
+  }
+
+  private add(rig: Rig, crew: number, x: number, z: number, mad: boolean): Who {
+    rig.root.position.set(x, 0, z); if (!rig.root.parent) this.scene.add(rig.root);
+    // an owner comes at you with whatever water gun is in the glovebox, or sometimes just their hands
+    const armed = crew >= 0 ? this.R() < 0.85 : this.R() < 0.7;
+    if (armed) this.hooks.arm(rig, [0, 1, 2, 6, 9][Math.floor(this.R() * 5)]);
+    const w: Who = { rig, crew, x, z, yaw: 0, phase: this.R() * 6, mad, soaks: 0, fireT: 0.6 + this.R(), slapT: 0, said: performance.now() + 1500, daze: 0, quit: 0, dive: 0, diveX: 0, diveZ: 0, armed, born: performance.now(), owner: false };
+    this.who.push(w); return w;
+  }
+  private member(crew: number, x: number, z: number, mad: boolean) {
+    const k = CREWS[crew];
+    const rig = makePerson(Math.floor(this.R() * 99999), { top: k.color, cap: this.R() < 0.6 ? k.trim : null });
+    return this.add(rig, crew, x, z, mad);
+  }
+  private remove(w: Who) { w.rig.root.removeFromParent(); this.who.splice(this.who.indexOf(w), 1); }
+
+  // a sidewalk spot between r0 and r1 meters from (x, z), preferably where someone is already walking
+  private spotNear(x: number, z: number, r0: number, r1: number, fx: number, fz: number) {
+    const ok = this.hooks.spots().filter((p) => { const d = Math.hypot(p.x - x, p.z - z); return d > r0 && d < r1 && ((p.x - x) * fx + (p.z - z) * fz) > -d * 0.2; });
+    for (let k = 0; k < 6 && ok.length; k++) {
+      const p = ok[Math.floor(this.R() * ok.length)];
+      const sx = p.x + (this.R() - 0.5) * 2, sz = p.z + (this.R() - 0.5) * 2;
+      if (this.C.free(sx - 0.3, sz - 0.3, sx + 0.3, sz + 0.3) && !this.who.some((w) => Math.hypot(w.x - sx, w.z - sz) < 1.6)) return { x: sx, z: sz };
+    }
+    return null;
+  }
+
+  update(dt: number, s: CrewState) {
+    const now = performance.now();
+    const H = this.hooks;
+    const zone = H.zone(s.x, s.z);
+    const turf = this.turfOf(zone);
+    // new cars that show up in a crew's part of town: some of them are club cars
+    for (const c of H.cars()) {
+      if (this.tagged.has(c.model)) continue;
+      this.tagged.add(c.model);
+      if (c.aether && this.R() < 0.7) continue;
+      const t = this.turfOf(H.zone(c.x, c.z));
+      if (t >= 0 && CREWS[t].rides.includes(c.model.style.kind) && this.R() < CLUB_SHARE) this.tag(c.model, t);
+    }
+    // the pennant snaps in the wind
+    for (const c of H.cars()) { const p = c.model.root.userData.pennant as THREE.Object3D | undefined; if (p) p.userData.flag.rotation.y = Math.sin(now / 140 + c.x) * 0.35; }
+    const inCrewCar = s.mode === 'car' ? this.crewOf(s.car.model) : -1;
+    if (s.mode === 'car') { const p = s.car.model.root.userData.pennant as THREE.Object3D | undefined; if (p) p.userData.flag.rotation.y = Math.sin(now / 90) * 0.5 + Math.min(1, Math.abs(s.car.v) / 20) * 0.6; }
+    // driving their ride on their turf: they're on it
+    if (inCrewCar >= 0 && inCrewCar === turf) {
+      this.beef.set(turf, Math.max(this.beef.get(turf) ?? 0, now + 45000));
+      if ((this.warned.get(turf) ?? 0) < now) { this.warned.set(turf, now + 40000); H.toast(`${CREWS[turf].name} TURF`, `YOU'RE IN ${zone} IN THEIR RIDE. THEY'RE GONNA SOAK IT. DITCH IT OR GET OUT OF ${zone}`, 3000); H.sfx('horn', 0.4, 0.8); }
+    }
+    if (zone !== this.lastZone) {
+      // left their turf: they cool off fast
+      for (const [c, t] of this.beef) if (t > now && !CREWS[c].turf.includes(zone)) this.beef.set(c, Math.min(t, now + 12000));
+      this.lastZone = zone;
+    }
+
+    // who's around: a little knot of members hangs out on their own corner; more come running when they're mad
+    this.spawnT -= dt;
+    if (turf >= 0 && this.spawnT <= 0) {
+      this.spawnT = 1.6 + this.R() * 1.4;
+      const here = this.who.filter((w) => w.crew === turf && !w.quit).length;
+      const madNow = this.mad(turf, now);
+      const cap = madNow ? (this.lowSpec ? 4 : 6) : 2;
+      if (here < cap) {
+        const fx = s.mode === 'car' ? Math.sin(s.car.yaw) : Math.sin(s.yaw), fz = s.mode === 'car' ? Math.cos(s.car.yaw) : Math.cos(s.yaw);
+        const p = this.spotNear(s.x, s.z, madNow ? 22 : 30, madNow ? 55 : 70, fx, fz);
+        if (p) this.member(turf, p.x, p.z, madNow);
+      }
+    }
+
+    const ax = s.mode === 'car' ? s.car.x : s.x, az = s.mode === 'car' ? s.car.z : s.z;
+    let chasing = -2;
+    for (let i = this.who.length - 1; i >= 0; i--) {
+      const w = this.who[i];
+      const dx = ax - w.x, dz = az - w.z, d = Math.hypot(dx, dz) || 1;
+      const k = w.crew >= 0 ? CREWS[w.crew] : OWNER;
+      // gone: far off, or they gave up and walked away
+      if (d > 110 || (w.quit && (now - w.quit > 7000 || d > 60))) { this.remove(w); continue; }
+      if (!w.owner && w.crew >= 0) w.mad = this.mad(w.crew, now);
+      // an owner gives up after a while, or once you're long gone
+      if (w.owner && w.mad && !w.quit && (now - w.born > 30000 || d > 55)) { w.mad = false; w.quit = now; }
+      // car coming: dive for the curb
+      if (s.mode === 'car' && Math.abs(s.car.v) > 4 && d < 3.2 && w.dive <= 0) {
+        const fx = Math.sin(s.car.yaw), fz = Math.cos(s.car.yaw), side = (w.x - ax) * fz - (w.z - az) * fx >= 0 ? 1 : -1;
+        w.dive = 0.5; w.diveX = fz * side * 6; w.diveZ = -fx * side * 6; H.sfx('whiff', 0.3, 0.8);
+        if (w.crew >= 0 && !w.owner) this.beef.set(w.crew, Math.max(this.beef.get(w.crew) ?? 0, now + 30000));
+      }
+      if (w.dive > 0) {
+        w.dive -= dt; w.x += w.diveX * dt; w.z += w.diveZ * dt; this.C.resolve(w, 0.4);
+        w.rig.body.rotation.z = Math.sin((1 - w.dive / 0.5) * Math.PI) * 0.9 * Math.sign(w.diveX * Math.cos(w.yaw) - w.diveZ * Math.sin(w.yaw) || 1);
+        w.rig.root.position.set(w.x, Math.sin((1 - w.dive / 0.5) * Math.PI) * 0.4, w.z);
+        if (w.dive <= 0) w.rig.body.rotation.z = 0;
+        continue;
+      }
+      if (w.daze > 0) { w.daze -= dt; w.rig.root.rotation.z = Math.sin(now / 60) * 0.1; animateWalk(w.rig, w.phase, 0, 0.04); if (w.daze <= 0) w.rig.root.rotation.z = 0; continue; }
+      let move = 0, tx = w.x, tz = w.z;
+      if (w.quit) { tx = w.x - dx; tz = w.z - dz; move = 2.4; } // walking off, the other way
+      else if (w.mad) {
+        if (w.crew >= 0) chasing = w.crew; else if (chasing === -2) chasing = -1;
+        if (s.mode === 'car') { if (d > 24) { tx = ax; tz = az; move = 4.5; } }
+        else if (d > 1.1) { tx = ax; tz = az; move = s.maneMode ? 4.5 : 6.2; }
+        // the lines
+        if (now > w.said && d < 45) { w.said = now + 4500 + this.R() * 4000; const L = s.mode === 'car' ? k.car : k.foot; H.say(w.owner ? 'DRIVER' : k.name, L[Math.floor(this.R() * L.length)], () => new THREE.Vector3(w.x, 2.4, w.z), 1700); }
+        // spray: at the car from up to 30 m, at Mane on foot from 15 m (armed ones only)
+        w.fireT -= dt;
+        const range = s.mode === 'car' ? 30 : 15;
+        if (w.armed && d < range && d > 1.2) {
+          if (w.fireT <= 0) {
+            w.fireT = 0.07;
+            const lead = s.mode === 'car' ? d / 24 : 0;
+            const tx2 = ax + Math.sin(s.car.yaw) * s.car.v * lead * (s.mode === 'car' ? 1 : 0), tz2 = az + Math.cos(s.car.yaw) * s.car.v * lead * (s.mode === 'car' ? 1 : 0);
+            const ex = tx2 - w.x, ez = tz2 - w.z, ed = Math.hypot(ex, ez) || 1;
+            H.spray(w.x + (ex / ed) * 0.6, 1.3, w.z + (ez / ed) * 0.6, ex / ed, 0.08 + ed * 0.012, ez / ed, 24);
+            if (this.R() < 0.08) H.sfx('spray', 0.2, 1.2);
+          }
+          // the hits: a stream lands most of the time it's close, less as it gets far
+          const land = Math.max(0.15, 1 - d / range);
+          if (s.mode === 'car') H.soakCar(dt * 3.2 * land);
+          else if (!s.maneMode) H.soakMane(dt * 1.1 * land);
+          w.yaw = Math.atan2(dx, dz);
+        }
+        // up close on foot: a cartoon slap
+        w.slapT -= dt;
+        if (s.mode !== 'car' && d < 1.4 && w.slapT <= 0) {
+          w.slapT = 1.3; H.sfx('tonk', 0.55, 0.9); H.shake(0.15);
+          if (!s.maneMode) H.soakMane(2.5);
+          H.shove((dx / d) * 1.6, (dz / d) * 1.6);
+          w.rig.armR.rotation.x = -1.9;
+        }
+      } else if (s.mode === 'car' && d < 26 && this.crewOf(s.car.model) === w.crew && w.crew >= 0 && now > w.said) {
+        // they notice their ride roll by
+        w.said = now + 6000; H.say(k.name, k.spot[Math.floor(this.R() * k.spot.length)], () => new THREE.Vector3(w.x, 2.4, w.z), 1600);
+      }
+      if (move > 0) {
+        const mx = tx - w.x, mz = tz - w.z, md = Math.hypot(mx, mz) || 1;
+        w.x += (mx / md) * move * dt; w.z += (mz / md) * move * dt; w.yaw = Math.atan2(mx, mz); w.phase += dt * move * 1.9;
+        // keep out of each other's way
+        for (const o of this.who) { if (o === w) continue; const ox = w.x - o.x, oz = w.z - o.z, od = Math.hypot(ox, oz); if (od < 0.8) { const k2 = od > 0.01 ? (0.8 - od) / od * 0.5 : 0; w.x += od > 0.01 ? ox * k2 : (this.R() - 0.5) * 0.4; w.z += od > 0.01 ? oz * k2 : (this.R() - 0.5) * 0.4; } }
+        this.C.resolve(w, 0.4);
+      } else if (!w.mad && !w.quit) {
+        // hanging out: face Mane when he's close, otherwise each other
+        w.yaw += (Math.atan2(dx, dz) - w.yaw) * Math.min(1, dt * (d < 15 ? 2 : 0.2));
+      }
+      animateWalk(w.rig, w.phase, move > 0 ? Math.min(1.3, move / 4.5) : 0, 0.04);
+      if (w.mad && w.armed) w.rig.armR.rotation.x = -Math.PI / 2;
+      w.rig.root.position.set(w.x, 0, w.z); w.rig.root.rotation.y = w.yaw;
+    }
+    // the badge: who's after you
+    if (chasing >= 0) { this.badge.style.display = 'block'; this.badge.style.background = CREWS[chasing].color; this.badge.textContent = `${CREWS[chasing].name} IS AFTER YOU`; }
+    else if (chasing === -1) { this.badge.style.display = 'block'; this.badge.style.background = '#cfefff'; this.badge.textContent = 'THE OWNER WANTS THEIR CAR BACK'; }
+    else this.badge.style.display = 'none';
+  }
+
+  // Mane's water: true when it struck one of them
+  wet(x: number, y: number, z: number, burst: boolean, r: number): boolean {
+    if (y > 2.2) return false;
+    for (const w of this.who) {
+      if (Math.hypot(w.x - x, w.z - z) > (burst ? r : 0.55)) continue;
+      this.hit(w, burst ? 8 : 1);
+      if (!burst) return true;
+    }
+    return false;
+  }
+  // Mane's slap: whoever's right in front of him
+  slap(px: number, pz: number, yaw: number): boolean {
+    const fx = Math.sin(yaw), fz = Math.cos(yaw);
+    let best: Who | null = null, bd = 1.9;
+    for (const w of this.who) {
+      if (w.quit || w.dive > 0) continue;
+      const dx = w.x - px, dz = w.z - pz, d = Math.hypot(dx, dz);
+      if (d < bd && dx * fx + dz * fz > d * 0.3) { bd = d; best = w; }
+    }
+    if (!best) return false;
+    this.hooks.sfx('tonk', 0.6, 0.75); this.hooks.shake(0.08);
+    best.dive = 0.45; const d = Math.hypot(best.x - px, best.z - pz) || 1; best.diveX = ((best.x - px) / d) * 5; best.diveZ = ((best.z - pz) / d) * 5;
+    this.hit(best, 6);
+    return true;
+  }
+  private hit(w: Who, n: number) {
+    const H = this.hooks, now = performance.now();
+    if (w.quit) return;
+    H.wet(w.rig);
+    w.soaks += n;
+    // soaking a member starts it with the whole crew
+    if (w.crew >= 0 && !w.owner) { this.beef.set(w.crew, Math.max(this.beef.get(w.crew) ?? 0, now + 40000)); w.mad = true; }
+    else w.mad = true;
+    if (w.soaks >= 24) {
+      w.quit = now; w.mad = false; w.daze = 0;
+      if (this.R() < 0.45) { H.drop(w.rig, w.x, w.z); w.armed = false; }
+      const k = w.crew >= 0 ? CREWS[w.crew] : OWNER;
+      H.say(w.owner ? 'DRIVER' : k.name, k.quit[Math.floor(this.R() * k.quit.length)], () => new THREE.Vector3(w.x, 2.4, w.z), 2000);
+      H.sfx('splash', 0.4, 0.8);
+      // the last one standing gives up: the crew lets it go
+      if (w.crew >= 0 && !this.who.some((o) => o.crew === w.crew && !o.quit && o !== w)) { this.beef.set(w.crew, now + 4000); H.toast(`${CREWS[w.crew].name} BACKED OFF`, 'SOAKED THE WHOLE CREW. THEY\'LL BE BACK IF YOU ROLL THROUGH IN THEIR RIDE', 2400); }
+    } else if (Math.floor(w.soaks / 8) > Math.floor((w.soaks - n) / 8)) w.daze = 1.1; // wiping their eyes
+  }
+
+  // drop everyone (respawn, busted, new session)
+  clear() { for (const w of [...this.who]) this.remove(w); this.beef.clear(); this.badge.style.display = 'none'; }
+  get count() { return this.who.length; }
+}
