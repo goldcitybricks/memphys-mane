@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { Colliders } from './collide';
 import { buildDowntown } from './downtown';
+import { buildOrangeMound } from './orangemound';
 import { makeTreeKit, type Species } from './trees';
 import { buildControl, type Control } from './signals';
 import { parkAirwaysSigns } from './landmarks';
@@ -465,6 +466,9 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // Moon Studio (Sun Studio in the game), Union at Marshall: a hand-built landmark that replaces its OSM block
   const moon = buildMoonStudio(D, C, lowSpec);
   root.add(moon.root);
+  // Orange Mound's landmarks from Jack's photos: the welcome sign, Melrose stadium, the community center, the Park Ave houses
+  const mound = buildOrangeMound(D, C, lowSpec, A);
+  root.add(mound.root);
 
   // ---------- the parts that stay: parks, water, lots (flat shapes, all in a few meshes)
   {
@@ -684,6 +688,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       // buildings
       for (const bi of b.bld) {
         if (moon.replaced.has(bi)) continue;
+        if (mound.skip.has(bi)) continue; // remodeled by orangemound.ts
         const bd = D.buildings[bi];
         const R = T.rng(bi * 7 + 3);
         if (bd.r === 1 || bd.r === 2) {
@@ -914,6 +919,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     const R = T.rng(4242);
     for (const a of D.areas) {
       if (a.t !== 'p') continue;
+      if ((a.n && /Football/i.test(a.n)) || mound.keepClear.includes(a.p)) continue; // no trees on a football field
       const p = a.p; let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
       for (let k = 0; k < p.length; k += 2) { x0 = Math.min(x0, p[k]); x1 = Math.max(x1, p[k]); z0 = Math.min(z0, p[k + 1]); z1 = Math.max(z1, p[k + 1]); }
       const step = lowSpec ? 22 : 16;
@@ -982,6 +988,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   let lastI = NaN, lastJ = NaN;
   const queue: number[] = [];
   function stream(x: number, z: number) {
+    mound.update(x, z);
     const ci = cx(x), cj = cx(z);
     if (ci !== lastI || cj !== lastJ) {
       lastI = ci; lastJ = cj;
@@ -1077,6 +1084,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       lampPoolMat.opacity = night * 0.7; lampHeadMat.emissiveIntensity = night * 3;
       downtown.setNight(night);
       moon.setNight(night);
+      mound.setNight(night);
       control?.setNight(night);
       for (const [m, c] of [[M.asphalt, '#b0b0b4'], [M.lot, '#c4c4c8'], [M.walk, '#d8d4cc']] as const) {
         m.roughness = 1 - wet * 0.72; m.color.set(c).multiplyScalar(1 - wet * 0.35);
