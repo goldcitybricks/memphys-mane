@@ -114,6 +114,12 @@ export function makeMane(): Rig {
 
 // people on the sidewalks: rounded limbs, a hoodie or tee, a head with hair or a cap
 // (once the rigged people have loaded, those are used instead: see people.ts)
+// a patrol officer: the only rig that ever drives a police unit, gets out of one or enforces anything
+export function makeOfficer(seed: number): Rig {
+  const r = makePerson(seed, { arch: 'police', look: 'casual', top: '#1d2f66', cap: '#141a2e', pants: '#141a2e' });
+  r.root.userData.officer = true;
+  return r;
+}
 export function makePerson(seed: number, opts: PersonOpts = {}): Rig {
   if (classicPeople) { const c = makeClassic(classicArch(seed, opts), seed, opts.skin, opts); if (opts.scale) c.root.scale.setScalar(opts.scale); return c; }
   const sk = makeSkinned(seed, opts);

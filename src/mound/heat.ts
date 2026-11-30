@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import type { StreetNav } from './nav';
 import { BOUNDS, ROADS, crossings, type Road } from './layout';
-import { animateWalk, makeCar, makePerson, optimizeCar, type CarModel, type Rig } from './models';
+import { animateWalk, makeCar, makeOfficer, optimizeCar, type CarModel, type Rig } from './models';
 import type { Colliders } from './collide';
 import { makeBastion, makeReserveHauler, makeSlateInterceptor } from './roster';
 
@@ -17,7 +17,8 @@ export const HEAT_TITLES = ['', 'BLOCK PATROL IS CURIOUS', 'BLOCK PATROL WANTS A
 // patrol = Metro Patrol, interceptor = Slate Interceptor, squad = Shield Van, hauler = Reserve Hauler, guard = the
 // Hydro Guard's tanker, bastion = the Bastion (the MEMPHYS roster names, roster.ts)
 type Kind = 'patrol' | 'squad' | 'guard' | 'interceptor' | 'hauler' | 'bastion';
-interface Officer { rig: Rig; x: number; z: number; yaw: number; phase: number; back: boolean; said: number }
+// down: seconds left lying on the ground (knocked over: a slap, a big splash, a car, enough of the stream)
+export interface Officer { rig: Rig; x: number; z: number; yaw: number; phase: number; back: boolean; said: number; down: number; fall: number }
 export interface Unit {
   kind: Kind; model: CarModel; x: number; z: number; yaw: number; v: number;
   road: Road; stuck: number; reverse: number;
@@ -73,6 +74,7 @@ export function nearestRoad(x: number, z: number) {
 }
 
 const HALT = ['HOLD UP, MANE!', 'STOP RIGHT THERE!', 'PUT THE BLASTER DOWN!', 'YOU\'RE SOAKING THE WHOLE BLOCK!', 'WE GOT A WET ONE ON FOOT!', 'SLOW DOWN, SON!'];
+const LOST = ['WHERE\'D HE GO?!', 'I LOST HIM. I LOST THE CAN.', 'DISPATCH, SUSPECT IS... GONE.', 'MY HAT! WHERE\'S MY HAT?'];
 const RADIO = ['ALL UNITS: SOAKED CITIZENS REPORTED.', 'SUSPECT IS A CAN. REPEAT, A CAN.', 'HE\'S HEADED YOUR WAY.', 'CHECK THE CAR WASHES.'];
 
 export class Heat {
@@ -80,6 +82,8 @@ export class Heat {
   level = 0;
   pts = 0;
   units: Unit[] = [];
+  // officers on foot with no car to go back to (theirs got taken): they chase until they lose you
+  strays: Officer[] = [];
   strips: { x: number; z: number; hx: number; hz: number; mesh: THREE.Object3D; born: number }[] = [];
   unseen = 0; // seconds since a unit last had eyes on you
   seen = false;
@@ -112,12 +116,13 @@ export class Heat {
   clear() {
     for (const u of this.units) this.dispose(u);
     for (const st of this.strips) this.scene.remove(st.mesh);
-    this.units = []; this.strips = []; this.level = 0; this.pts = 0; this.unseen = 0; this.caught = 0;
+    for (const o of this.strays) this.scene.remove(o.rig.root);
+    this.units = []; this.strips = []; this.strays = []; this.level = 0; this.pts = 0; this.unseen = 0; this.caught = 0;
   }
   // things for traffic to stop for and the player to bump into
   get solids() { return this.units; }
 
-  private dispose(u: Unit) {
+  dispose(u: Unit) {
     this.scene.remove(u.model.root);
     if (u.officer) this.scene.remove(u.officer.rig.root);
   }
@@ -229,8 +234,8 @@ export class Heat {
     for (const u of this.units) {
       if (u.leave) continue;
       const d = Math.hypot(u.x - s.x, u.z - s.z);
-      if (d < (u.parked ? 45 : 60)) this.seen = true;
-      if (u.officer && Math.hypot(u.officer.x - s.x, u.officer.z - s.z) < 30) this.seen = true;
+      if (!u.officer && d < (u.parked ? 45 : 60)) this.seen = true; // an empty car sees nobody
+      if (u.officer && u.officer.down <= 0 && Math.hypot(u.officer.x - s.x, u.officer.z - s.z) < 30) this.seen = true;
     }
     if (this.level > 0) {
       this.unseen = this.seen ? 0 : this.unseen + dt;
@@ -270,31 +275,14 @@ export class Heat {
 
       // on foot near a unit: an officer hops out and gives chase
       if (!s.inCar && d < 22 && !u.officer && !u.parked && Math.abs(u.v) < 4) {
-        const rig = makePerson(Math.floor(this.R() * 9999), { look: 'casual', top: '#1d2f66', cap: '#1d2f66', pants: '#1a1a22' });
-        const ox = u.x + Math.cos(u.yaw) * 1.4, oz = u.z - Math.sin(u.yaw) * 1.4;
-        rig.root.position.set(ox, 0, oz); this.scene.add(rig.root);
-        u.officer = { rig, x: ox, z: oz, yaw: u.yaw, phase: 0, back: false, said: 0 };
+        u.officer = this.officerAt(u);
       }
       const o = u.officer;
       if (o) {
         if (s.inCar || d > 45) o.back = true;
-        const tx = o.back ? u.x : s.x, tz = o.back ? u.z : s.z;
-        const ddx = tx - o.x, ddz = tz - o.z, dd = Math.hypot(ddx, ddz);
-        const sp = o.back ? 5 : 6.6 + this.level * 0.15;
-        // soaked hard enough, an officer is busy wiping their face for a moment: you can fight back and get away
-        const dazed = (o.rig.root.userData.dazedUntil ?? 0) > now;
-        if (dazed) { o.rig.root.rotation.z = Math.sin(now / 60) * 0.08; animateWalk(o.rig, o.phase, 0, 0.04); o.rig.root.position.set(o.x, 0, o.z); continue; }
-        o.rig.root.rotation.z = 0;
-        if (dd > 0.9) { o.x += (ddx / dd) * sp * dt; o.z += (ddz / dd) * sp * dt; o.yaw = Math.atan2(ddx, ddz); o.phase += dt * sp * 1.9; }
-        this.C.resolve(o, 0.4);
-        animateWalk(o.rig, o.phase, dd > 0.9 ? 1.3 : 0, 0.04);
-        o.rig.root.position.set(o.x, 0, o.z); o.rig.root.rotation.y = o.yaw;
-        if (o.back && dd < 2) { this.scene.remove(o.rig.root); u.officer = null; }
-        else if (!o.back) {
-          if (now > o.said) { o.said = now + 5000 + this.R() * 3000; hooks.say('OFFICER', HALT[Math.floor(this.R() * HALT.length)], o.x, o.z, 1800); }
-          const pd = Math.hypot(s.x - o.x, s.z - o.z);
-          if (pd < 1.25) close = true;
-        }
+        const r = this.stepOfficer(o, s, dt, hooks, u, now);
+        if (r === 'gone') { this.scene.remove(o.rig.root); u.officer = null; }
+        else if (r === 'close') close = true;
       }
       // boxed in: you're stopped with a unit right on you
       if (s.inCar && Math.abs(s.v) < 1.6 && d < 6) close = true;
@@ -314,10 +302,79 @@ export class Heat {
         hooks.hosed(u.x, u.z, k * dt * Math.max(0, 1 - d / 24));
       }
     }
+    for (let i = this.strays.length - 1; i >= 0; i--) {
+      const o = this.strays[i];
+      if (Math.hypot(o.x - s.x, o.z - s.z) > 70 || this.level === 0) o.back = true;
+      const r = this.stepOfficer(o, s, dt, hooks, null, now);
+      if (r === 'gone') { this.scene.remove(o.rig.root); this.strays.splice(i, 1); }
+      else if (r === 'close') close = true;
+      if (!o.back && o.down <= 0 && Math.hypot(o.x - s.x, o.z - s.z) < 30) this.seen = true;
+    }
     if (close) { this.caught += dt; if (this.caught > (s.inCar ? 2.4 : 2.2)) busted = 'caught'; }
     else this.caught = Math.max(0, this.caught - dt * 2);
     if (this.level === 0) this.caught = 0;
     return busted;
+  }
+
+  // a patrol officer stepping out of a unit's driver door
+  private officerAt(u: { x: number; z: number; yaw: number }): Officer {
+    const rig = makeOfficer(Math.floor(this.R() * 9999));
+    const ox = u.x + Math.cos(u.yaw) * 1.4, oz = u.z - Math.sin(u.yaw) * 1.4;
+    rig.root.position.set(ox, 0, oz); this.scene.add(rig.root);
+    return { rig, x: ox, z: oz, yaw: u.yaw, phase: 0, back: false, said: 0, down: 0, fall: 0 };
+  }
+  // knock an officer flat for a few seconds: whatever grip they had on you is gone
+  knock(o: Officer, fromX: number, fromZ: number, secs: number) {
+    if (o.down <= 0) o.fall = Math.atan2(o.x - fromX, o.z - fromZ);
+    o.down = Math.max(o.down, secs);
+    this.caught = 0;
+  }
+  // every officer out on foot, with or without a car
+  get officers(): Officer[] { const out: Officer[] = []; for (const u of this.units) if (u.officer) out.push(u.officer); return out.concat(this.strays); }
+  // you took a unit: it's yours now (heat.ts stops driving it). Whoever was in it is out on foot and mad about it
+  steal(u: Unit): Officer {
+    this.units.splice(this.units.indexOf(u), 1);
+    let o = u.officer;
+    if (!o) { o = this.officerAt(u); this.knock(o, u.x, u.z, 1.6); }
+    u.officer = null; o.back = false;
+    this.strays.push(o);
+    return o;
+  }
+  // a whole level, right now (taking a cruiser)
+  bump() {
+    if (this.level >= HEAT_MAX) { this.pts = NEED[HEAT_MAX] + 20; this.unseen = 0; return 0; }
+    return this.add(Math.max(0.01, NEED[this.level + 1] - this.pts + 0.01));
+  }
+  // one officer on foot: after you, or back to their car (or gone, with no car), or flat on the ground
+  private stepOfficer(o: Officer, s: Suspect, dt: number, hooks: HeatHooks, u: Unit | null, now: number): 'close' | 'gone' | null {
+    const r = o.rig.root;
+    if (o.down > 0) {
+      o.down -= dt;
+      // flat on their back, then up again; by the time they're up, if you're long gone they give it up
+      const k = Math.min(1, (o.down) / 0.5);
+      r.rotation.set(0, o.fall, 0); o.rig.body.rotation.x = (-Math.PI / 2) * k; o.rig.body.position.y = 0.18 * k;
+      r.position.set(o.x, 0, o.z);
+      if (o.down <= 0) { o.rig.body.rotation.x = 0; o.rig.body.position.y = 0; if (Math.hypot(s.x - o.x, s.z - o.z) > 28) { o.back = true; hooks.say('OFFICER', LOST[Math.floor(this.R() * LOST.length)], o.x, o.z, 1800); } }
+      return null;
+    }
+    const home = u && !u.leave ? u : null;
+    const tx = o.back ? (home ? home.x : o.x + (o.x - s.x)) : s.x, tz = o.back ? (home ? home.z : o.z + (o.z - s.z)) : s.z;
+    const ddx = tx - o.x, ddz = tz - o.z, dd = Math.hypot(ddx, ddz);
+    const sp = o.back ? 5 : 6.6 + this.level * 0.15;
+    // soaked hard enough, an officer is busy wiping their face for a moment: you can fight back and get away
+    const dazed = (r.userData.dazedUntil ?? 0) > now;
+    if (dazed) { r.rotation.z = Math.sin(now / 60) * 0.08; animateWalk(o.rig, o.phase, 0, 0.04); r.position.set(o.x, 0, o.z); return null; }
+    r.rotation.z = 0;
+    if (dd > 0.9) { o.x += (ddx / dd) * sp * dt; o.z += (ddz / dd) * sp * dt; o.yaw = Math.atan2(ddx, ddz); o.phase += dt * sp * 1.9; }
+    this.C.resolve(o, 0.4);
+    animateWalk(o.rig, o.phase, dd > 0.9 ? 1.3 : 0, 0.04);
+    r.position.set(o.x, 0, o.z); r.rotation.y = o.yaw;
+    if (o.back) {
+      if (home ? dd < 2 : Math.hypot(o.x - s.x, o.z - s.z) > 80) return 'gone';
+      return null;
+    }
+    if (now > o.said) { o.said = now + 5000 + this.R() * 3000; hooks.say('OFFICER', HALT[Math.floor(this.R() * HALT.length)], o.x, o.z, 1800); }
+    return !s.inCar && Math.hypot(s.x - o.x, s.z - o.z) < 1.25 ? 'close' : null;
   }
 
   // drive a unit after you: along the streets when you're far, straight at you when you're close

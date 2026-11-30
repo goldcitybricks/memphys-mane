@@ -12,7 +12,7 @@ export type Arch =
   | 'churchLady' | 'deacon' | 'bluesFan' | 'tigersFan' | 'bealePlayer' | 'pitmaster' | 'porchElder' | 'jookin'
   | 'mechanic' | 'utility' | 'nurse' | 'student' | 'skater' | 'cruiser' | 'jogger' | 'office'
   | 'barber' | 'mailCarrier' | 'busDriver' | 'gardener' | 'fisher' | 'choir' | 'bandMember' | 'guard'
-  | 'tourist' | 'artist' | 'courier' | 'hooper' | 'producer' | 'auntie' | 'uncle' | 'kid';
+  | 'tourist' | 'artist' | 'courier' | 'hooper' | 'producer' | 'auntie' | 'uncle' | 'kid' | 'police';
 export const ARCHES: Arch[] = ['churchLady', 'deacon', 'bluesFan', 'tigersFan', 'bealePlayer', 'pitmaster', 'porchElder', 'jookin', 'mechanic', 'utility', 'nurse', 'student', 'skater', 'cruiser', 'jogger', 'office',
   'barber', 'mailCarrier', 'busDriver', 'gardener', 'fisher', 'choir', 'bandMember', 'guard', 'tourist', 'artist', 'courier', 'hooper', 'producer', 'auntie', 'uncle', 'kid'];
 
@@ -59,6 +59,9 @@ function spec(a: Arch, r: () => number): Spec {
     case 'choir': { const c = v('#6a1a2a', '#2a1a5a', '#1a4a3a'); return { fem: r() < 0.6, build: v('avg', 'heavy'), age: v('young', 'adult', 'elder'), top: 'dress', topC: c, bottom: 'none', botC: c, shoeC: '#141414', hair: v('short', 'bun', 'fade'), hat: null, extras: ['stole'] }; }
     case 'bandMember': { const c = v('#1a2a6a', '#6a1a2a', '#1a5a3a'); return { fem: r() < 0.4, build: v('thin', 'avg'), age: 'young', top: 'bandcoat', topC: c, bottom: 'slacks', botC: c, shoeC: '#f0f0f0', hair: v('fade', 'braids'), hat: 'shako', hatC: c, extras: [] }; }
     case 'guard': return { fem: r() < 0.3, build: v('avg', 'heavy'), age: 'adult', top: 'button', topC: '#1e1e24', print: 'SECURITY', printC: '#e8e8e8', bottom: 'slacks', botC: '#1a1a20', shoeC: '#0e0e0e', hair: v('fade', 'bald', 'short'), hat: v('cap', null), hatC: '#1a1a20', extras: ['badge'] };
+    // the Bluff City Patrol: navy uniform shirt with POLICE across it, navy slacks, a duty cap and the badge. Only the
+    // patrol wears it (heat.ts, the cruisers), so nobody else on the street ever looks like the law
+    case 'police': return { fem: r() < 0.3, build: v('avg', 'heavy', 'thin'), age: 'adult', top: 'button', topC: '#1d2f66', print: 'POLICE', printC: '#f5c542', bottom: 'slacks', botC: '#141a2e', shoeC: '#0e0e0e', hair: v('fade', 'bald', 'short', 'bun'), hat: 'cap', hatC: '#141a2e', extras: ['badge', v<Extra>('shades', 'mustache', 'glasses')] };
     case 'tourist': return { fem: r() < 0.5, build: v('avg', 'heavy'), age: v('adult', 'elder'), top: 'tee', topC: v('#e85a8a', '#4ac0c0', '#f5c542', '#ffffff'), print: v('I ♥ 901', 'BLUES', 'RIVER CITY'), printC: '#1a1a1a', bottom: 'shorts', botC: v('#c8b890', '#5a7a9a'), shoeC: '#f0f0f0', hair: v('short', 'bun'), hat: v('straw', 'bucket', 'cap'), hatC: v('#d8c48a', '#f0f0f0'), extras: ['camera', 'shades'] };
     case 'artist': return { fem: r() < 0.5, build: 'thin', age: v('young', 'adult'), top: v('tee', 'coverall'), topC: v('#e8e2d0', '#3a4a5a', '#a87a4a'), bottom: v('jeans', 'none'), botC: '#3a4c6e', shoeC: v('#2a2a2a', '#e8e2d0'), hair: v('locs', 'afro', 'puff', 'bun'), hat: v('beanie', null), hatC: v('#c8a030', '#2a6a5a'), extras: ['paint', v<Extra>('glasses', 'goatee')] };
     case 'courier': return { fem: r() < 0.3, build: v('avg', 'thin'), age: v('young', 'adult'), top: 'tee', topC: v('#6a4a2a', '#3a3a3a'), print: v('HAUL-IT', 'BLUFF BOX', ''), printC: '#f5c542', bottom: 'shorts', botC: '#4a3a2a', shoeC: '#1a1a1a', hair: v('fade', 'locs'), hat: v('cap', null), hatC: '#6a4a2a', extras: ['box'] };
