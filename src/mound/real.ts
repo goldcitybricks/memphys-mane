@@ -15,7 +15,7 @@ import { buildControl, type Control } from './signals';
 import { parkAirwaysSigns } from './landmarks';
 import { buildMoonStudio } from './moonstudio';
 import { BOUNDS } from './layout';
-import { groundY, nodeDeck, railDeck, roadDeck, settle, setupDecks, surfaceY } from './terrain';
+import { roofed, setCurb, groundY, nodeDeck, railDeck, roadDeck, settle, setupDecks, surfaceY } from './terrain';
 import * as T from './textures';
 import type { Assets, Surface } from './assets';
 import type { Spot, World } from './world';
@@ -50,7 +50,7 @@ export async function loadReal(onProgress?: (f: number) => void): Promise<RealDa
   // stored in tenths of a meter
   const f = (a: number[]) => { for (let i = 0; i < a.length; i++) a[i] /= 10; };
   f(d.nodes);
-  for (const r of d.roads) f(r.p);
+  for (const r of d.roads) { f(r.p); r.p = densify(r.p, 50); } // no stretch longer than 50 m, so each is built with the chunk it's in
   for (const r of d.rails) f(r.p);
   for (const b of d.buildings) f(b.p);
   for (const a of d.areas) f(a.p);
@@ -418,6 +418,33 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) { const key2 = gx * 100003 + gz; (shopGrid.get(key2) ?? shopGrid.set(key2, []).get(key2)!).push(sg); }
     }
   }
+  // every paved street (and the pad at every junction), in a 50 m grid: lamps, poles and sidewalk things never stand
+  // in the roadway, and people on the sidewalks stand up on the curb
+  const paveGrid = new Map<number, number[][]>(), SW_ = 2.6;
+  const pave = (ax: number, az: number, ex: number, ez: number, h: number, walk = 0) => {
+    const sg = [ax, az, ex, ez, h, walk];
+    for (let gx = Math.floor((Math.min(ax, ex) - h) / 50); gx <= Math.floor((Math.max(ax, ex) + h) / 50); gx++) for (let gz = Math.floor((Math.min(az, ez) - h) / 50); gz <= Math.floor((Math.max(az, ez) + h) / 50); gz++) { const k2 = gx * 100003 + gz; (paveGrid.get(k2) ?? paveGrid.set(k2, []).get(k2)!).push(sg); }
+  };
+  for (const r of D.roads) if (!r.b2) for (let k = 0; k + 3 < r.p.length; k += 2) pave(r.p[k], r.p[k + 1], r.p[k + 2], r.p[k + 3], r.w / 2, r.k <= 4 ? 1 : 0);
+  // how far a spot is past the nearest paved street's edge (negative: out in the roadway)
+  const paveGap = (x: number, z: number) => {
+    let d = Infinity;
+    for (const [ax, az, ex, ez, h] of paveGrid.get(Math.floor(x / 50) * 100003 + Math.floor(z / 50)) ?? []) {
+      const dx = ex - ax, dz = ez - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      d = Math.min(d, Math.hypot(x - ax - dx * t, z - az - dz * t) - h);
+    }
+    return d;
+  };
+  // up on the curb: someone standing on a sidewalk (just past the edge of a city street) is 14 cm up
+  setCurb((x, z) => {
+    let d = Infinity, w = 0;
+    for (const [ax, az, ex, ez, h, wk] of paveGrid.get(Math.floor(x / 50) * 100003 + Math.floor(z / 50)) ?? []) {
+      const dx = ex - ax, dz = ez - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      const e = Math.hypot(x - ax - dx * t, z - az - dz * t) - h;
+      if (e < d) { d = e; w = wk; }
+    }
+    return w && d >= 0 && d <= SW_ ? 0.14 : 0;
+  });
   // how far the outside of a wall is from the nearest commercial street's curb
   const curbGap = (x: number, z: number) => {
     let d = Infinity;
@@ -435,6 +462,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   const deg = new Uint8Array(nN), maxW = new Float32Array(nN);
   for (const r of D.roads) for (const n of [r.a, r.b]) { deg[n]++; maxW[n] = Math.max(maxW[n], r.w); }
   const SW = 2.6; // sidewalk width
+  for (let n = 0; n < nN; n++) if (deg[n] >= 3) pave(D.nodes[n * 2], D.nodes[n * 2 + 1], D.nodes[n * 2], D.nodes[n * 2 + 1], maxW[n] / 2 + SW * 0.9); // the junction pads
 
   // ---------- chunks
   const CH = 200;
@@ -443,14 +471,10 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   type Bucket = { roads: number[]; bld: number[]; nodes: number[]; rails: number[] };
   const buckets = new Map<number, Bucket>();
   const bucket = (x: number, z: number) => { const k = key(cx(x), cx(z)); let b = buckets.get(k); if (!b) { b = { roads: [], bld: [], nodes: [], rails: [] }; buckets.set(k, b); } return b; };
-  // a road goes in every chunk its points touch (it's built once per chunk, clipped to nothing: overlaps are fine)
+  // every stretch of a road goes in the chunk its middle is in (every one of them: keeping just the first stretch per
+  // chunk left the rest of a winding street unpaved, grass between its sidewalks)
   D.roads.forEach((r, i) => {
-    const seen = new Set<number>();
-    for (let k = 0; k + 3 < r.p.length; k += 2) {
-      const x0 = r.p[k], z0 = r.p[k + 1], x1 = r.p[k + 2], z1 = r.p[k + 3];
-      const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
-      const kk = key(cx(mx), cx(mz)); if (seen.has(kk)) continue; seen.add(kk); bucket(mx, mz).roads.push(i * 100000 + k);
-    }
+    for (let k = 0; k + 3 < r.p.length; k += 2) bucket((r.p[k] + r.p[k + 2]) / 2, (r.p[k + 1] + r.p[k + 3]) / 2).roads.push(i * 100000 + k);
   });
   for (let n = 0; n < nN; n++) if (deg[n] >= 3) bucket(D.nodes[n * 2], D.nodes[n * 2 + 1]).nodes.push(n);
   D.buildings.forEach((b, i) => {
@@ -577,6 +601,20 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       }
       GA.side.quad(P(0, w2, ya - slab), P(0, -w2, ya - slab), P(len, -w2, yb - slab), P(len, w2, yb - slab), [0, 0], [1, 0], [1, len / 3], [0, len / 3], [0, -1, 0], CONC.clone().multiplyScalar(0.7));
       if (!deck) GA.side.quad(P(0, w2, ya - 0.05), P(0, -w2, ya - 0.05), P(len, -w2, yb - 0.05), P(len, w2, yb - 0.05), [0, 0], [1, 0], [1, len / 3], [0, len / 3], UP, CONC.clone().multiplyScalar(0.55));
+      // where the deck runs low over the ground (a ramp up to the bridge), its sides go all the way down as a solid
+      // retaining wall, so you never see daylight under it; only over a street or track, or high up, is it open
+      const nP = Math.max(1, Math.ceil(len / 5));
+      for (let q = 0; q < nP; q++) {
+        const t0 = (len * q) / nP, t1 = (len * (q + 1)) / nP, tm = (t0 + t1) / 2;
+        const cx = ax + ux * tm, cz = az + uz * tm;
+        if (!clearBelow(cx, cz)) continue;
+        for (const sd of [1, -1]) {
+          const g0 = groundY(ax + ux * t0 + nx * sd * w2, az + uz * t0 + nz * sd * w2), g1 = groundY(ax + ux * t1 + nx * sd * w2, az + uz * t1 + nz * sd * w2);
+          const y0 = Y(t0) - slab, y1 = Y(t1) - slab;
+          if (y0 - g0 > 4.5 || y1 - g1 > 4.5 || (y0 <= g0 && y1 <= g1)) continue;
+          GA.side.quad(P(t0, sd * w2, Math.min(g0, y0) - 0.6), P(t1, sd * w2, Math.min(g1, y1) - 0.6), P(t1, sd * w2, y1), P(t0, sd * w2, y0), [0, 0], [(t1 - t0) / 3, 0], [(t1 - t0) / 3, 0.6], [0, 0.6], [sd * nx, 0, sd * nz], CONC);
+        }
+      }
       // piers, every 24 m or so along the line (lined up across pieces), where the deck is well up off the ground
       const yaw = Math.atan2(ux, -uz);
       const st = (24 - (((ax * 0.41 + az * 0.67) % 24) + 24) % 24) % 24;
@@ -908,7 +946,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       // placed here on an earlier build of this chunk: its own collider is in the way of the free() test now, so it
       // must go back exactly where it was (skipping it would leave an invisible pole for cars to hit)
       const was = (x: number, z: number) => lampHeld.has(`${Math.round(x * 4)},${Math.round(z * 4)}`);
-      const free = (x: number, z: number, r: number) => C.free(x - r, z - r, x + r, z + r);
+      const free = (x: number, z: number, r: number) => C.free(x - r, z - r, x + r, z + r) && paveGap(x, z) > Math.min(r, 0.3) && !roofed(x, z);
       const seen2 = new Set<number>();
       for (const code of b.roads) {
         const ri = Math.floor(code / 100000), k = code % 100000, r = D.roads[ri];
@@ -922,7 +960,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
           const sides = r.k <= 3 ? [n % 2 ? 1 : -1] : [1];
           for (const sd of sides) {
             const off = r.w / 2 + 0.55, x = ax + ux * t - uz * off * sd, z = az + uz * t + ux * off * sd;
-            if (!was(x, z) && !C.free(x - 0.4, z - 0.4, x + 0.4, z + 0.4)) continue;
+            if (!was(x, z) && !free(x, z, 0.3)) continue;
             const ox = uz * sd, oz = -ux * sd, yaw = Math.atan2(-ox, oz); // from the pole out over the road; a box's depth runs along it
             L.pole.box(x, 0, z, 0.22, 7.6, 0.22, yaw, POLE);
             L.pole.box(x + ox * 1.1, 7.35, z + oz * 1.1, 0.12, 0.12, 2.2, yaw, POLE);
@@ -1043,14 +1081,14 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
           for (let s = 6 + R() * 6; s < len - 6; s += 11 + R() * 10) {
             const x = l[k] + ((l[k + 2] - l[k]) * s) / len, z = l[k + 1] + ((l[k + 3] - l[k + 1]) * s) / len;
             if (cx(x) !== i || cx(z) !== j || R() < 0.35) continue;
-            if (!C.free(x - 1.2, z - 1.2, x + 1.2, z + 1.2) || onRoad(x, z)) continue;
+            if (!C.free(x - 1.2, z - 1.2, x + 1.2, z + 1.2) || onRoad(x, z) || roofed(x, z)) continue;
             spots.push([x, z, R()]);
           }
         }
       }
     }
     const before = spots.length;
-    for (const [x, z, r] of parkTrees.get(key(i, j)) ?? []) if (C.free(x - 1.5, z - 1.5, x + 1.5, z + 1.5) && !onRoad(x, z)) spots.push([x, z, r]);
+    for (const [x, z, r] of parkTrees.get(key(i, j)) ?? []) if (C.free(x - 1.5, z - 1.5, x + 1.5, z + 1.5) && !onRoad(x, z) && !roofed(x, z)) spots.push([x, z, r]);
     treeSpots.set(key(i, j), Object.assign([...spots], { before }));
     plant(g, spots, before, i, j);
   }

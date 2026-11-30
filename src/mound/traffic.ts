@@ -34,6 +34,29 @@ export function rideBoard(p: Ped) {
   const b = p.rig.root.userData.board as THREE.Object3D | undefined; if (!b) return;
   b.visible = true; p.rig.body.position.y = p.rig.root.userData.lift ?? 0;
 }
+// a skater rolling along: front foot on the board, and every few seconds the back foot comes off and kicks the street
+// (a quick crouch, the foot swinging down and back), so the ride has a reason to keep moving. Returns how much push
+// the kick is giving right now (0 to 1), for a little burst of speed
+export function skateRide(p: Ped, dt: number) {
+  rideBoard(p);
+  const ud = p.rig.root.userData, lift = (ud.lift as number | undefined) ?? 0;
+  ud.kickT = ((ud.kickT as number | undefined) ?? (p.phase % 3)) + dt;
+  const every = 2.4 + ((p.phase * 13.7) % 1.4), k = ud.kickT - every;
+  let u = k > 0 && k < 0.75 ? k / 0.75 : -1;
+  if (k >= 0.75) { ud.kickT = 0; u = -1; }
+  if (u >= 0) {
+    const s = Math.sin(u * Math.PI);
+    p.rig.legL.rotation.x = 0.25 + s * 0.25; // the riding knee bends
+    p.rig.legR.rotation.x = -0.25 + Math.sin(u * Math.PI * 2 - 0.6) * 0.9 + s * 0.3; // down to the street and back
+    p.rig.body.position.y = lift - s * 0.12;
+    p.rig.body.rotation.x = s * 0.12;
+    p.rig.body.rotation.z = 0;
+    return u > 0.3 && u < 0.8 ? 1 : 0;
+  }
+  p.rig.legL.rotation.x = 0.25; p.rig.legR.rotation.x = -0.25; p.rig.body.rotation.x = 0;
+  p.rig.body.rotation.z = Math.sin(p.phase * 0.2) * 0.06;
+  return 0;
+}
 function offBoard(p: Ped) { const b = p.rig.root.userData.board as THREE.Object3D | undefined; if (b) b.visible = false; }
 function walkSkinnedOrStill(r: Rig) { if (r.skin) animateWalk(r, 0, 0); }
 // the rides that aren't roster slots: the two-wheelers, AetherCorp's self-driving cars and the work trucks
@@ -262,7 +285,7 @@ export class Traffic {
       p.yaw = p.road.axis === 'x' ? (p.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : p.dir > 0 ? 0 : Math.PI;
       p.phase += dt * p.speed * (p.flee > 0 ? 11 : 5);
       // skaters just ride, one foot forward
-      if (p.kind === 'skater') { rideBoard(p); p.rig.legL.rotation.x = 0.25; p.rig.legR.rotation.x = -0.25; p.rig.body.rotation.z = Math.sin(p.phase * 0.2) * 0.06; }
+      if (p.kind === 'skater') skateRide(p, dt);
       else animateWalk(p.rig, p.phase, p.flee > 0 ? 1.4 : 1, 0.04);
       p.rig.root.position.set(p.x, 0, p.z);
       p.rig.root.rotation.y = p.yaw;

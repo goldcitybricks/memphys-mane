@@ -316,6 +316,7 @@ async function boot() {
   const guns = BLASTERS.map((b) => { const g = makeBlaster(b.kind); g.rotation.x = Math.PI / 2; g.position.y = -0.42; g.visible = false; mane.armR.add(g); return g; });
   const pack = makePack(); pack.visible = false; mane.body.add(pack);
   const icons = blasterIcons(A.env);
+  const HAND_IMG = 'assets/img/hands.png'; // Mane's glove, for the HANDS slot
   // you carry up to three blasters (plus your hands); the rest are out in the city to find
   let carried = save.carried.filter((i, k, a) => i >= 0 && i < BLASTERS.length && a.indexOf(i) === k).slice(0, CARRY);
   if (!carried.length) carried = [0];
@@ -403,11 +404,12 @@ async function boot() {
   function showWeapon() {
     const has = wpn >= 0;
     const img = $('wImg') as HTMLImageElement;
-    if (has && icons[wpn]) { img.src = icons[wpn]; img.style.display = 'block'; } else img.style.display = 'none';
-    $('wHands').style.display = has ? 'none' : 'block';
+    // empty-handed: Mane's own glove
+    if (has && icons[wpn]) { img.src = icons[wpn]; img.style.display = 'block'; } else if (!has) { img.src = HAND_IMG; img.style.display = 'block'; } else img.style.display = 'none';
+    $('wHands').style.display = 'none';
     $('wHands').textContent = has ? BLASTERS[wpn].name : 'HANDS';
     if (has && !icons[wpn]) $('wHands').style.display = 'block';
-    $('wAmmo').textContent = has ? ammoText(wpn) : '';
+    $('wAmmo').textContent = has ? ammoText(wpn) : 'HANDS';
     $('wAmmo').style.color = has ? AMMO[BLASTERS[wpn].ammo].color === '#2a8ad4' ? '#8fd8ff' : AMMO[BLASTERS[wpn].ammo].color : '';
     guns.forEach((g, i) => (g.visible = i === wpn && mode === 'foot'));
     pack.visible = has && BLASTERS[wpn].kind === 'pack' && mode === 'foot';
@@ -2546,7 +2548,7 @@ async function boot() {
   const wheelEl = $('wheel');
   const slotEls = SLOTS.map((b, i) => {
     const el = document.createElement('div'); el.className = 'slot';
-    el.innerHTML = b < 0 ? '<div style="font-size:20px;padding-bottom:8px">HANDS</div>' : `${icons[b] ? `<img src="${icons[b]}" alt="">` : ''}<span>${BLASTERS[b].name}</span>`;
+    el.innerHTML = b < 0 ? `<img src="${HAND_IMG}" alt=""><span>HANDS</span>` : `${icons[b] ? `<img src="${icons[b]}" alt="">` : ''}<span>${BLASTERS[b].name}</span>`;
     el.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); wheelSel = i; renderWheel(); closeWheel(true); });
     el.addEventListener('pointerenter', () => { wheelSel = i; renderWheel(); });
     wheelEl.appendChild(el); return el;

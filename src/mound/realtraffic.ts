@@ -7,7 +7,7 @@ import { ROADS } from './layout';
 import { animateWalk, type CarModel, type Rig } from './models';
 import { addRider, isTwo, makeVehicle } from './vehicles';
 import { rng } from './textures';
-import { pickStyle, rideBoard, Traffic, type Car, type Ped, type PedKind } from './traffic';
+import { pickStyle, rideBoard, skateRide, Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { REAL_ZONES, type RealData } from './real';
 import { nearestZone } from './roster';
 import type { Pt, StreetNav } from './nav';
@@ -487,7 +487,7 @@ export class RealTraffic extends Traffic implements StreetNav {
       p.x += (tx - p.x) * Math.min(1, dt * 3); p.z += (tz - p.z) * Math.min(1, dt * 3);
       p.yaw = Math.atan2(q.dx, q.dz);
       p.phase += dt * p.speed * (p.flee > 0 ? 11 : 5) * go;
-      if (p.kind === 'skater') { rideBoard(p); p.rig.legL.rotation.x = 0.25; p.rig.legR.rotation.x = -0.25; p.rig.body.rotation.z = Math.sin(p.phase * 0.2) * 0.06; }
+      if (p.kind === 'skater') { if (skateRide(p, dt) && go) p.s += p.speed * 0.5 * dt; } // a kick gives a little shove
       else animateWalk(p.rig, p.phase, (p.flee > 0 ? 1.4 : 1) * go, 0.04);
       p.rig.root.position.set(p.x, 0, p.z);
       p.rig.root.rotation.y = p.yaw;
