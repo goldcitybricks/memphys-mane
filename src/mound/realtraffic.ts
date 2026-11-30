@@ -7,7 +7,7 @@ import { ROADS } from './layout';
 import { animateWalk, type CarModel, type Rig } from './models';
 import { addRider, isTwo, makeVehicle } from './vehicles';
 import { rng } from './textures';
-import { pickStyle, Traffic, type Car, type Ped, type PedKind } from './traffic';
+import { pickStyle, rideBoard, Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { REAL_ZONES, type RealData } from './real';
 import { nearestZone } from './roster';
 import type { Pt, StreetNav } from './nav';
@@ -310,11 +310,27 @@ export class RealTraffic extends Traffic implements StreetNav {
       }
       c.pull = Math.max(0, c.pull - dt); c.hold = Math.max(0, c.hold - dt);
       const road = this.D.roads[c.ri];
-      const wantLane = c.pull > 0 ? road.w / 2 - 1.1 : c.off;
-      c.lane += (wantLane - c.lane) * Math.min(1, dt * 2.5);
+      const baseLane = c.pull > 0 ? road.w / 2 - 1.1 : c.off;
       const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
       let blocked = false;
       const [cl, cw] = footprint(c.model);
+      // a parked car (or yours, or a cruiser) poking into the lane: ease over and go around it if there's room in
+      // the street, otherwise stop behind it like any other car (check below)
+      const qn = this.at(c.ri, c.dr, c.s);
+      let nudge = 0;
+      for (const o of this.solids) {
+        const dx = o.x - c.x, dz = o.z - c.z;
+        if (dx * dx + dz * dz > 900) continue;
+        const ox = Math.sin(o.yaw), oz = Math.cos(o.yaw), ca = Math.abs(fx * ox + fz * oz), sa = Math.abs(fx * oz - fz * ox);
+        const along = o.hl * ca + o.hw * sa, across = o.hl * sa + o.hw * ca, ahead = dx * fx + dz * fz;
+        if (ahead < -(cl + along) || ahead - cl - along > 5 + c.speed * 1.2) continue;
+        const lat = (o.x - qn.x) * -qn.dz + (o.z - qn.z) * qn.dx, clear = cw + across + 0.35, me = baseLane + nudge;
+        if (Math.abs(lat - me) >= clear) continue;
+        const n = (lat > me ? lat - clear : lat + clear) - baseLane;
+        if (Math.abs(n) < 1.6 && Math.abs(baseLane + n) < road.w / 2 - cw * 0.5) nudge = n;
+      }
+      const wantLane = baseLane + nudge;
+      c.lane += (wantLane - c.lane) * Math.min(1, dt * 2.5);
       // bumper to bumper: hold back a couple of meters plus a bit more the faster we're going
       const check = (x: number, z: number, r: number, ol: number) => {
         const dx = x - c.x, dz = z - c.z;
@@ -324,6 +340,16 @@ export class RealTraffic extends Traffic implements StreetNav {
       };
       const rc0 = c as RCar & { wait?: number };
       for (const o of others) check(o.x, o.z, Math.max(0.3, o.r), Math.max(0.3, o.r));
+      const free = blocked;
+      for (const o of this.solids) {
+        const ox = Math.sin(o.yaw), oz = Math.cos(o.yaw), ca = Math.abs(fx * ox + fz * oz), sa = Math.abs(fx * oz - fz * ox);
+        check(o.x, o.z, o.hl * sa + o.hw * ca, o.hl * ca + o.hw * sa);
+      }
+      // a car left square in the street, no way around: after a while, turn around and find another way
+      if (blocked && !free && (rc0.wait ?? 0) > 6) {
+        const total = this.len[c.ri][this.len[c.ri].length - 1];
+        c.dr = (-c.dr) as 1 | -1; c.s = Math.max(0, total - c.s); c.off = this.laneOff(c.ri); c.lane = c.off; rc0.wait = 0; blocked = false;
+      }
       for (const o of this.cars) {
         if (o === c) continue;
         const ox = Math.sin(o.yaw), oz = Math.cos(o.yaw), dot = fx * ox + fz * oz;
@@ -459,14 +485,14 @@ export class RealTraffic extends Traffic implements StreetNav {
       p.x += (tx - p.x) * Math.min(1, dt * 3); p.z += (tz - p.z) * Math.min(1, dt * 3);
       p.yaw = Math.atan2(q.dx, q.dz);
       p.phase += dt * p.speed * (p.flee > 0 ? 11 : 5) * go;
-      if (p.kind === 'skater') { p.rig.legL.rotation.x = 0.25; p.rig.legR.rotation.x = -0.25; p.rig.body.rotation.z = Math.sin(p.phase * 0.2) * 0.06; }
+      if (p.kind === 'skater') { rideBoard(p); p.rig.legL.rotation.x = 0.25; p.rig.legR.rotation.x = -0.25; p.rig.body.rotation.z = Math.sin(p.phase * 0.2) * 0.06; }
       else animateWalk(p.rig, p.phase, (p.flee > 0 ? 1.4 : 1) * go, 0.04);
       p.rig.root.position.set(p.x, 0, p.z);
       p.rig.root.rotation.y = p.yaw;
       if (threat) {
         const dx = p.x - threat.x, dz = p.z - threat.z;
         const v = Math.hypot(threat.vx, threat.vz);
-        if (v > 4 && dx * dx + dz * dz < 36 && dx * threat.vx + dz * threat.vz > 0) {
+        if (v > 4 && dx * dx + dz * dz < 36 && dx * threat.vx + dz * threat.vz > 0 && this.sees(p, now)) {
           const nx = -threat.vz / v, nz = threat.vx / v;
           const s = dx * nx + dz * nz >= 0 ? 1 : -1;
           p.hop = 0.6; p.hopX = nx * s * 7; p.hopZ = nz * s * 7;
@@ -486,7 +512,7 @@ export class RealTraffic extends Traffic implements StreetNav {
   // is there room for a car at this spot on the street
   private clearAt(l: Lane, self?: Car) {
     const q = this.at(l.ri, l.dr, l.s);
-    return !this.cars.some((o) => o !== self && (o.x - q.x) ** 2 + (o.z - q.z) ** 2 < 14 * 14);
+    return !this.cars.some((o) => o !== self && (o.x - q.x) ** 2 + (o.z - q.z) ** 2 < 14 * 14) && !this.solids.some((o) => (o.x - q.x) ** 2 + (o.z - q.z) ** 2 < 8 * 8);
   }
   // no two cars ever sit inside each other: any pair still overlapping (a pile-up, a merge, a turn into a queue)
   // has the one behind backed off along its street until there's daylight between them
@@ -513,6 +539,16 @@ export class RealTraffic extends Traffic implements StreetNav {
       }
       back.speed = 0;
       back.model.root.position.set(back.x, back.model.root.position.y, back.z);
+    }
+    // nor inside a parked car, yours or a cruiser: back off the same way, then slide clear
+    for (const c of cs) for (const o of this.solids) {
+      if ((c.x - o.x) ** 2 + (c.z - o.z) ** 2 > 100 || overlap(c, o) <= 0) continue;
+      const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), back = (o.x - c.x) * fx + (o.z - c.z) * fz > 0;
+      if (back) for (let k = 0; k < 16 && overlap(c, o) > 0; k++) { c.x -= fx * 0.4; c.z -= fz * 0.4; c.s = Math.max(0, c.s - 0.4); }
+      const left = overlap(c, o);
+      if (left > 0) { const [ux, uz] = sepAxis(o, c), sg = (c.x - o.x) * ux + (c.z - o.z) * uz >= 0 ? 1 : -1; c.x += ux * sg * (left + 0.05); c.z += uz * sg * (left + 0.05); }
+      c.speed = 0;
+      c.model.root.position.set(c.x, c.model.root.position.y, c.z);
     }
   }
   // nobody ends up inside anybody: any two people still overlapping are pushed apart, and anyone standing in a
@@ -542,8 +578,10 @@ const carSize = (c: Car): [number, number] => footprint(c.model);
 // a vehicle's half length and half width
 export const footprint = (m: CarModel): [number, number] => [Math.max(0.8, m.length / 2), Math.max(0.35, m.width / 2)];
 // how far two cars' footprints overlap (0 or less when they don't): the smallest push on any of the four axes
-function overlap(a: Car, b: Car) {
-  const [al, aw] = footprint(a.model), [bl, bw] = footprint(b.model);
+type Box = { x: number; z: number; yaw: number; hl?: number; hw?: number; model?: CarModel };
+const ext = (a: Box): [number, number] => (a.model ? footprint(a.model) : [a.hl!, a.hw!]);
+function overlap(a: Box, b: Box) {
+  const [al, aw] = ext(a), [bl, bw] = ext(b);
   const ax = [Math.sin(a.yaw), Math.cos(a.yaw)], bx = [Math.sin(b.yaw), Math.cos(b.yaw)];
   const dx = b.x - a.x, dz = b.z - a.z;
   let best = Infinity;
@@ -556,8 +594,8 @@ function overlap(a: Car, b: Car) {
   return best;
 }
 // the axis two overlapping cars are pushed apart along (the one with the least overlap)
-function sepAxis(a: Car, b: Car): [number, number] {
-  const [al, aw] = footprint(a.model), [bl, bw] = footprint(b.model);
+function sepAxis(a: Box, b: Box): [number, number] {
+  const [al, aw] = ext(a), [bl, bw] = ext(b);
   const ax = [Math.sin(a.yaw), Math.cos(a.yaw)], bx = [Math.sin(b.yaw), Math.cos(b.yaw)];
   let best = Infinity, out: [number, number] = [1, 0];
   for (const [ux, uz] of [ax, [ax[1], -ax[0]], bx, [bx[1], -bx[0]]]) {

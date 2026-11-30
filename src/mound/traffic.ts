@@ -29,6 +29,12 @@ export interface Ped { rx?: Reaction; kind: PedKind; rig: Rig; road: Road; side:
 const R = rng(240);
 const KNOCK = 2.6;
 // lying there: the rigged people idle (legs still), the simple ones keep still
+// a skater back up on the board (it's put away while they're knocked down or soaked, so nobody stands in it)
+export function rideBoard(p: Ped) {
+  const b = p.rig.root.userData.board as THREE.Object3D | undefined; if (!b) return;
+  b.visible = true; p.rig.body.position.y = p.rig.root.userData.lift ?? 0;
+}
+function offBoard(p: Ped) { const b = p.rig.root.userData.board as THREE.Object3D | undefined; if (b) b.visible = false; }
 function walkSkinnedOrStill(r: Rig) { if (r.skin) animateWalk(r, 0, 0); }
 // the rides that aren't roster slots: the two-wheelers, AetherCorp's self-driving cars and the work trucks
 export const STYLES: CarStyle[] = [
@@ -96,17 +102,26 @@ export class Traffic {
   // the player took this one: it leaves traffic (the model stays in the scene)
   // somebody Mane slapped: they land on their back, see stars a second, then get up grumbling
   onUp: (p: Ped) => void = () => {};
-  knock(p: Ped, fromX: number, fromZ: number) {
+  // somebody in the way of a fast car or board: about half see it coming and jump clear, the rest freeze up
+  // (and get hit) for this pass
+  private seen = new WeakMap<Ped, { until: number; sees: boolean }>();
+  protected sees(p: Ped, now: number) {
+    let s = this.seen.get(p);
+    if (!s || now > s.until) { s = { until: now + 1500, sees: Math.random() > 0.45 }; this.seen.set(p, s); }
+    return s.sees;
+  }
+  knock(p: Ped, fromX: number, fromZ: number, hit: 'slap' | 'car' = 'slap') {
     const d = Math.hypot(p.x - fromX, p.z - fromZ) || 1;
     p.knX = (p.x - fromX) / d; p.knZ = (p.z - fromZ) / d;
     p.yaw = Math.atan2(-p.knX, -p.knZ); // facing Mane, so they go over backward
-    p.down = KNOCK; p.wet = 0; p.hop = 0; p.rx = undefined;
+    p.down = KNOCK; p.wet = 0; p.hop = 0; p.rx = undefined; offBoard(p);
     // the Memphis people each take a slap their own way (reactions.ts)
-    if (canReact(p.rig)) { clearReaction(p.rig); p.rx = startReaction(p.rig, 'slap', fromX, fromZ, p.x, p.z, p.yaw); p.down = p.rx.dur; }
+    if (canReact(p.rig)) { clearReaction(p.rig); p.rx = startReaction(p.rig, hit, fromX, fromZ, p.x, p.z, p.yaw); p.down = p.rx.dur; }
   }
   // soaked: a stream from a blaster, or a big splash (a balloon, a bucket, anything that bursts)
   drench(p: Ped, hit: 'spray' | 'splash', fromX: number, fromZ: number) {
     if (p.down > 0) return;
+    offBoard(p);
     if (!canReact(p.rig)) { p.wet = 1.4; return; }
     clearReaction(p.rig);
     const yaw = Math.atan2(fromX - p.x, fromZ - p.z); // they turn to see who did it
@@ -246,7 +261,7 @@ export class Traffic {
       p.yaw = p.road.axis === 'x' ? (p.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : p.dir > 0 ? 0 : Math.PI;
       p.phase += dt * p.speed * (p.flee > 0 ? 11 : 5);
       // skaters just ride, one foot forward
-      if (p.kind === 'skater') { p.rig.legL.rotation.x = 0.25; p.rig.legR.rotation.x = -0.25; p.rig.body.rotation.z = Math.sin(p.phase * 0.2) * 0.06; }
+      if (p.kind === 'skater') { rideBoard(p); p.rig.legL.rotation.x = 0.25; p.rig.legR.rotation.x = -0.25; p.rig.body.rotation.z = Math.sin(p.phase * 0.2) * 0.06; }
       else animateWalk(p.rig, p.phase, p.flee > 0 ? 1.4 : 1, 0.04);
       p.rig.root.position.set(p.x, 0, p.z);
       p.rig.root.rotation.y = p.yaw;
@@ -254,7 +269,7 @@ export class Traffic {
       if (threat) {
         const dx = p.x - threat.x, dz = p.z - threat.z;
         const v = Math.hypot(threat.vx, threat.vz);
-        if (v > 4 && dx * dx + dz * dz < 36 && dx * threat.vx + dz * threat.vz > 0) {
+        if (v > 4 && dx * dx + dz * dz < 36 && dx * threat.vx + dz * threat.vz > 0 && this.sees(p, now)) {
           // jump sideways, away from the car's path
           const nx = -threat.vz / v, nz = threat.vx / v;
           const s = dx * nx + dz * nz >= 0 ? 1 : -1;

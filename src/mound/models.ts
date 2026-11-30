@@ -14,6 +14,7 @@ export function useClassicPeople(on: boolean) { classicPeople = on; }
 const STREET: Arch[] = ['churchLady', 'bluesFan', 'tigersFan', 'porchElder', 'jookin', 'student', 'skater', 'cruiser', 'jogger', 'office', 'bealePlayer', 'deacon', 'utility', 'nurse', 'mechanic', 'student', 'bluesFan', 'office',
   'barber', 'mailCarrier', 'busDriver', 'gardener', 'fisher', 'choir', 'bandMember', 'guard', 'tourist', 'artist', 'courier', 'hooper', 'producer', 'auntie', 'uncle', 'kid', 'auntie', 'hooper', 'producer', 'uncle', 'kid'];
 function classicArch(seed: number, o: PersonOpts): Arch {
+  if (o.arch) return o.arch as Arch;
   if (o.look === 'chef' || o.apron) return 'pitmaster';
   if (o.look === 'doctor') return 'nurse';
   if (o.look === 'worker') return seed % 2 ? 'mechanic' : 'utility';

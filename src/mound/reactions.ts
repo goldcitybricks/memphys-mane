@@ -7,7 +7,7 @@
 // The older rigged bodies keep their clip-based flinch.
 import type { Rig } from './models';
 
-export type Hit = 'slap' | 'spray' | 'splash';
+export type Hit = 'slap' | 'spray' | 'splash' | 'car';
 type Temper = 'tough' | 'dramatic' | 'elder' | 'kid' | 'proper' | 'easy';
 export type Style =
   // slaps
@@ -27,12 +27,12 @@ const TEMPER: Record<string, Temper> = {
 };
 // each temper's moves for each hit, with how long they last and how long they hurry off after
 const MOVES: Record<Temper, Record<Hit, [Style, number, number][]>> = {
-  tough: { slap: [['stagger', 2.2, 0], ['squareUp', 2.6, 0]], spray: [['shield', 1.6, 1.5], ['turnAway', 1.4, 2]], splash: [['wipeFace', 2.2, 0], ['shakeOff', 2.0, 0]] },
-  dramatic: { slap: [['spinDown', 3.2, 2.5], ['sideFall', 2.9, 2.5]], spray: [['flail', 1.8, 3], ['shimmy', 1.5, 3]], splash: [['slip', 2.8, 2.5], ['drip', 2.4, 3]] },
-  elder: { slap: [['handsOnKnees', 2.8, 0], ['stagger', 2.4, 0]], spray: [['fistShake', 1.9, 0.5], ['turnAway', 1.6, 1]], splash: [['fistShake', 2.2, 0.5], ['drip', 2.4, 1]] },
-  kid: { slap: [['faceDown', 2.2, 3], ['fallBack', 2.3, 3]], spray: [['cheer', 1.8, 0], ['shimmy', 1.2, 2]], splash: [['slip', 2.4, 1], ['cheer', 2.0, 0]] },
-  proper: { slap: [['sideFall', 2.6, 2.5], ['fallBack', 2.6, 2.5]], spray: [['turnAway', 1.5, 3], ['shield', 1.4, 3]], splash: [['drip', 2.6, 3], ['shakeOff', 2.2, 2]] },
-  easy: { slap: [['fallBack', 2.6, 2.5], ['faceDown', 2.4, 2.5], ['stagger', 2.0, 1]], spray: [['shimmy', 1.4, 3], ['turnAway', 1.4, 3]], splash: [['shakeOff', 2.2, 2], ['slip', 2.5, 2]] },
+  tough: { car: [['sideFall', 2.2, 0], ['fallBack', 2.2, 0]], slap: [['stagger', 2.2, 0], ['squareUp', 2.6, 0]], spray: [['shield', 1.6, 1.5], ['turnAway', 1.4, 2]], splash: [['wipeFace', 2.2, 0], ['shakeOff', 2.0, 0]] },
+  dramatic: { car: [['spinDown', 3.6, 3], ['sideFall', 3.2, 3]], slap: [['spinDown', 3.2, 2.5], ['sideFall', 2.9, 2.5]], spray: [['flail', 1.8, 3], ['shimmy', 1.5, 3]], splash: [['slip', 2.8, 2.5], ['drip', 2.4, 3]] },
+  elder: { car: [['sideFall', 3.4, 0], ['fallBack', 3.4, 0]], slap: [['handsOnKnees', 2.8, 0], ['stagger', 2.4, 0]], spray: [['fistShake', 1.9, 0.5], ['turnAway', 1.6, 1]], splash: [['fistShake', 2.2, 0.5], ['drip', 2.4, 1]] },
+  kid: { car: [['spinDown', 2.6, 3], ['faceDown', 2.4, 3]], slap: [['faceDown', 2.2, 3], ['fallBack', 2.3, 3]], spray: [['cheer', 1.8, 0], ['shimmy', 1.2, 2]], splash: [['slip', 2.4, 1], ['cheer', 2.0, 0]] },
+  proper: { car: [['fallBack', 3.0, 3], ['sideFall', 3.0, 3]], slap: [['sideFall', 2.6, 2.5], ['fallBack', 2.6, 2.5]], spray: [['turnAway', 1.5, 3], ['shield', 1.4, 3]], splash: [['drip', 2.6, 3], ['shakeOff', 2.2, 2]] },
+  easy: { car: [['faceDown', 2.8, 3], ['spinDown', 3.0, 3], ['fallBack', 2.8, 3]], slap: [['fallBack', 2.6, 2.5], ['faceDown', 2.4, 2.5], ['stagger', 2.0, 1]], spray: [['shimmy', 1.4, 3], ['turnAway', 1.4, 3]], splash: [['shakeOff', 2.2, 2], ['slip', 2.5, 2]] },
 };
 
 type Who = { arch: string; age: string; seed: number };
