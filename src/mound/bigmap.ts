@@ -23,7 +23,9 @@ export class BigMap {
   private pts = new Map<number, { x: number; y: number }>();
   state: MapState | null = null;
   // the real map: its own neighborhoods and street names (x, z, angle) instead of the old map's
-  real: { zones: [string, number, number][]; streets: [string, number, number, number, number][] } | null = null;
+  // zones: [name, x, z, tier] (tier 1: a neighborhood shown only zoomed in); wide: broad names shown only zoomed out;
+  // places: landmarks shown zoomed in
+  real: { zones: [string, number, number, number?][]; wide?: [string, number, number][]; places?: [string, number, number][]; streets: [string, number, number, number, number][] } | null = null;
   // hitNote: the index of the pinned note you tapped, or -1
   onTap: (x: number, z: number, hitWaypoint: boolean, hitNote: number) => void = () => {};
 
@@ -113,7 +115,14 @@ export class BigMap {
         g.save(); g.translate(px, py); g.rotate(a); g.fillStyle = '#2a2a34'; g.fillText(name, 0, 0.5); g.restore();
       }
       g.font = font(Math.max(11, Math.min(26, s * 40 / dpr)), true);
-      for (const [name, x, z] of this.real.zones) { g.lineWidth = 4 * dpr; g.strokeStyle = 'rgba(0,0,0,0.6)'; g.strokeText(name, X(x), Z(z)); g.fillStyle = 'rgba(255,241,168,0.9)'; g.fillText(name, X(x), Z(z)); }
+      const near = this.zoom >= 1.8;
+      const label = (name: string, x: number, z: number) => { g.lineWidth = 4 * dpr; g.strokeStyle = 'rgba(0,0,0,0.6)'; g.strokeText(name, X(x), Z(z)); g.fillStyle = 'rgba(255,241,168,0.9)'; g.fillText(name, X(x), Z(z)); };
+      for (const [name, x, z, tier] of this.real.zones) if (near || !tier) label(name, x, z);
+      if (!near) for (const [name, x, z] of this.real.wide ?? []) label(name, x, z);
+      if (this.zoom >= 2.2 && this.real.places) {
+        g.font = font(Math.max(8, Math.min(13, s * 7 / dpr)));
+        for (const [name, x, z] of this.real.places) { g.lineWidth = 3 * dpr; g.strokeStyle = '#000'; g.strokeText(name, X(x), Z(z)); g.fillStyle = '#d8f0c8'; g.fillText(name, X(x), Z(z)); }
+      }
       g.font = font(9); g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,0.75)'; g.fillText('© OpenStreetMap contributors', 8 * dpr, H - 10 * dpr); g.textAlign = 'center';
     }
     if (!this.real) {

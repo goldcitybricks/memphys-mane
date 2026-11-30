@@ -843,7 +843,7 @@ export const SPEC = new Map(ROSTER.map((s) => [s.id, s]));
 
 export interface Where { zone: string; road: string; hour: number }
 // the district a point on the real map is in: the nearest district label (from real.ts)
-export function nearestZone(zones: [string, number, number][], x: number, z: number) {
+export function nearestZone(zones: [string, number, number, number?][], x: number, z: number) {
   let best = '', bd = Infinity;
   for (const [n, zx, zz] of zones) { const d = (zx - x) ** 2 + (zz - z) ** 2; if (d < bd) { bd = d; best = n; } }
   return best;

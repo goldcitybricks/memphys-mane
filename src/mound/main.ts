@@ -11,7 +11,8 @@ import { footprint, RealTraffic } from './realtraffic';
 import { WetLook } from './wetlook';
 import { dropFrame, liftFrame, slopeAt, loadTerrain, surfaceY } from './terrain';
 import { Trains } from './trains';
-import { buildRealWorld, loadReal, realMode, realStreetLabels, REAL_MAP_SCALE, REAL_ZONES, type RealData } from './real';
+import { buildRealWorld, loadReal, realMode, realStreetLabels, REAL_MAP_SCALE, REAL_WIDE, REAL_ZONES, type RealData } from './real';
+import { SOUTH_UPTOWN_PLACES } from './southuptown';
 import { BOUNDS, zoneAt, type Zone } from './layout';
 import { Colliders } from './collide';
 import { Input } from './input';
@@ -1526,7 +1527,7 @@ async function boot() {
   const wpBeam = makeBeam('#fff1a8'); wpBeam.visible = false; scene.add(wpBeam);
   const bigmap = new BigMap($('bigmap') as HTMLCanvasElement, world.minimap);
   if (realData) {
-    bigmap.real = { zones: REAL_ZONES, streets: realStreetLabels(realData) };
+    bigmap.real = { zones: REAL_ZONES, wide: REAL_WIDE, places: SOUTH_UPTOWN_PLACES(realData), streets: realStreetLabels(realData) };
     // the map data's credit, always on screen in this mode
     const cr = document.createElement('div'); cr.textContent = '© OpenStreetMap contributors';
     Object.assign(cr.style, { position: 'fixed', left: '6px', bottom: '4px', font: '600 10px system-ui, sans-serif', color: 'rgba(255,255,255,0.8)', textShadow: '0 1px 2px #000', pointerEvents: 'none', zIndex: '50' });

@@ -14,6 +14,7 @@ import { makeTreeKit, type Species } from './trees';
 import { buildControl, type Control } from './signals';
 import { parkAirwaysSigns } from './landmarks';
 import { buildMoonStudio } from './moonstudio';
+import { buildSouthUptown } from './southuptown';
 import { BOUNDS } from './layout';
 import { roofed, setCurb, groundY, nodeDeck, railDeck, roadDeck, settle, setupDecks, surfaceY } from './terrain';
 import * as T from './textures';
@@ -501,7 +502,10 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   const mound = buildOrangeMound(D, C, lowSpec, A);
   root.add(mound.root);
   // the hand-built places sit on the real ground (pieces they add later are settled as the chunks stream)
-  const placed = [downtown.root, fairgrounds.root, moon.root, mound.root];
+  // Uptown / The Pinch and South Memphis: the landmark signs on the first two routes through the fill
+  const southUptown = buildSouthUptown(D, C);
+  root.add(southUptown.root);
+  const placed = [downtown.root, fairgrounds.root, moon.root, mound.root, southUptown.root];
   for (const r of placed) settle(r);
 
   // ---------- the parts that stay: water (flat, at its own level), and the parks and lots, which are cut up by chunk
@@ -1214,6 +1218,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       fairgrounds.setNight(night);
       moon.setNight(night);
       mound.setNight(night);
+      southUptown.setNight(night);
       control?.setNight(night);
       for (const [m, c] of [[M.asphalt, '#b0b0b4'], [M.lot, '#c4c4c8'], [M.walk, '#d8d4cc']] as const) {
         m.roughness = 1 - wet * 0.72; m.color.set(c).multiplyScalar(1 - wet * 0.35);
@@ -1262,11 +1267,17 @@ function drawRealMap(D: RealData) {
 export function setRealMapScale(s: number) { REAL_MAP_SCALE = s; }
 
 // ---------- names for the big map
-export const REAL_ZONES: [string, number, number][] = [
+export const REAL_ZONES: [string, number, number, number?][] = [
   ['RIVERFRONT', -5380, -700], ['DOWNTOWN', -4750, -1750], ['BEALE STREET', -4760, -1060], ['SOUTH MAIN', -5000, -250],
   ['MEDICAL DISTRICT', -3300, -1300], ['MIDTOWN', -1200, -1000], ['CROSSTOWN', -2300, -1900], ['OVERTON PARK', 700, -2150],
   ['OVERTON SQUARE', 950, -600], ['COOPER-YOUNG', 700, 1150], ['THE FAIRGROUNDS', 1900, 850], ['ORANGE MOUND', 2450, 2350],
+  // the fill (30 Nov): Uptown / The Pinch in the upper gap; South Memphis's neighborhoods in the lower one
+  // (the fourth number, 1, means the name shows on the big map only zoomed in; it still names where Mane is)
+  ['UPTOWN', -3400, -2550], ['THE PINCH', -4350, -2700, 1],
+  ['FRENCH FORT', -5350, 1100, 1], ['SOULSVILLE', -2950, 1450, 1], ['ELMWOOD', -2610, 800, 1], ['GLENVIEW', -150, 2150, 1], ['SOUTH MEMPHIS', -3600, 2900, 1],
 ];
+// broad names on the zoomed-out big map
+export const REAL_WIDE: [string, number, number][] = [['SOUTH MEMPHIS', -2900, 2000]];
 export function realStreetLabels(D: RealData): [string, number, number, number, number][] {
   const out: [string, number, number, number, number][] = [];
   const placed = new Map<string, [number, number][]>();
