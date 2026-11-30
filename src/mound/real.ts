@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { Colliders } from './collide';
 import { buildDowntown } from './downtown';
+import { buildFairgrounds } from './fairgrounds';
 import { makeTreeKit, type Species } from './trees';
 import { buildControl, type Control } from './signals';
 import { parkAirwaysSigns } from './landmarks';
@@ -461,6 +462,9 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   let control!: Control;
   const downtown = buildDowntown(D, C, lowSpec);
   root.add(downtown.root);
+  // Tiger Lane and the stadium at the Fairgrounds (Liberty Park): the lawn mall, flags, lamps, parking rows, the monument
+  const fairgrounds = buildFairgrounds(D, C, lowSpec);
+  root.add(fairgrounds.root);
 
   // ---------- the parts that stay: parks, water, lots (flat shapes, all in a few meshes)
   {
@@ -1071,6 +1075,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       storeMat.emissiveIntensity = 0.08 + night * 1.1;
       lampPoolMat.opacity = night * 0.7; lampHeadMat.emissiveIntensity = night * 3;
       downtown.setNight(night);
+      fairgrounds.setNight(night);
       control?.setNight(night);
       for (const [m, c] of [[M.asphalt, '#b0b0b4'], [M.lot, '#c4c4c8'], [M.walk, '#d8d4cc']] as const) {
         m.roughness = 1 - wet * 0.72; m.color.set(c).multiplyScalar(1 - wet * 0.35);
