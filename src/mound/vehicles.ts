@@ -133,8 +133,10 @@ export function makeVehicle(style: CarStyle, seed?: number): CarModel {
 }
 
 // a rider sitting on a two-wheeler in traffic (comes off when you borrow it)
+// grown folks only on the motorcycles, scooters and Vespas (no kids, and nobody whose outfit says otherwise)
+const RIDERS = ['bluesFan', 'tigersFan', 'jookin', 'cruiser', 'office', 'mechanic', 'utility', 'courier', 'producer', 'uncle', 'auntie', 'bealePlayer', 'tourist', 'artist', 'deacon', 'barber', 'nurse'];
 export function addRider(model: CarModel, seed: number) {
-  const r = makePerson(seed, { cap: ['#d43a3a', '#1a1a1e', '#f2f2f2', '#f5c542'][seed % 4] });
+  const r = makePerson(seed, { arch: RIDERS[((seed * 7919) >>> 0) % RIDERS.length], cap: ['#d43a3a', '#1a1a1e', '#f2f2f2', '#f5c542'][seed % 4] });
   r.root.position.set(0, (model.root.userData.seat ?? 0.8) - 0.92, -0.15);
   // a rigged rider sits with the hips about 0.35 m above their feet, a little behind where they stood
   if (r.skin) { setPose(r, 'sit'); r.root.position.y = (model.root.userData.seat ?? 0.8) - 0.33; r.root.position.z = 0.05; } else r.legL.rotation.x = r.legR.rotation.x = -1.2;

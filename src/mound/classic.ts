@@ -312,7 +312,7 @@ function autoElbow(o: THREE.Object3D) {
   o.updateMatrix = () => { const t = o.parent!.rotation.x; o.rotation.x = o.userData.f ?? (t < -0.45 ? -0.4 : (o.userData.e ?? -0.12)); up(); }; // f: a bend a reaction holds
 }
 
-export function makeClassic(arch: Arch, seed: number, skinOverride?: string, ov: { top?: string; pants?: string; cap?: string | null; apron?: boolean } = {}): Rig {
+export function makeClassic(arch: Arch, seed: number, skinOverride?: string, ov: { top?: string; pants?: string; cap?: string | null; apron?: boolean; ride?: boolean } = {}): Rig {
   let st = (seed * 2654435761) >>> 0 || 1;
   const r = () => { st ^= st << 13; st >>>= 0; st ^= st >> 17; st ^= st << 5; st >>>= 0; return st / 4294967296; };
   for (let i = 0; i < 6; i++) r(); // nearby seeds start out alike: stir first
@@ -321,6 +321,8 @@ export function makeClassic(arch: Arch, seed: number, skinOverride?: string, ov:
   if (ov.top) { s.topC = ov.top; if (s.top === 'dress') { s.top = 'tee'; s.bottom = 'jeans'; s.botC = '#2f4a7a'; } }
   if (ov.pants) { s.botC = ov.pants; if (s.bottom === 'none' && s.top !== 'coverall') s.bottom = 'slacks'; }
   if (ov.cap) { s.hat = 'cap'; s.hatC = ov.cap; } else if (ov.cap === null && s.hat === 'cap') s.hat = null;
+  // riding it, not carrying it: the board in the hand goes under the feet instead (main.ts)
+  if (ov.ride) s.extras = s.extras.filter((e) => e !== 'board');
   if (ov.apron && !s.extras.includes('apron')) s.extras = [...s.extras, 'apron'];
   const skin = skinOverride ?? pick(r, SKINS);
   const fat = s.build === 'heavy' ? 1.22 : s.build === 'thin' ? 0.9 : 1;

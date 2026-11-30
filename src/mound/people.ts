@@ -17,7 +17,7 @@ const BASE = 'assets/mound/people/';
 
 export type Look = 'casual' | 'elder' | 'worker' | 'chef' | 'doctor' | 'suit';
 export type Pose = 'walk' | 'sit' | 'cheer' | 'flinch' | 'pickup' | 'slump';
-export interface PersonOpts { skin?: string; top?: string; apron?: boolean; cap?: string | null; scale?: number; pants?: string; look?: Look }
+export interface PersonOpts { arch?: string; ride?: boolean; skin?: string; top?: string; apron?: boolean; cap?: string | null; scale?: number; pants?: string; look?: Look }
 
 const FILES: [string, Look][] = [
   ['casual_male', 'casual'], ['casual_female', 'casual'], ['casual2_male', 'casual'], ['casual2_female', 'casual'],

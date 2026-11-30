@@ -150,8 +150,15 @@ async function boot() {
       const finger = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.42, 0.06), new THREE.MeshStandardMaterial({ color: '#f5c542', roughness: 0.8 })); attachHand(rig, finger);
       return { kind, rig };
     }
-    const rig = makePerson(i * 37 + 11);
-    if (kind === 'skater') { const b = makeBoard(); rig.root.add(b.root); rig.body.position.y = 0.12; }
+    // only the skater kids skate (beanie, tee, shorts): the board they'd carry goes under their feet, a bit bigger
+    // and brighter than Mane's so it reads from the street
+    const rig = makePerson(i * 37 + 11, kind === 'skater' ? { arch: 'skater', ride: true } : {});
+    if (kind === 'skater') {
+      const b = makeBoard(); b.root.scale.setScalar(1.3);
+      const deck = ['#e03a2a', '#f5c542', '#2a9ad8', '#3ac86a', '#e85ab0'][i % 5];
+      b.root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.color && m.color.getHexString() === '1c3f84') { (o as THREE.Mesh).material = m.clone(); ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).color.set(deck); } });
+      rig.root.add(b.root); rig.root.userData.board = b.root; rig.root.userData.lift = 0.17; rig.body.position.y = 0.17;
+    }
     // about one in six folks on the street carries something: knock them over (or soak them good) and it's yours
     else if (i % 6 === 2) armRig(rig, PED_ARMS[Math.floor(i / 6) % PED_ARMS.length]);
     return { kind, rig };
@@ -828,6 +835,7 @@ async function boot() {
       (c: Car) => { if (Math.hypot(c.x - P.x, c.z - P.z) < 30) { Sound.sfx(c.aether ? 'recalc' : 'horn', 0.25, c.aether ? 1.3 : 1); say(c.aether ? 'AETHERCAR' : 'DRIVER', c.aether ? 'RECALCULATING...' : 'MOVE, MANE!', () => new THREE.Vector3(c.x, 2.4, c.z), 1800); } },
       (p) => { if (Math.random() < 0.6) say('', DODGE[Math.floor(Math.random() * DODGE.length)], () => new THREE.Vector3(p.x, 2.4, p.z), 1400); }, threat,
       [...services.sirens, ...(mode === 'car' && cur.sirenOn ? [{ x: cur.x, z: cur.z, yaw: cur.yaw }] : [])]);
+    carHits(now);
     streetStep(dt, now);
     world.animate(now / 1000);
     crews.update(dt, crewState());
@@ -2615,6 +2623,41 @@ async function boot() {
   }
   const RIDER_SLAPPED = ['WHO SLAPS A MAN OFF HIS BIKE?!', 'I\'M GOOD... MY PRIDE AIN\'T.', 'SOMEBODY GOT THAT ON CAMERA? NO? GOOD.', 'THAT\'S A VESPA, MANE. IT\'S ITALIAN.'];
   const RIDER_SLAP = ['WHOA! WHOA!', 'MANE! I WAS RIDING!', 'AW, NOT THE BIKE!', 'YOU CAN\'T DO THAT TO A MAN ON WHEELS!'];
+  // running somebody down in the car: they go flying their own way (reactions.ts), it hurts, and by the third
+  // time they give up whatever they had on them, the water gun or the cash
+  const carHitN = new WeakMap<Ped, number>(), carHitAt = new WeakMap<Ped, number>();
+  const CAR_HIT = ['MY HIP!', 'YOU BLIND?!', 'I GOT A LAWYER, MANE!', 'WATCH WHERE YOU DRIVIN\'!', 'THAT\'S A SIDEWALK, MANE!', 'I SAW MY WHOLE LIFE!', 'NOT AGAIN!'];
+  const CAR_DROP = ['TAKE IT! TAKE IT! JUST STOP HITTING ME!', 'OK OK, YOU WIN! HERE!', 'THAT\'S ALL I GOT, MANE!', 'MY POCKETS! EVERYTHING FELL OUT!'];
+  const CAR_REACT = ['OOOH!', 'Y\'ALL SEE THAT?', 'I\'M RECORDING THIS.', 'MANE, THAT\'S A PERSON!', 'MANE DID NOT JUST...'];
+  function carHits(now: number) {
+    if (mode !== 'car' || cur.dead || cur.air) return;
+    const fx = Math.sin(cur.yaw), fz = Math.cos(cur.yaw), [L, W] = footprint(cur.model), sg = Math.sign(cur.v) || 1, fast = Math.abs(cur.v) > 3;
+    for (const p of traffic.peds) {
+      if (!p.rig.root.visible || (p.x - cur.x) ** 2 + (p.z - cur.z) ** 2 > 64) continue;
+      const dx = p.x - cur.x, dz = p.z - cur.z, a = dx * fx + dz * fz, sd = dx * fz - dz * fx;
+      if (Math.abs(a) > L + 0.35 || Math.abs(sd) > W + 0.35) continue;
+      // nobody ends up under the car: whoever's in its footprint goes off to the side they're on
+      const out = W + 0.36 - Math.abs(sd), ss = Math.sign(sd) || 1;
+      p.x += fz * out * ss; p.z += -fx * out * ss; C.resolve(p, 0.32); p.rig.root.position.x = p.x; p.rig.root.position.z = p.z;
+      if (!fast || p.down > 0 || now < (carHitAt.get(p) ?? 0)) continue;
+      if (litter && litter.ped === p) { caughtLitterbug(); continue; }
+      carHitAt.set(p, now + 1500);
+      traffic.knock(p, p.x - fx * sg + fz * ss * 0.6, p.z - fz * sg - fx * ss * 0.6, 'car'); // thrown along the way the car was going
+      Sound.sfx('tonk', 0.8, 0.5 + Math.random() * 0.2); shake = Math.max(shake, 0.25); addHeat(1.2);
+      damage(cur, 1.5 / (HANDLING[cur.model.style.kind]?.tough ?? 1), true); cur.v *= 0.85;
+      const n = (carHitN.get(p) ?? 0) + 1;
+      if (n >= 3) {
+        carHitN.set(p, 0);
+        if (p.rig.root.userData.carry !== undefined) dropCarry(p.rig, p.x, p.z);
+        else dropCash(p.x, p.z, (p.kind === 'fan' ? 4 : 2) + Math.floor(Math.random() * 7));
+        say('', CAR_DROP[Math.floor(Math.random() * CAR_DROP.length)], () => new THREE.Vector3(p.x, 2.2, p.z), 1800);
+      } else {
+        carHitN.set(p, n);
+        say('', CAR_HIT[Math.floor(Math.random() * CAR_HIT.length)], () => new THREE.Vector3(p.x, 2.2, p.z), 1100);
+      }
+      react(p.x, p.z, p, CAR_REACT);
+    }
+  }
   function bonk(p: Ped) {
     P.yaw = Math.atan2(p.x - P.x, p.z - P.z);
     Sound.sfx('tonk', 0.6, 0.7 + Math.random() * 0.2); shake = Math.max(shake, 0.08);
