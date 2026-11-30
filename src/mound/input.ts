@@ -1,4 +1,4 @@
-// Keyboard, mouse and touch for the free-roam level. Game code reads `Input` only.
+// Keyboard, mouse, touch and controllers (via pads.ts) for the free-roam level. Game code reads `Input` only.
 // Touch: the stick rests bottom-left; a left thumb on it, or anywhere on the left 45%, drives it, drag on the right half turns the camera, buttons on the right.
 
 export type Btn = 'action' | 'jump' | 'brake' | 'radio' | 'horn' | 'sprint' | 'menu' | 'fire' | 'swap' | 'board' | 'map' | 'lookL' | 'lookR';
@@ -12,6 +12,7 @@ class InputImpl {
   dragging = false; // a camera drag is going on right now
   lastDrag = 0;
   private keys = new Set<string>();
+  private px = 0; private py = 0; // a gamepad or phone controller (pads.ts)
   private down = new Set<Btn>();
   private pressed = new Set<Btn>();
   private stick = { id: -1, ox: 0, oy: 0, x: 0, y: 0 };
@@ -115,13 +116,14 @@ class InputImpl {
     const k = (c: string) => this.keys.has(c);
     const kx = (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0);
     const ky = (k('KeyW') || k('ArrowUp') ? 1 : 0) - (k('KeyS') || k('ArrowDown') ? 1 : 0);
-    this.x = Math.max(-1, Math.min(1, kx + this.sx));
-    this.y = Math.max(-1, Math.min(1, ky + this.sy));
+    this.x = Math.max(-1, Math.min(1, kx + this.sx + this.px));
+    this.y = Math.max(-1, Math.min(1, ky + this.sy + this.py));
     // keyboard camera: Q/E... E is the action key, so use Q and Z/C? keep it simple: J and L
     if (k('KeyJ')) this.camDX -= 6;
     if (k('KeyL')) this.camDX += 6;
     this.dragging = performance.now() - this.lastDrag < 1500;
   }
+  setPad(x: number, y: number) { this.px = x; this.py = y; }
   takeCam() { const d = [this.camDX, this.camDY]; this.camDX = 0; this.camDY = 0; return d; }
   clearPressed() { this.pressed.clear(); }
 }

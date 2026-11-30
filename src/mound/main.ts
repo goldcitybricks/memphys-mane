@@ -15,6 +15,7 @@ import { buildRealWorld, loadReal, realMode, realStreetLabels, REAL_MAP_SCALE, R
 import { BOUNDS, zoneAt, type Zone } from './layout';
 import { Colliders } from './collide';
 import { Input } from './input';
+import { PAD_HELP, Pads } from './pads';
 import { Sound } from './sound';
 import { Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { signTex as signTexture } from './textures';
@@ -513,6 +514,10 @@ async function boot() {
     ? 'LEFT THUMB MOVES (AND DRIVES). DRAG THE RIGHT SIDE TO LOOK. ACTION GETS IN CARS AND TALKS. FIRE SOAKS, SWAP CHANGES BLASTERS. BOARD HOPS ON YOUR SKATEBOARD: JUMP TO OLLIE, FLIP AND GRAB IN THE AIR, LAND ON RAILS TO GRIND. TAP THE LITTLE MAP FOR THE CITY MAP.'
     : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · F FIRE · Q SWAP BLASTER · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP, HOLD Q GRAB (Q ON THE GROUND = MANUAL), A/D IN THE AIR SPIN · SHIFT RUN · R RADIO · H HORN · DRAG TO LOOK · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
   $('startHelp').textContent = help; $('menuHelp').textContent = help;
+  // phones and Bluetooth controllers (a TV has no keyboard: a remote's OK button is the tap browsers want before sound plays)
+  Pads.init(); Pads.note = (big, small = '') => toast(big, small, 2600);
+  $('padHelp').textContent = PAD_HELP;
+  window.addEventListener('keydown', () => Sound.unlock());
 
   let paused = true;
   $('loading').style.display = 'none';
@@ -565,6 +570,7 @@ async function boot() {
     requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     fps = fps * 0.95 + (1 / Math.max(dt, 0.001)) * 0.05;
+    Pads.update(dt);
     Input.poll();
     if (Input.consume('menu')) { if (paused && $('menu').style.display === 'flex') closeMenu(); else if (!paused) openMenu(); }
     if (Input.consume('map')) { if (paused && $('menu').style.display === 'flex') closeMenu(); else if (!paused) openMenu(); }

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#070a1c" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="apple-touch-icon" href="icon-180.png" />
+  <title>MEMPHYS Mane Controller</title>
+  <style>
+    :root { --gold: #f5c542; --goldHi: #fff1a8; --ink: #070a1c; --cream: #f2e6b8; --u: min(1vh, 0.5vw); --sl: max(14px, env(safe-area-inset-left)); --sr: max(14px, env(safe-area-inset-right)); }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: radial-gradient(ellipse at 50% 40%, #1a2040, var(--ink) 70%); color: #fff; font: 800 13px ui-monospace, Menlo, Consolas, monospace; text-transform: uppercase; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+    #pad { position: fixed; inset: 0; }
+    .c { position: absolute; box-sizing: border-box; }
+    /* shoulders */
+    .sh { height: calc(var(--u) * 13); width: calc(var(--u) * 34); border: 3px solid var(--gold); background: rgba(7,10,28,0.6); color: var(--goldHi); display: flex; align-items: center; justify-content: center; font-size: calc(var(--u) * 5); }
+    .l2 { left: var(--sl); top: calc(var(--u) * 3); border-radius: 18px 10px 10px 10px; }
+    .l1 { left: var(--sl); top: calc(var(--u) * 18); border-radius: 10px; }
+    .r2 { right: var(--sr); top: calc(var(--u) * 3); border-radius: 10px 18px 10px 10px; }
+    .r1 { right: var(--sr); top: calc(var(--u) * 18); border-radius: 10px; }
+    .sh small, .face small, .mid small { display: block; font-size: 9px; color: var(--cream); opacity: 0.8; }
+    .sh { flex-direction: column; }
+    /* D-pad: one cross, the thumb's angle picks the direction (diagonals too) */
+    #dpad { width: calc(var(--u) * 40); height: calc(var(--u) * 40); left: calc(var(--sl) + var(--u) * 4); top: calc(var(--u) * 36); }
+    #dpad i { position: absolute; background: #2a3050; border: 3px solid var(--gold); box-sizing: border-box; }
+    #dpad i.v { left: 33%; width: 34%; top: 0; height: 100%; border-radius: 8px; }
+    #dpad i.h { top: 33%; height: 34%; left: 0; width: 100%; border-radius: 8px; }
+    #dpad i.hub { left: 33%; top: 33%; width: 34%; height: 34%; border: none; background: #2a3050; border-radius: 0; }
+    #dpad b { position: absolute; width: 34%; height: 33%; display: flex; align-items: center; justify-content: center; color: var(--goldHi); font-size: calc(var(--u) * 5); }
+    #dpad b.on { background: rgba(245,197,66,0.5); border-radius: 6px; }
+    #dpad .du { left: 33%; top: 0; } #dpad .dd { left: 33%; bottom: 0; } #dpad .dl { left: 0; top: 33%; } #dpad .dr { right: 0; top: 33%; }
+    /* face buttons */
+    #face { width: calc(var(--u) * 44); height: calc(var(--u) * 44); right: calc(var(--sr) + var(--u) * 2); top: calc(var(--u) * 34); }
+    .face { position: absolute; width: 30%; height: 30%; border-radius: 50%; background: #1b2038; border: 3px solid #3a4060; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: calc(var(--u) * 8); line-height: 1; }
+    .face small { position: absolute; top: 100%; margin-top: 2px; white-space: nowrap; font-size: 8px; line-height: 1.2; text-align: center; }
+    .tri { left: 35%; top: 0; color: #4be0a0; } .cir { right: 0; top: 33%; color: #ff5a6a; } .squ { left: 0; top: 33%; color: #ff8ad8; } .crs { left: 35%; top: 64%; color: #6aa8ff; }
+    /* sticks */
+    .stick { width: calc(var(--u) * 36); height: calc(var(--u) * 36); border-radius: 50%; border: 3px solid rgba(245,197,66,0.7); background: radial-gradient(circle, #232842, #0d1124 70%); }
+    .stick i { position: absolute; left: 50%; top: 50%; width: 46%; height: 46%; margin: -23% 0 0 -23%; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #fff1a8, #c99a22); box-shadow: 0 3px 8px rgba(0,0,0,0.6); }
+    .stick small { position: absolute; left: 0; right: 0; bottom: -16px; text-align: center; font-size: 9px; color: var(--cream); opacity: 0.8; }
+    #ls { left: calc(var(--sl) + var(--u) * 46); bottom: calc(var(--u) * 6); }
+    #rs { right: calc(var(--sr) + var(--u) * 46); bottom: calc(var(--u) * 6); }
+    /* middle */
+    .mid { left: 50%; transform: translateX(-50%); }
+    #brand { top: calc(var(--u) * 4); text-align: center; color: var(--goldHi); font-style: italic; font-size: calc(var(--u) * 6); white-space: nowrap; }
+    #status { top: calc(var(--u) * 13); font-size: 11px; color: #5ce1ff; white-space: nowrap; }
+    .pill { width: calc(var(--u) * 20); height: calc(var(--u) * 8); border-radius: 99px; border: 2px solid var(--gold); background: rgba(7,10,28,0.6); color: var(--goldHi); font-size: calc(var(--u) * 3.4); display: flex; align-items: center; justify-content: center; top: calc(var(--u) * 26); }
+    #sel { left: calc(50% - var(--u) * 24); } #sta { left: calc(50% + var(--u) * 4); }
+    .on { background: rgba(245,197,66,0.5) !important; border-color: var(--goldHi) !important; }
+    .face.on { background: rgba(255,255,255,0.25) !important; }
+    /* joining */
+    #join { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgba(7,10,28,0.95); z-index: 5; padding: 20px; text-align: center; }
+    #join h1 { margin: 0; color: var(--goldHi); font-style: italic; font-size: 24px; }
+    #join p { margin: 0; color: var(--cream); font-size: 12px; max-width: 420px; line-height: 1.5; }
+    #code { font: 800 30px ui-monospace, Menlo, monospace; letter-spacing: 8px; width: 190px; text-align: center; text-transform: uppercase; background: #0d1124; color: var(--goldHi); border: 3px solid var(--gold); border-radius: 8px; padding: 6px; user-select: text; -webkit-user-select: text; }
+    #join button { font: 800 15px ui-monospace, Menlo, monospace; color: var(--goldHi); background: transparent; border: 3px solid var(--gold); padding: 10px 24px; min-width: 190px; }
+    #msg { color: #ff9a7a; min-height: 1em; }
+    #rotate { position: fixed; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: var(--ink); color: var(--gold); font-size: 16px; text-align: center; z-index: 9; padding: 24px; }
+    #rotate .phone { width: 40px; height: 70px; border: 4px solid var(--gold); border-radius: 8px; animation: tilt 1.6s ease-in-out infinite; }
+    @keyframes tilt { 0%, 30% { transform: rotate(0deg); } 60%, 100% { transform: rotate(-90deg); } }
+    @media (orientation: portrait) { #rotate { display: flex; } }
+  </style>
+</head>
+<body>
+  <div id="pad">
+    <div class="c sh l2" data-b="6">L2<small>SWAP</small></div>
+    <div class="c sh l1" data-b="4">L1<small>LOOK LEFT</small></div>
+    <div class="c sh r2" data-b="7">R2<small>FIRE</small></div>
+    <div class="c sh r1" data-b="5">R1<small>LOOK RIGHT</small></div>
+    <div class="c" id="dpad" data-dpad="1"><i class="v"></i><i class="h"></i><i class="hub"></i><b class="du">&#9650;</b><b class="dd">&#9660;</b><b class="dl">&#9664;</b><b class="dr">&#9654;</b></div>
+    <div class="c" id="face">
+      <div class="face tri" data-b="3">&#9651;<small>TALK<br>CAR</small></div>
+      <div class="face cir" data-b="1">&#9711;<small>BOARD<br>RADIO</small></div>
+      <div class="face squ" data-b="2">&#9633;<small>RUN<br>HORN</small></div>
+      <div class="face crs" data-b="0">&#10005;<small>JUMP<br>BRAKE</small></div>
+    </div>
+    <div class="c stick" id="ls" data-stick="l"><i></i><small>MOVE</small></div>
+    <div class="c stick" id="rs" data-stick="r"><i></i><small>LOOK</small></div>
+    <div class="c mid" id="brand">MEMPHYS MANE</div>
+    <div class="c mid" id="status">NOT CONNECTED</div>
+    <div class="c pill" id="sel" data-b="8">SELECT</div>
+    <div class="c pill" id="sta" data-b="9">START</div>
+  </div>
+  <div id="join">
+    <h1>MEMPHYS MANE CONTROLLER</h1>
+    <p>TYPE THE 4-LETTER CODE ON THE TV, OR SCAN ITS QR CODE WITH YOUR CAMERA.</p>
+    <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" />
+    <button id="joinBtn">CONNECT</button>
+    <p id="msg"></p>
+  </div>
+  <div id="rotate"><div class="phone"></div><div>TURN YOUR PHONE SIDEWAYS<br />IT'S A CONTROLLER NOW, MANE</div></div>
+  <script type="module" src="/src/pad/main.ts"></script>
+</body>
+</html>
