@@ -522,6 +522,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       let tris: number[][];
       try { tris = THREE.ShapeUtils.triangulateShape(pts, []); } catch { continue; }
       if (a.t === 'w') {
+        if (a.n === 'Court Square Fountain') continue; // courtsquare.ts models this one, with its water inside the basin
         // the water's top: the lowest the surface gets anywhere in it (the river's level, the lake's level)
         let lv = Infinity;
         for (const pt of pts) lv = Math.min(lv, surfaceY(pt.x, pt.y));
@@ -1181,8 +1182,17 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       if (u > 0.4 && u < 0.43) canSpots.push([mx - uz * (r.w / 2 + SW / 2), mz + ux * (r.w / 2 + SW / 2)]);
     }
   }
-  // the river, the harbor and the lakes, for the boats: inside a water area, or out past the riverbank
-  const waters = D.areas.filter((a) => a.t === 'w').map((a) => {
+  // the river, the harbor and the lakes, for the boats and for swimming: inside a water area, or out past the riverbank.
+  // Only water big enough to swim in counts: real swimming pools, and ponds and lakes of 400 m² or more. Fountains,
+  // reflecting pools and the little water features in front of buildings are just for looking at (Jack, 30 Nov 2026)
+  const swimmable = (a: RealData['areas'][number]) => {
+    if (a.n && /fountain|reflect|water feature|cascade/i.test(a.n)) return false;
+    if (a.s === 'swimming' || (a.n && /\bpool\b/i.test(a.n))) return true;
+    let s = 0; const p = a.p, n = p.length / 2;
+    for (let i = 0, j = n - 1; i < n; j = i++) s += p[j * 2] * p[i * 2 + 1] - p[i * 2] * p[j * 2 + 1];
+    return Math.abs(s) / 2 >= 400;
+  };
+  const waters = D.areas.filter((a) => a.t === 'w' && swimmable(a)).map((a) => {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (let k = 0; k < a.p.length; k += 2) { x0 = Math.min(x0, a.p[k]); x1 = Math.max(x1, a.p[k]); z0 = Math.min(z0, a.p[k + 1]); z1 = Math.max(z1, a.p[k + 1]); }
     return { p: a.p, x0, x1, z0, z1 };
