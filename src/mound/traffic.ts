@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { ROADS, SIDEWALK, crossings, signalAt, type Road } from './layout';
 import { animateWalk, makePerson, type CarModel, type CarStyle, type Rig } from './models';
 import { setPose } from './people';
+import { canReact, clearReaction, poseReaction, startReaction, type Reaction } from './reactions';
 import { addRider, isTwo, makeVehicle } from './vehicles';
 import { rng } from './textures';
 import { pickSpec, styleOf } from './roster';
@@ -23,7 +24,7 @@ export interface Car {
 }
 
 export type PedKind = 'resident' | 'skater' | 'fan';
-export interface Ped { kind: PedKind; rig: Rig; road: Road; side: 1 | -1; t: number; dir: 1 | -1; speed: number; x: number; z: number; yaw: number; hop: number; hopX: number; hopZ: number; phase: number; say: number; wet: number; flee: number; down: number; knX: number; knZ: number }
+export interface Ped { rx?: Reaction; kind: PedKind; rig: Rig; road: Road; side: 1 | -1; t: number; dir: 1 | -1; speed: number; x: number; z: number; yaw: number; hop: number; hopX: number; hopZ: number; phase: number; say: number; wet: number; flee: number; down: number; knX: number; knZ: number }
 
 const R = rng(240);
 const KNOCK = 2.6;
@@ -99,9 +100,38 @@ export class Traffic {
     const d = Math.hypot(p.x - fromX, p.z - fromZ) || 1;
     p.knX = (p.x - fromX) / d; p.knZ = (p.z - fromZ) / d;
     p.yaw = Math.atan2(-p.knX, -p.knZ); // facing Mane, so they go over backward
-    p.down = KNOCK; p.wet = 0; p.hop = 0;
+    p.down = KNOCK; p.wet = 0; p.hop = 0; p.rx = undefined;
+    // the Memphis people each take a slap their own way (reactions.ts)
+    if (canReact(p.rig)) { clearReaction(p.rig); p.rx = startReaction(p.rig, 'slap', fromX, fromZ, p.x, p.z, p.yaw); p.down = p.rx.dur; }
+  }
+  // soaked: a stream from a blaster, or a big splash (a balloon, a bucket, anything that bursts)
+  drench(p: Ped, hit: 'spray' | 'splash', fromX: number, fromZ: number) {
+    if (p.down > 0) return;
+    if (!canReact(p.rig)) { p.wet = 1.4; return; }
+    clearReaction(p.rig);
+    const yaw = Math.atan2(fromX - p.x, fromZ - p.z); // they turn to see who did it
+    p.yaw = yaw; p.rx = startReaction(p.rig, hit, fromX, fromZ, p.x, p.z, yaw); p.wet = p.rx.dur;
+  }
+  // one frame of being wet; true while it's still going
+  protected wetStep(p: Ped, dt: number) {
+    p.wet -= dt;
+    if (p.rx) {
+      const y = poseReaction(p.rig, p.rx, p, dt);
+      p.rig.root.position.x = p.x; p.rig.root.position.z = p.z; p.rig.root.rotation.y = y;
+      if (p.wet <= 0) { clearReaction(p.rig); p.flee = p.rx.flee; p.rx = undefined; }
+      return;
+    }
+    p.rig.body.rotation.z = Math.sin(p.wet * 30) * 0.12 * Math.min(1, p.wet);
+    p.rig.armL.rotation.x = p.rig.armR.rotation.x = -2.2;
+    if (p.wet <= 0) { p.rig.body.rotation.z = 0; p.flee = 3; }
   }
   protected tumble(p: Ped, dt: number) {
+    if (p.rx) {
+      const y = poseReaction(p.rig, p.rx, p, dt);
+      p.rig.root.position.x = p.x; p.rig.root.position.z = p.z; p.rig.root.rotation.y = y;
+      if (p.down <= 0) { clearReaction(p.rig); p.flee = p.rx.flee; p.rx = undefined; this.onUp(p); }
+      return;
+    }
     const e = KNOCK - p.down;
     let tilt: number;
     if (e < 0.35) { const k = e / 0.35; tilt = -1.45 * k * k; p.x += p.knX * dt * 3; p.z += p.knZ * dt * 3; setPose(p.rig, 'flinch'); }
@@ -205,14 +235,7 @@ export class Traffic {
         if (p.hop === 0) { p.t = p.road.axis === 'x' ? p.x : p.z; }
         continue;
       }
-      if (p.wet > 0) {
-        // just got soaked: stand there shaking it off, then hurry along
-        p.wet -= dt;
-        p.rig.body.rotation.z = Math.sin(p.wet * 30) * 0.12 * Math.min(1, p.wet);
-        p.rig.armL.rotation.x = p.rig.armR.rotation.x = -2.2;
-        if (p.wet <= 0) { p.rig.body.rotation.z = 0; p.flee = 3; }
-        continue;
-      }
+      if (p.wet > 0) { this.wetStep(p, dt); continue; } // just got soaked: their reaction, then they hurry along
       p.flee = Math.max(0, p.flee - dt);
       p.t += p.dir * p.speed * (p.flee > 0 ? 3 : 1) * dt;
       if (p.t < p.road.a + 4 || p.t > p.road.b - 4) p.dir = (p.dir * -1) as 1 | -1;

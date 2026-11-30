@@ -322,18 +322,26 @@ export class RealTraffic extends Traffic implements StreetNav {
         const ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx);
         if (ahead > 0 && ahead - cl - ol < 2.2 + c.speed * 0.55 && side < cw + r + 0.25) blocked = true;
       };
+      const rc0 = c as RCar & { wait?: number };
       for (const o of others) check(o.x, o.z, Math.max(0.3, o.r), Math.max(0.3, o.r));
       for (const o of this.cars) {
         if (o === c) continue;
         const ox = Math.sin(o.yaw), oz = Math.cos(o.yaw), dot = fx * ox + fz * oz;
         if (dot < -0.5) continue; // oncoming: it's in the other lane, not in our way
+        if ((o.x - c.x) ** 2 + (o.z - c.z) ** 2 > 900) continue;
+        // the other car's real extent along our heading and across it (a car side-on takes its whole length across our lane)
+        const [ol, ow] = footprint(o.model), ca = Math.abs(dot), sa = Math.abs(fx * oz - fz * ox);
+        // jammed in a junction too long (three or four cars each waiting on the next): nose on through the cross
+        // traffic; anything it touches is backed off by unstack
+        if ((rc0.wait ?? 0) > 7 && dot < 0.85) continue;
         if (dot < 0.5) {
-          // crossing paths: if each sees the other ahead, one of them goes first (no standoffs in a junction)
-          const dx = c.x - o.x, dz = c.z - o.z, theySee = dx * ox + dz * oz > 0 && dx * ox + dz * oz < 10 && Math.abs(dx * oz - dz * ox) < 2.2;
-          if (theySee && this.cars.indexOf(o) > this.cars.indexOf(c)) continue;
+          // crossing paths: if each is in the other's way, the one that's waited longer goes first (then the lower
+          // number) and the other holds; if they touch anyway, the one holding is the one backed off (unstack)
+          const dx = c.x - o.x, dz = c.z - o.z, ah = dx * ox + dz * oz, sd = Math.abs(dx * oz - dz * ox);
+          const theySee = ah > 0 && ah - ol - (cl * ca + cw * sa) < 2.2 + o.speed * 0.55 && sd < ow + cl * sa + cw * ca + 0.25;
+          if (theySee && this.first(c, o)) continue;
         }
-        const [ol, ow] = footprint(o.model);
-        check(o.x, o.z, ow, ol);
+        check(o.x, o.z, ol * sa + ow * ca, ol * ca + ow * sa);
       }
       // slow down coming into a junction
       const q0 = this.at(c.ri, c.dr, c.s), left = q0.total - c.s;
@@ -351,6 +359,7 @@ export class RealTraffic extends Traffic implements StreetNav {
           if (toLine < 1.2 && c.speed < 0.4) { rc.waitT = (rc.waitT ?? 0) + dt; if (rc.waitT > 1.2) { rc.stopped = endNode; rc.waitT = 0; } }
         }
       }
+      rc0.wait = blocked && c.speed < 0.5 ? (rc0.wait ?? 0) + dt : 0;
       const target = blocked || c.hold > 0 || c.pull > 0 || (c.spill ?? 0) > 0 ? 0 : limit;
       c.speed += Math.sign(target - c.speed) * Math.min(Math.abs(target - c.speed), (blocked ? 22 : 5) * dt);
       if (blocked && !c.pull && c.speed < 0.5 && now > c.honkAt) { c.honkAt = now + 4000 + Math.random() * 4000; onHonk(c); }
@@ -403,13 +412,7 @@ export class RealTraffic extends Traffic implements StreetNav {
         p.rig.armL.rotation.x = p.rig.armR.rotation.x = -2.6;
         continue;
       }
-      if (p.wet > 0) {
-        p.wet -= dt;
-        p.rig.body.rotation.z = Math.sin(p.wet * 30) * 0.12 * Math.min(1, p.wet);
-        p.rig.armL.rotation.x = p.rig.armR.rotation.x = -2.2;
-        if (p.wet <= 0) { p.rig.body.rotation.z = 0; p.flee = 3; }
-        continue;
-      }
+      if (p.wet > 0) { this.wetStep(p, dt); continue; }
       // fell far behind: walk on in somewhere up ahead
       if ((p.x - this.fx) ** 2 + (p.z - this.fz) ** 2 > pfar2) {
         const l = this.pick(this.pgrid, this.fx, this.fz, this.pedR[1] * 0.45, this.pedR[1]);
@@ -474,6 +477,12 @@ export class RealTraffic extends Traffic implements StreetNav {
     this.separate();
   }
 
+  // which of two cars in each other's way goes first: the one that's been waiting longer, then the lower number
+  private first(c: Car, o: Car) {
+    const wc = (c as { wait?: number }).wait ?? 0, wo = (o as { wait?: number }).wait ?? 0;
+    if (Math.abs(wc - wo) > 0.5) return wc > wo;
+    return this.cars.indexOf(c) < this.cars.indexOf(o);
+  }
   // is there room for a car at this spot on the street
   private clearAt(l: Lane, self?: Car) {
     const q = this.at(l.ri, l.dr, l.s);
@@ -489,10 +498,18 @@ export class RealTraffic extends Traffic implements StreetNav {
       const pen = overlap(a, b); if (pen <= 0) continue;
       // the one behind is the one that has the other in front of it (if both or neither, the later one gives way)
       const aSees = (b.x - a.x) * Math.sin(a.yaw) + (b.z - a.z) * Math.cos(a.yaw) > 0, bSees = (a.x - b.x) * Math.sin(b.yaw) + (a.z - b.z) * Math.cos(b.yaw) > 0;
-      const back = aSees && !bSees ? a : b;
-      for (let k = 0; k < 12 && overlap(a, b) > 0; k++) {
+      const back = aSees && !bSees ? a : bSees && !aSees ? b : this.first(a, b) ? b : a;
+      const other = back === a ? b : a;
+      for (let k = 0; k < 16 && overlap(a, b) > 0; k++) {
         const fx = Math.sin(back.yaw), fz = Math.cos(back.yaw);
         back.x -= fx * 0.4; back.z -= fz * 0.4; back.s = Math.max(0, back.s - 0.4);
+      }
+      // still touching (it had nowhere to back into): slide the two apart sideways on the shortest way out
+      const left = overlap(a, b);
+      if (left > 0) {
+        const [ux, uz] = sepAxis(a, b), sg = (b.x - a.x) * ux + (b.z - a.z) * uz >= 0 ? 1 : -1;
+        a.x -= ux * sg * (left / 2 + 0.05); a.z -= uz * sg * (left / 2 + 0.05); b.x += ux * sg * (left / 2 + 0.05); b.z += uz * sg * (left / 2 + 0.05);
+        other.model.root.position.set(other.x, other.model.root.position.y, other.z);
       }
       back.speed = 0;
       back.model.root.position.set(back.x, back.model.root.position.y, back.z);
@@ -509,7 +526,9 @@ export class RealTraffic extends Traffic implements StreetNav {
       const d = Math.sqrt(d2) || 1e-3, k = (PED_R * 2 - d) / 2, ux = d2 > 1e-6 ? dx / d : 1, uz = d2 > 1e-6 ? dz / d : 0;
       a.x -= ux * k; a.z -= uz * k; b.x += ux * k; b.z += uz * k;
     }
-    for (const p of ps) {
+    // the people on the ground or mid-dodge too: a knockdown or a dive never lands anybody inside a car
+    for (const p of this.peds) {
+      if (!p.rig.root.visible) continue;
       for (const c of this.cars) if ((c.x - p.x) ** 2 + (c.z - p.z) ** 2 < 49) { const [hl, hw] = carSize(c); pushOutBox(p, c.x, c.z, c.yaw, hl, hw, PED_R); }
       for (const o of this.solids) if ((o.x - p.x) ** 2 + (o.z - p.z) ** 2 < 49) pushOutBox(p, o.x, o.z, o.yaw, o.hl, o.hw, PED_R);
       this.C?.resolve(p, PED_R, 0, true);
@@ -535,6 +554,19 @@ function overlap(a: Car, b: Car) {
     if (best <= 0) return best;
   }
   return best;
+}
+// the axis two overlapping cars are pushed apart along (the one with the least overlap)
+function sepAxis(a: Car, b: Car): [number, number] {
+  const [al, aw] = footprint(a.model), [bl, bw] = footprint(b.model);
+  const ax = [Math.sin(a.yaw), Math.cos(a.yaw)], bx = [Math.sin(b.yaw), Math.cos(b.yaw)];
+  let best = Infinity, out: [number, number] = [1, 0];
+  for (const [ux, uz] of [ax, [ax[1], -ax[0]], bx, [bx[1], -bx[0]]]) {
+    const ra = al * Math.abs(ux * ax[0] + uz * ax[1]) + aw * Math.abs(ux * ax[1] - uz * ax[0]);
+    const rb = bl * Math.abs(ux * bx[0] + uz * bx[1]) + bw * Math.abs(ux * bx[1] - uz * bx[0]);
+    const p = ra + rb - Math.abs((b.x - a.x) * ux + (b.z - a.z) * uz);
+    if (p < best) { best = p; out = [ux, uz]; }
+  }
+  return out;
 }
 // is (x, z) within r of a box centered at (cx, cz) heading yaw
 function inside(x: number, z: number, cx: number, cz: number, yaw: number, hl: number, hw: number, r: number) {
