@@ -10,6 +10,7 @@ import { Colliders } from './collide';
 import { buildDowntown } from './downtown';
 import { buildFairgrounds } from './fairgrounds';
 import { buildOrangeMound } from './orangemound';
+import { buildCourtSquare, courtSquareIds } from './courtsquare';
 import { makeTreeKit, type Species } from './trees';
 import { buildControl, type Control } from './signals';
 import { parkAirwaysSigns } from './landmarks';
@@ -490,7 +491,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   setupDecks(D);
   // Beale, the Main Street Mall and South Main dressed as they really look (storefronts, signs, arches, lamp posts)
   let control!: Control;
-  const downtown = buildDowntown(D, C, lowSpec);
+  const downtown = buildDowntown(D, C, lowSpec, courtSquareIds(D));
   root.add(downtown.root);
   // Tiger Lane and the stadium at the Fairgrounds (Liberty Park): the lawn mall, flags, lamps, parking rows, the monument
   const fairgrounds = buildFairgrounds(D, C, lowSpec);
@@ -501,6 +502,9 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // Orange Mound's landmarks from Jack's photos: the welcome sign, Melrose stadium, the community center, the Park Ave houses
   const mound = buildOrangeMound(D, C, lowSpec, A);
   root.add(mound.root);
+  // Court Square downtown, from Jack's aerials: the towers around the square, the square itself
+  const court = buildCourtSquare(D, C, lowSpec, A, downtown.dressed);
+  root.add(court.root);
   // the hand-built places sit on the real ground (pieces they add later are settled as the chunks stream)
   // Uptown / The Pinch and South Memphis: the landmark signs on the first two routes through the fill
   const southUptown = buildSouthUptown(D, C);
@@ -813,7 +817,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       // buildings
       for (const bi of b.bld) {
         if (moon.replaced.has(bi)) continue;
-        if (mound.skip.has(bi)) continue; // remodeled by orangemound.ts
+        if (mound.skip.has(bi) || court.skip.has(bi)) continue; // remodeled by orangemound.ts / courtsquare.ts
         const bd = D.buildings[bi];
         const R = T.rng(bi * 7 + 3);
         if (bd.r === 1 || bd.r === 2) {
@@ -1218,6 +1222,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       fairgrounds.setNight(night);
       moon.setNight(night);
       mound.setNight(night);
+      court.setNight(night);
       southUptown.setNight(night);
       control?.setNight(night);
       for (const [m, c] of [[M.asphalt, '#b0b0b4'], [M.lot, '#c4c4c8'], [M.walk, '#d8d4cc']] as const) {

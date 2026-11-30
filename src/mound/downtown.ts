@@ -416,7 +416,7 @@ function faceFrame(f: Face) {
 // ---------- the build
 export interface Downtown { root: THREE.Group; setNight(n: number): void; dressed: Set<number> }
 
-export function buildDowntown(D: RealData, C: Colliders, lowSpec: boolean): Downtown {
+export function buildDowntown(D: RealData, C: Colliders, lowSpec: boolean, reserve: Set<number> = new Set()): Downtown {
   const root = new THREE.Group(); root.name = 'downtown';
   const spots: { n: string; x: number; z: number; yaw: number }[] = []; root.userData.spots = spots; // where each storefront is (for testing)
   PX = lowSpec ? 14 : 20;
@@ -600,7 +600,7 @@ export function buildDowntown(D: RealData, C: Colliders, lowSpec: boolean): Down
   ];
   if (mallLines.length) {
     D.buildings.forEach((bd, i) => {
-      if (used.has(i) || bd.r === 1 || bd.r === 2) return;
+      if (used.has(i) || reserve.has(i) || bd.r === 1 || bd.r === 2) return;
       const [x, z] = cents[i];
       const q = nearest(mallLines, x, z); if (q.d > 45) return;
       const f = faceToward(bd.p, mallLines); if (!f || nearest(mallLines, (f.ax + f.ex) / 2, (f.az + f.ez) / 2).d > 18) return;
