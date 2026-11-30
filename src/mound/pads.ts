@@ -41,6 +41,7 @@ class PadsImpl {
   private navT = 0;
   private mask = 0; // buttons still held from a menu pick: ignored until let go, so PLAY doesn't also jump
   private host: Host | null = null;
+  private sentMode = '';
   note: (big: string, small?: string) => void = () => {};
   mode: () => string = () => 'foot';
 
@@ -54,6 +55,9 @@ class PadsImpl {
   // call once a frame, before Input.poll()
   update(dt: number) {
     this.readGamepads();
+    // tell the phones when Mane gets in or out of a ride, so their buttons say GAS, REVERSE, EXIT (src/pad/main.ts)
+    const md = this.mode();
+    if (this.host && md !== this.sentMode) { this.sentMode = md; this.host.broadcast({ t: 'mode', m: md }); }
     const all = [...this.phones.values(), ...this.pads];
     let b = this.tapped, lx = 0, ly = 0, rx = 0, ry = 0;
     this.tapped = 0;
@@ -137,6 +141,7 @@ class PadsImpl {
       const host = new Host({
         join: (g) => {
           this.phones.set(g.slot, emptyPad()); this.active = true; this.roster();
+          g.send({ t: 'mode', m: this.mode() });
           this.note(`PHONE ${g.slot} CONNECTED`, 'START PAUSES · SELECT OPENS THE MAP');
           // first phone in: get the QR out of the way so they can press PLAY
           if (this.phones.size === 1) box.style.display = 'none';

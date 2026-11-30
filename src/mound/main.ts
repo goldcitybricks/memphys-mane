@@ -28,7 +28,7 @@ import { useClassicPeople } from './models';
 import { setupGraphics } from './graphics';
 import { AMMO, BLASTERS, CARRY, Water, blasterIcons, makeAmmoCan, makeBlaster, makePack, type AmmoType, type WetHit } from './blasters';
 import { JAM_SPOT, Skater, heightAt, makeBoard } from './skate';
-import { HEAT_MAX, HEAT_TITLES, Heat, nearestRoad, type Unit } from './heat';
+import { HEAT_MAX, HEAT_TITLES, Heat, nearestRoad, type Officer, type Unit } from './heat';
 import { BigMap, type MapIcon } from './bigmap';
 import { ROADS, SIDEWALK, type Road } from './layout';
 import { RAMPS, makeRamp, rampAt, rampY } from './stunts';
@@ -603,7 +603,7 @@ async function boot() {
     const near = (x: number, z: number, r: number) => Math.hypot(P.x - x, P.z - z) < r;
     let prompt = '';
 
-    if (Input.consume('board')) { if (mode === 'foot') boardOn(); else if (mode === 'board') boardOff(); }
+    if (Input.consume('board')) { if (mode === 'foot' && !jack) boardOn(); else if (mode === 'board') boardOff(); }
     if (mode !== 'foot' && wheelOpen) closeWheel(false);
     if (mode === 'board') hyd -= dt * 0.12 * (maneMode > 0 ? 0 : 1);
     gameMin = (gameMin + dt) % 1440;
@@ -622,7 +622,7 @@ async function boot() {
       if (wheelOpen && !Input.touch && Math.hypot(Input.x, Input.y) > 0.5) wheelPick(Input.x, -Input.y);
       if (Input.consume('nextW')) cycleWeapon(1);
       if (Input.consume('prevW')) cycleWeapon(-1);
-      const ix = wheelOpen ? 0 : Input.x, iy = wheelOpen ? 0 : Input.y;
+      const ix = wheelOpen || jack ? 0 : Input.x, iy = wheelOpen || jack ? 0 : Input.y;
       const { fx, fz } = camForward();
       const rx = -fz, rz = fx;
       let mx = fx * iy + rx * ix, mz = fz * iy + rz * ix;
@@ -690,7 +690,8 @@ async function boot() {
         mane.armL.rotation.x = 0;
       }
       if (!P.grounded) { mane.legL.rotation.x = -0.6; mane.legR.rotation.x = 0.4; mane.armL.rotation.x = -2.4; mane.armR.rotation.x = -2.4; }
-      if (!swimming) blasters(dt, now);
+      if (jack) jackStep(dt);
+      else if (!swimming) blasters(dt, now);
 
       // what can I do here?
       const car = nearestCar();
@@ -709,7 +710,7 @@ async function boot() {
       if (vend) prompt = `${vend.what} $${vend.price}`;
       if (near(uncleT.root.position.x, uncleT.root.position.z, 3.2)) prompt = 'TALK TO UNCLE T';
       else if (near(malik.root.position.x, malik.root.position.z, 3.2)) prompt = 'TALK TO MALIK';
-      if (Input.consume('action')) {
+      if (Input.consume('action') && !jack) {
         if (prompt === 'TALK TO UNCLE T') say('UNCLE T', UNCLE_T[tIdx++ % UNCLE_T.length], () => headPos(uncleT.root, 2.4));
         else if (prompt === 'TALK TO MALIK') say('MALIK', MALIK[mIdx++ % MALIK.length], () => headPos(malik.root, 2.1));
         else if (patient && prompt === 'GIVE A COLD ONE') services.help(patient);
@@ -909,8 +910,12 @@ async function boot() {
     showZone(zoneHere(actor.x, actor.z) as Zone);
     $('prompt').style.display = prompt && !(isTouch && mode === 'car') ? 'block' : 'none';
     $('prompt').textContent = (isTouch ? '' : 'E · ') + prompt;
-    $('bAction').textContent = prompt ? (prompt.startsWith('ASK') ? 'RIDE' : prompt.startsWith('HAIL') ? 'HAIL' : prompt.split(' ').slice(0, 2).join(' ')) : mode === 'car' ? '—' : 'TALK';
-    $('bJump').textContent = mode === 'car' ? 'BRAKE' : mode === 'board' ? 'OLLIE' : 'JUMP';
+    // in a ride the buttons say what they do there: the stick reads DRIVE / REVERSE, Action is EXIT, Jump the handbrake
+    const boat = mode === 'car' && isBoat(cur.model.style.kind);
+    document.body.classList.toggle('driving', mode === 'car');
+    if (mode === 'car' && $('stick').dataset.boat !== String(boat)) { $('stick').dataset.boat = String(boat); $('stick').querySelector('.up')!.textContent = boat ? '▲ AHEAD' : '▲ DRIVE'; $('stick').querySelector('.dn')!.textContent = boat ? 'ASTERN ▼' : 'REVERSE ▼'; }
+    $('bAction').textContent = prompt ? (prompt.startsWith('ASK') ? 'RIDE' : prompt.startsWith('HAIL') ? 'HAIL' : prompt.split(' ').slice(0, 2).join(' ')) : mode === 'car' ? 'EXIT' : 'TALK';
+    $('bJump').textContent = mode === 'car' ? 'HAND BRAKE' : mode === 'board' ? 'OLLIE' : 'JUMP';
     $('bSprint').textContent = mode === 'car' ? (cur.lights ? 'SIREN' : 'HORN') : 'RUN';
     $('bRadio').style.display = mode === 'car' ? 'flex' : 'none';
     $('bLookL').style.display = $('bLookR').style.display = mode === 'car' && isTouch && !isTwo(cur.model.style.kind) ? 'flex' : 'none';
@@ -996,7 +1001,10 @@ async function boot() {
       camPos.x += dx; camPos.z += dz;
       shake = Math.max(shake, 0.25);
       Sound.sfx('splash', 0.7, 1.3); Sound.sfx('ding', 0.4, 1.5);
-      toast('SPLASHGATE', `${gt.name} → ${dest.name}`, 1800);
+      // the water washes it all off: every wanted star and every club that was mad at you
+      const hot = heat.level > 0 || heat.units.length > 0, beef = [...crews.beef.values()].some((t) => t > performance.now());
+      heat.clear(); crews.clear();
+      toast('SPLASHGATE', `${gt.name} → ${dest.name}${hot || beef ? ' · WASHED CLEAN: NO STARS, NO BEEF' : ''}`, hot || beef ? 2600 : 1800);
       return;
     }
     if (!gateArmed && near > 7) gateArmed = true;
@@ -1554,7 +1562,7 @@ async function boot() {
   $('zIn').addEventListener('click', () => bigmap.setZoom(bigmap.zoom * 1.5));
   $('zOut').addEventListener('click', () => bigmap.setZoom(bigmap.zoom / 1.5));
   $('zMe').addEventListener('click', () => { const a = actorPos(); if (bigmap.zoom < 2) bigmap.zoom = 2.5; bigmap.center(a.x, a.z); bigmap.draw(); });
-  const LEGEND: [string, string, string][] = [['#fff1a8', '', 'YOU'], ['#d43a3a', 'T', "UNCLE T'S PIT"], ['#b07cff', 'S', 'SKATE JAM'], ['#5ca0ff', 'B', 'BIG BLUE'], ['#5ce1ff', 'M', 'MEMPHYS MACHINE'], ['#ffffff', '+', 'BLASTER'], ['#3a7ae0', 'W', 'CAR WASH'], ['#ff8ad8', 'F', 'FRESH FIT'], ['#3ae07a', 'H', 'HOME'], ['#9fe0ff', '$', 'FOR SALE'], ['#ff7a1a', '^', 'STUNT SPOT'], ['#ff5a1a', '!', 'CALL FOR HELP'], ['#b8e05a', '!', 'LITTERBUG'], ['#c8202a', '9', 'ENGINE 9'], ['#1c9f98', 'L', 'CITY LOOP BUS'], ['#2a6a3a', '~', 'MUD ISLAND LAUNCH'], ['#ff2a2a', '', 'PATROL']];
+  const LEGEND: [string, string, string][] = [['#fff1a8', '', 'YOU'], ['#d43a3a', 'T', "UNCLE T'S PIT"], ['#b07cff', 'S', 'SKATE JAM'], ['#5ca0ff', 'B', 'BIG BLUE'], ['#5ce1ff', 'M', 'MEMPHYS MACHINE'], ['#ffffff', '+', 'BLASTER'], ['#3a7ae0', 'W', 'CAR WASH'], ['#ff8ad8', 'F', 'FRESH FIT'], ['#3ae07a', 'H', 'HOME'], ['#9fe0ff', '$', 'FOR SALE'], ['#ff7a1a', '^', 'STUNT SPOT'], ['#ff5a1a', '!', 'CALL FOR HELP'], ['#b8e05a', '!', 'LITTERBUG'], ['#c8202a', '9', 'ENGINE 9'], ['#1c9f98', 'L', 'CITY LOOP BUS'], ['#2a6a3a', '~', 'MUD ISLAND LAUNCH'], ['#ff2a2a', '', 'PATROL'], ['#7fe6ff', 'G', 'SPLASHGATE · LOSES THE HEAT']];
   $('mapLegend').innerHTML = LEGEND.map(([c, l, n]) => `<span><b style="background:${c}">${l}</b>${n}</span>`).join('');
   function mapIcons(): MapIcon[] {
     const out: MapIcon[] = [];
@@ -1574,6 +1582,7 @@ async function boot() {
     if (mudLaunch) out.push({ x: mudLaunch.x, z: mudLaunch.z, color: '#2a6a3a', letter: '~', r: 6 });
     if (run.on) { const s = run.stops[run.i]; out.push({ x: s.x, z: s.z, color: '#f5c542', letter: '$', r: 8 }); }
     for (const u of heat.units) out.push({ x: u.x, z: u.z, color: u.parked ? '#ff8a8a' : '#ff2a2a', letter: '', r: 4.5, ring: '#2a6aff' });
+    for (const gt of gates) out.push({ x: gt.x, z: gt.z, color: '#7fe6ff', letter: 'G', r: 8, ring: '#1a6aff' });
     return out;
   }
   function refreshMap() {
@@ -2682,8 +2691,8 @@ async function boot() {
       toast('SAVED', `RESTED AT ${h.name} · ${hh < 12 ? 'GOOD MORNING' : hh < 18 ? 'GOOD AFTERNOON' : 'GOOD EVENING'}, MANE`, 2200);
     }, 1300);
   }
-  // you wake up at the last place you rested
-  { const h = homes.find((k) => k.id === save.home && save.owned.includes(k.id)); if (h) { P.x = h.door.x; P.z = h.door.z + 0.01; P.yaw = h.faceYaw; if (save.clock >= 0) gameMin = save.clock; } }
+  // every game starts Downtown on Beale, right by Uncle T at the pit (Jack's call); resting at a home still keeps the clock
+  { const h = homes.find((k) => k.id === save.home && save.owned.includes(k.id)); if (h && save.clock >= 0) gameMin = save.clock; }
   // autosave: progress is written as it happens; this also keeps the clock and the time played
   let autoT = 0;
   function autosave(dt: number) {
@@ -3283,37 +3292,106 @@ async function boot() {
     if (c.aether) say('AETHERCAR', AETHER_RIDE[rIdx++ % AETHER_RIDE.length], () => new THREE.Vector3(v.x, 2.4, v.z), 2600);
     else if (c.spill) { c.spill = 0; c.model.root.rotation.z = 0; c.model.root.position.y = 0; } // a bike lying in the road: its rider is still picking themselves up
     else {
-      // the driver hops out on the curb side and walks off
+      // Mane yanks the driver out of the door he's standing at; they land on the pavement past him (jackStep)
       const rig = makePerson(Math.floor(Math.random() * 9999));
-      const dx = c.x - fz * 1.6, dz = c.z + fx * 1.6;
-      rig.root.position.set(dx, 0, dz); scene.add(rig.root);
-      // some drivers fight for it (club cars always do): they come after you with a water gun (crews.ts)
-      if (!crews.jacked(c.model, rig, dx, dz)) {
+      const dp = doorPos(v), ox = dp.x - v.x, oz = dp.z - v.z, ol = Math.hypot(ox, oz) || 1;
+      const dx = v.x + (ox / ol) * 3.3 - fx * 0.9, dz = v.z + (oz / ol) * 3.3 - fz * 0.9;
+      rig.root.position.set(v.x + (ox / ol) * 0.4, 0.25, v.z + (oz / ol) * 0.4); scene.add(rig.root);
+      Sound.sfx('select', 0.4);
+      traffic.spawn(P.x, P.z); pruneBorrowed(v);
+      startJack(v, rig, dx, dz, null, (inCar) => {
+        // some drivers fight for it (club cars always do): they come after you with a water gun (crews.ts)
+        if (crews.jacked(c.model, rig, dx, dz)) return;
         const side = (c.road.axis === 'x' ? Math.sign(dz - c.road.c) : Math.sign(dx - c.road.c)) as 1 | -1;
         const ped = traffic.addPed(rig, c.road, side || 1, dx, dz);
+        traffic.knock(ped, inCar ? v.x : P.x, inCar ? v.z : P.z);
         say('DRIVER', RIDE[rIdx++ % RIDE.length], () => new THREE.Vector3(ped.x, 2.4, ped.z), 3000);
-      }
+      });
+      return;
     }
     Sound.sfx('select', 0.4);
     // keep the streets busy, and don't let borrowed cars pile up
     traffic.spawn(P.x, P.z);
+    pruneBorrowed(v);
+    enterCar(v);
+  }
+  function pruneBorrowed(v: Veh) {
     const borrowed = vehicles.filter((o) => !o.home && o.taken > 0).sort((a, b) => a.taken - b.taken);
     while (borrowed.length > 5) { const o = borrowed.shift()!; if (o === v) continue; scene.remove(o.model.root); vehicles.splice(vehicles.indexOf(o), 1); }
-    enterCar(v);
+  }
+  // ---------- the carjack: Mane steps to the driver's door, swings it open, reaches in and hauls whoever's
+  // driving out onto the pavement, then hops in. Under a second; nothing else happens on foot meanwhile
+  type Jack = { t: number; dur: number; v: Veh; rig: Rig | null; sx: number; sz: number; ex: number; ez: number; o: Officer | null; after: ((inCar: boolean) => void) | null; mx: number; mz: number; yaw: number };
+  let jack: Jack | null = null;
+  function startJack(v: Veh, rig: Rig | null, ex: number, ez: number, o: Officer | null, after: ((inCar: boolean) => void) | null) {
+    const dp = doorPos(v), ox = dp.x - v.x, oz = dp.z - v.z, ol = Math.hypot(ox, oz) || 1;
+    const mx = v.x + (ox / ol) * 2.1, mz = v.z + (oz / ol) * 2.1;
+    const sx = rig ? rig.root.position.x : v.x, sz = rig ? rig.root.position.z : v.z;
+    const noDoor = isTwo(v.model.style.kind) || isBoat(v.model.style.kind);
+    jack = { t: 0, dur: rig ? 0.95 : 0.45, v, rig, sx, sz, ex, ez, o, after, mx, mz, yaw: Math.atan2(v.x - mx, v.z - mz) };
+    if (!noDoor) { v.door.visible = true; v.door.rotation.y = 0; }
+    Sound.sfx('clang', 0.3, 1.2);
+  }
+  function jackStep(dt: number) {
+    const j = jack!; j.t += dt;
+    const k = Math.min(1, j.t / j.dur), v = j.v;
+    const noDoor = isTwo(v.model.style.kind) || isBoat(v.model.style.kind);
+    // step in to the door, facing the car
+    const step = Math.min(1, j.t / 0.18);
+    P.x += (j.mx - P.x) * step; P.z += (j.mz - P.z) * step; P.yaw = j.yaw;
+    mane.root.position.set(P.x, P.y, P.z); mane.root.rotation.set(0, P.yaw, 0);
+    if (!noDoor) v.door.rotation.y = -Math.min(1, j.t / 0.2) * 0.95;
+    // arms: reach in (0-0.3), then the big two-handed haul back over the shoulder
+    const reach = j.rig ? 0.3 : 0.6;
+    const pull = j.rig ? Math.max(0, Math.min(1, (k - reach) / 0.35)) : 0;
+    const armX = k < reach ? -1.6 * (k / reach) : -1.6 + pull * 2.3;
+    mane.armL.rotation.x = mane.armR.rotation.x = armX;
+    mane.armL.rotation.z = (mane.armL.userData.rz ?? 0) - 0.3; mane.armR.rotation.z = (mane.armR.userData.rz ?? 0) + 0.3;
+    mane.body.rotation.x = k < reach ? 0.25 * (k / reach) : 0.25 - pull * 0.5;
+    mane.legL.rotation.x = -0.35 * pull; mane.legR.rotation.x = 0.25 * pull;
+    if (j.rig) {
+      // the driver: in the seat, then out the door in an arc, spinning around and landing past Mane
+      const r = j.rig.root;
+      if (pull > 0 && !r.userData.yanked) { r.userData.yanked = true; Sound.sfx('whiff', 0.55, 0.8); say('MANE', ['OUT!', 'SCOOT!', 'MY TURN!', 'THANKS FOR WARMING IT UP!'][Math.floor(Math.random() * 4)], () => headPos(mane.root, 2), 1100); }
+      const fly = Math.max(0, Math.min(1, (k - reach - 0.05) / 0.45));
+      const e = fly * fly * (3 - 2 * fly);
+      const x = j.sx + (j.ex - j.sx) * e, z = j.sz + (j.ez - j.sz) * e;
+      r.position.set(x, 0.25 * (1 - e) + Math.sin(e * Math.PI) * 1.1, z);
+      r.rotation.set(Math.sin(e * Math.PI) * 0.9, Math.atan2(j.sx - j.ex, j.sz - j.ez) + e * Math.PI * 0.6, 0);
+      if (j.o) { j.o.x = x; j.o.z = z; j.o.down = Math.max(j.o.down, 1.4); j.o.fall = Math.atan2(j.ex - j.sx, j.ez - j.sz); }
+      if (fly >= 1 && !r.userData.landed) { r.userData.landed = true; Sound.sfx('land', 0.5, 0.8); shake = Math.max(shake, 0.15); }
+    }
+    if (k >= 1) endJack(true);
+  }
+  function endJack(enter: boolean) {
+    const j = jack; if (!j) return; jack = null;
+    if (j.rig && !j.o) { const r = j.rig.root; r.position.set(j.ex, 0, j.ez); r.rotation.set(0, Math.atan2(j.sx - j.ex, j.sz - j.ez), 0); r.userData.yanked = r.userData.landed = undefined; }
+    mane.body.rotation.set(0, 0, 0);
+    j.after?.(enter);
+    if (enter && mode === 'foot' && !bust.on) enterCar(j.v);
+    else { j.v.door.visible = false; j.v.door.rotation.y = 0; }
   }
   // carjacking the patrol: the officer gets pulled out (only an officer is ever in a unit), the car is yours, and the
   // whole department hears about it: one heat level up on the spot
   function takeCruiser(u: Unit) {
+    const inside = !u.officer;
     const o = heat.steal(u);
-    if (!u.officer && o.down <= 0) heat.knock(o, P.x, P.z, 1.8);
+    if (!inside && o.down <= 0) heat.knock(o, P.x, P.z, 1.8);
     const v = addVeh(u.model, u.x, u.z, u.yaw, u.model.style.name ?? 'METRO PATROL');
     v.taken = performance.now(); v.lights = u.lights; v.sirenOn = true;
+    // the officer was still behind the wheel: Mane hauls them out the door (jackStep), same as any driver
+    let ex = o.x, ez = o.z;
+    if (inside) {
+      const dp = doorPos(v), ox = dp.x - v.x, oz = dp.z - v.z, ol = Math.hypot(ox, oz) || 1;
+      ex = v.x + (ox / ol) * 3.3 - Math.sin(v.yaw) * 0.9; ez = v.z + (oz / ol) * 3.3 - Math.cos(v.yaw) * 0.9;
+      o.rig.root.position.set(v.x + (ox / ol) * 0.4, 0.25, v.z + (oz / ol) * 0.4); o.x = o.rig.root.position.x; o.z = o.rig.root.position.z;
+    }
     const up = heat.bump();
     say('OFFICER', ['THAT\'S MY CRUISER!', 'GET OUT OF THE UNIT, MANE!', 'DISPATCH! HE TOOK MY CAR! HE TOOK MY CAR!'][Math.floor(Math.random() * 3)], () => new THREE.Vector3(o.x, 2.2, o.z), 2200);
     toast(`HEAT ${heat.level}`, `YOU TOOK A ${v.name}. ${up ? HEAT_TITLES[up] : 'EVERY UNIT IN THE CITY IS COMING'} · HORN TOGGLES THE SIREN`, 2600);
     Sound.sfx('horn', 0.45, 0.7);
     if (heat.level > save.maxHeat) { save.maxHeat = heat.level; writeSave(save); }
-    enterCar(v);
+    startJack(v, inside ? o.rig : null, ex, ez, inside ? o : null, null);
   }
   let rammed = 0, wipeout = false;
   let driveLook = 0; // -1 looking out the left window, 1 the right, 0 straight ahead
@@ -3751,6 +3829,7 @@ async function boot() {
     for (const w of washes) dot(w.x, w.z, '#3a7ae0', 3);
     for (const h of homes) if (save.owned.includes(h.id)) dot(h.door.x, h.door.z, '#3ae07a', 3.2);
     { const fl = Math.floor(performance.now() / 160) % 2 === 0; for (const u of heat.units) dot(u.x, u.z, fl ? '#ff2a2a' : '#2a6aff', 3.2); }
+    for (const gt of gates) { dot(gt.x, gt.z, '#1a6aff', 4.6); dot(gt.x, gt.z, '#7fe6ff', 3.2); }
     mapG.restore();
     const edge = (x: number, z: number, col: string) => {
       const dx = (x - tx) * MAP_SCALE * k, dz = (z - tz) * MAP_SCALE * k;
@@ -3762,6 +3841,8 @@ async function boot() {
       mapG.beginPath(); mapG.arc(W / 2 + px, H / 2 + pz, 5, 0, Math.PI * 2); mapG.fill(); mapG.stroke();
     };
     if (waypoint) edge(waypoint.x, waypoint.z, '#fff1a8');
+    // with the cops on you, the nearest Splashgate shows on the rim: run for it
+    if (heat.level > 0 && gates.length) { const g = gates.reduce((a, q) => (Math.hypot(q.x - tx, q.z - tz) < Math.hypot(a.x - tx, a.z - tz) ? q : a)); edge(g.x, g.z, '#7fe6ff'); }
     if (run.on) {
       const s = run.stops[run.i];
       const dx = (s.x - tx) * MAP_SCALE * k, dz = (s.z - tz) * MAP_SCALE * k;
