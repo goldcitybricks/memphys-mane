@@ -32,6 +32,8 @@ import { Services, flash, makeEngine } from './city';
 import { FAMILY_NAMES, VEHICLES, isBoat, isTwo, makeVehicle } from './vehicles';
 import { CAT_NAMES, COLLECTIBLE, ROSTER, SPEC, makeFieldhopper, makeHeli, makeParcelHeavy, nearestZone, pickSpec, specOf, styleOf } from './roster';
 import { streetClock } from './traffic';
+import { Crews } from './crews';
+import { Potholes, classicPotholes, realPotholes } from './potholes';
 
 const $ = (id: string) => document.getElementById(id)!;
 const MOUND_SAVE = 'memphys-mane:v1:mound';
@@ -162,6 +164,29 @@ async function boot() {
   const water = new Water(scene, lowSpec);
   const wetLook = new WetLook(scene);
   const save = readSave();
+  // people who soak back: car owners who chase you down, and the neighborhood clubs on their own turf (crews.ts)
+  const crews = new Crews(scene, C, {
+    zone: (x, z) => zoneHere(x, z),
+    arm: (rig, b) => armRig(rig, b),
+    drop: (rig, x, z) => dropCarry(rig, x, z),
+    say: (who, line, pos, ms) => say(who, line, pos, ms),
+    toast: (big, small, ms) => toast(big, small, ms),
+    sfx: (n, vol, rate) => Sound.sfx(n, vol, rate),
+    spray: (x, y, z, dx, dy, dz, sp) => water.shoot(x, y, z, dx, dy, dz, sp, { npc: true, size: 0.06, spread: 0.06 }),
+    soakMane: (n) => hurt(n),
+    soakCar: (n) => { if (mode === 'car') damage(cur, n / (HANDLING[cur.model.style.kind]?.tough ?? 1)); },
+    shove: (dx, dz) => { if (mode === 'foot') { P.x += dx; P.z += dz; C.resolve(P, 0.42); } },
+    wet: (rig) => wetLook.soak(rig),
+    shake: (n) => { shake = Math.max(shake, n); },
+    spots: () => traffic.peds.filter((p) => p.rig.root.visible),
+    cars: () => traffic.cars,
+  }, lowSpec);
+  const crewState = () => ({ mode, x: mode === 'car' ? cur.x : mode === 'board' ? sk.x : P.x, z: mode === 'car' ? cur.z : mode === 'board' ? sk.z : P.z, yaw: P.yaw, car: cur, maneMode: maneMode > 0 });
+  // potholes in the lanes: they add up with the crash damage (potholes.ts)
+  const potholes = new Potholes(scene, REAL && realData ? realPotholes(realData, world.playerSpawn, lowSpec ? 110 : 160) : classicPotholes(ROADS, 30), {
+    damage: (n) => damage(cur, n), flat: () => { if (cur.flat < 0) flatTire(cur, -1); },
+    sfx: (n, vol, rate) => Sound.sfx(n, vol, rate), shake: (n) => { shake = Math.max(shake, n); }, toast: (big, small, ms) => toast(big, small, ms),
+  });
 
   // ---------- post: bloom on the bright bits (lights, chrome, wet spots), desktop only
   let composer: EffectComposer | null = null;
@@ -805,6 +830,8 @@ async function boot() {
       [...services.sirens, ...(mode === 'car' && cur.sirenOn ? [{ x: cur.x, z: cur.z, yaw: cur.yaw }] : [])]);
     streetStep(dt, now);
     world.animate(now / 1000);
+    crews.update(dt, crewState());
+    potholes.update(dt, mode === 'car' && !cur.dead ? cur : null);
 
     // water in the air
     water.update(dt, C, wetHit);
@@ -933,7 +960,7 @@ async function boot() {
     if (hs !== home && realTraffic) { const p = realTraffic.sidewalkAt(hs.x, hs.z); P.x = p.x; P.z = p.z; P.yaw = 0; }
     else { P.x = world.playerSpawn.x; P.z = world.playerSpawn.z; P.yaw = world.playerSpawn.yaw; }
     P.y = 0; C.resolve(P, 0.42);
-    hyd = 100; ice = 0; lowWarned = false;
+    hyd = 100; ice = 0; lowWarned = false; crews.clear();
     if (hs !== home) {
       toast('DEHYDRATED', `THE NURSES AT ${hs.name} HOOKED YOU UP WITH FLUIDS${lost ? ` · -$${lost}` : ''}`, 3500);
       say('NURSE', 'Drink some water, baby! It\'s hot out there.', () => new THREE.Vector3(P.x + 1, 2.4, P.z), 3500);
@@ -2562,6 +2589,7 @@ async function boot() {
     if (!Input.consume('fire') || slapT > 0) return;
     slapT = 0.45; swingT = 0.3;
     Sound.sfx('whiff', 0.4, 1.3);
+    if (crews.slap(P.x, P.z, P.yaw)) return;
     // whoever's closest in front of Mane or the camera
     const { fx, fz } = camForward();
     const mx = Math.sin(P.yaw), mz = Math.cos(P.yaw);
@@ -2818,6 +2846,7 @@ async function boot() {
     const burst = h.power >= 4;
     let struck = false;
     if (services.wet(h.x, h.z, h.y)) return true;
+    if (crews.wet(h.x, h.y, h.z, burst, h.r)) return true;
     for (const k of locals) if (Math.hypot(k.rig.root.position.x - h.x, k.rig.root.position.z - h.z) < (burst ? h.r : 0.55) && h.y < 2.1) {
       if ((soakSaid.get(k) ?? 0) < now) { soakSaid.set(k, now + 3000); say(k.who, k.wet[Math.floor(Math.random() * k.wet.length)], () => headPos(k.rig.root, 2.3), 1800); Sound.sfx('splash', 0.3); }
       return true;
@@ -3014,9 +3043,12 @@ async function boot() {
       const rig = makePerson(Math.floor(Math.random() * 9999));
       const dx = c.x - fz * 1.6, dz = c.z + fx * 1.6;
       rig.root.position.set(dx, 0, dz); scene.add(rig.root);
-      const side = (c.road.axis === 'x' ? Math.sign(dz - c.road.c) : Math.sign(dx - c.road.c)) as 1 | -1;
-      const ped = traffic.addPed(rig, c.road, side || 1, dx, dz);
-      say('DRIVER', RIDE[rIdx++ % RIDE.length], () => new THREE.Vector3(ped.x, 2.4, ped.z), 3000);
+      // some drivers fight for it (club cars always do): they come after you with a water gun (crews.ts)
+      if (!crews.jacked(c.model, rig, dx, dz)) {
+        const side = (c.road.axis === 'x' ? Math.sign(dz - c.road.c) : Math.sign(dx - c.road.c)) as 1 | -1;
+        const ped = traffic.addPed(rig, c.road, side || 1, dx, dz);
+        say('DRIVER', RIDE[rIdx++ % RIDE.length], () => new THREE.Vector3(ped.x, 2.4, ped.z), 3000);
+      }
     }
     Sound.sfx('select', 0.4);
     // keep the streets busy, and don't let borrowed cars pile up
@@ -3478,7 +3510,7 @@ async function boot() {
     heat, addHeat, washes, fits, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; },
     get idleT() { return idleT; }, set idleT(v: number) { idleT = v; },
     makeClassic, ARCHES, wetHit: (h: WetHit) => wetHit(h), get spills() { return spills.length; }, ffSpills: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { updateSpills(0.05); for (const c of traffic.cars) if (c.spill) c.spill = Math.max(0, c.spill - 0.05); } },
-    damage, flatTire, repair, blue, gates, gateStep, blastStep, smokeStep, writtenUp, thirsty, get burnt() { return burnt.size; }, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, fare, rc, tro, get trolley() { return trolley; }, flying, rideHorn, startFare, chime, launchRC, ff3c: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { stage3cStep(0.05); loopStep(0.05); } }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
+    crews, potholes, ffCrews: (sec: number) => { for (let t = 0; t < sec; t += 0.05) crews.update(0.05, crewState()); }, damage, flatTire, repair, blue, gates, gateStep, blastStep, smokeStep, writtenUp, thirsty, get burnt() { return burnt.size; }, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, fare, rc, tro, get trolley() { return trolley; }, flying, rideHorn, startFare, chime, launchRC, ff3c: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { stage3cStep(0.05); loopStep(0.05); } }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
     setTime: (h: number) => { gameMin = h * 60; }, setWeather: (w: Weather) => { weather = w; weatherT = 9999; }, get wet() { return wet; }, set wet(v: number) { wet = v; }, get rainK() { return rainK; }, set rainK(v: number) { rainK = v; cloudK = v; },
     simDrive: (n: number, thr: number, steer: number, hand = false) => { if (hand) Input.press('brake'); for (let i = 0; i < n; i++) { Input.y = thr; Input.x = steer; driveCar(1 / 60); } if (hand) Input.release('brake'); Input.x = 0; Input.y = 0; const c = cur; return { x: +c.x.toFixed(1), z: +c.z.toFixed(1), v: +c.v.toFixed(1), lat: +c.lat.toFixed(2), yaw: +c.yaw.toFixed(2), dmg: Math.round(c.dmg), flat: c.flat, door: +c.doorOpen.toFixed(2), dead: c.dead }; },
   };
