@@ -14,6 +14,8 @@ export interface Control {
   // must a car on this road piece stop at this end (stop sign)
   stopAt(ri: number, end: 'a' | 'b'): boolean;
   update(dt: number): void;
+  // after dark the street-name blades shine a little, the way the reflective sheeting catches the lights
+  setNight(night: number): void;
 }
 
 const ABBR: [RegExp, string][] = [[/\bAvenue\b/, 'Ave'], [/\bStreet\b/, 'St'], [/\bRoad\b/, 'Rd'], [/\bDrive\b/, 'Dr'], [/\bBoulevard\b/, 'Blvd'], [/\bLane\b/, 'Ln'], [/\bParkway\b/, 'Pkwy'], [/\bPlace\b/, 'Pl'], [/\bCove\b/, 'Cv'], [/\bCircle\b/, 'Cir'], [/\bCourt\b/, 'Ct'], [/\bTerrace\b/, 'Ter'], [/\bHighway\b/, 'Hwy'], [/^North /, 'N '], [/^South /, 'S '], [/^East /, 'E '], [/^West /, 'W ']];
@@ -193,6 +195,7 @@ export function buildControl(D: RealData, C: Colliders, lowSpec: boolean): Contr
     }
   });
 
+  let bladeM: THREE.MeshStandardMaterial | null = null;
   // ---------- street-name blades: green, white letters, two on a post at a corner where two named streets meet
   const names: string[] = [], nameIx = new Map<string, number>();
   const blades: { m: THREE.Matrix4; i: number }[] = [];
@@ -207,8 +210,8 @@ export function buildControl(D: RealData, C: Colliders, lowSpec: boolean): Contr
     const x = NX(n) - ax * (rb.w / 2 + 2.2) - bx * (ra.w / 2 + 2.2), z = NZ(n) - az * (rb.w / 2 + 2.2) - bz * (ra.w / 2 + 2.2);
     if (!spot(x, z)) continue;
     if (Math.hypot(x - NX(n), z - NZ(n)) > 40) continue;
-    posts.push(M4(x, 0, z, 0, 1, 1.4, 1));
-    for (const [ri, y, dx, dz] of [[A, 3.25, ax, az], [Bn, 3.58, bx, bz]] as [number, number, number, number][]) {
+    posts.push(M4(x, 0, z, 0, 1, 1.18, 1)); // the post stops under the blades, so it never cuts across the names
+    for (const [ri, y, dx, dz] of [[A, 3.22, ax, az], [Bn, 3.51, bx, bz]] as [number, number, number, number][]) {
       const nm = short(D.roads[ri].n!); let ix = nameIx.get(nm); if (ix === undefined) { ix = names.length; names.push(nm); nameIx.set(nm, ix); }
       blades.push({ m: M4(x, y, z, yawOf(-dz, dx)), i: ix }); // the blade runs along its street
     }
@@ -230,15 +233,18 @@ export function buildControl(D: RealData, C: Colliders, lowSpec: boolean): Contr
         g.fillText(nm, x + CW / 2, y + CHh / 2 + 1);
       });
     });
-    const g = plate(1.9, 0.27);
+    // a thin blade with the name on both faces (each reads the right way round from its own side); the edges are plain green
+    const g = new THREE.BoxGeometry(1.9, 0.27, 0.025);
+    const uvs = g.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < 16; i++) uvs.setXY(i, 0.006, 0.5);
     const off = new Float32Array(blades.length * 2);
     blades.forEach((b, k) => { off[k * 2] = (b.i % COLS) / COLS; off[k * 2 + 1] = 1 - (Math.floor(b.i / COLS) + 1) * CHh / H; });
     g.setAttribute('uvOff', new THREE.InstancedBufferAttribute(off, 2));
-    const m = new THREE.MeshStandardMaterial({ map: atlas, roughness: 0.5 });
+    const m = new THREE.MeshStandardMaterial({ map: atlas, emissive: '#ffffff', emissiveMap: atlas, emissiveIntensity: 0.06, roughness: 0.5 });
+    bladeM = m;
     const su = 1 / COLS, sv = CHh / H;
     m.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 uvOff;')
-        .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = vMapUv * vec2(${su.toFixed(6)}, ${sv.toFixed(6)}) + uvOff;`);
+        .replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = vMapUv * vec2(${su.toFixed(6)}, ${sv.toFixed(6)}) + uvOff;\nvEmissiveMapUv = vMapUv;`);
     };
     m.customProgramCacheKey = () => 'blade-atlas';
     inst(g, m, blades.map((b) => b.m));
@@ -250,6 +256,7 @@ export function buildControl(D: RealData, C: Colliders, lowSpec: boolean): Contr
     root,
     light(node, fx, fz) { const X = xOf.get(node); return X ? lightFor(X, fx, fz) : null; },
     stopAt(ri, end) { const r = D.roads[ri] as { sa?: number; sb?: number }; return !!(end === 'a' ? r.sa : r.sb); },
+    setNight(night) { if (bladeM) bladeM.emissiveIntensity = 0.06 + night * 0.5; },
     update(dt) {
       clock += dt;
       if (!lampIM) return;

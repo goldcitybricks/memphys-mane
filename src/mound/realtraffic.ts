@@ -4,13 +4,14 @@
 // is moved to a street up ahead (out past the fog), so the blocks you're on always feel alive.
 import * as THREE from 'three';
 import { ROADS } from './layout';
-import { animateWalk, type Rig } from './models';
+import { animateWalk, type CarModel, type Rig } from './models';
 import { addRider, isTwo, makeVehicle } from './vehicles';
 import { rng } from './textures';
 import { pickStyle, Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { REAL_ZONES, type RealData } from './real';
 import { nearestZone } from './roster';
 import type { Pt, StreetNav } from './nav';
+import type { Colliders } from './collide';
 
 const R = rng(901);
 const SW = 2.6; // sidewalk width, as drawn by the real map
@@ -19,7 +20,10 @@ const VMAX = [0, 15, 13.5, 12, 10, 6, 0];
 
 interface Lane { ri: number; dr: 1 | -1; s: number } // a road, which way along it, and how far along
 type RCar = Car & Lane & { off: number };
-type RPed = Ped & Lane;
+type RPed = Ped & Lane & { lat?: number; waitT?: number };
+// something solid people walk around: a car's footprint (center, heading, half length, half width)
+export interface Solid { x: number; z: number; yaw: number; hl: number; hw: number }
+const PED_R = 0.32; // how much room one person takes up
 
 export class RealTraffic extends Traffic implements StreetNav {
   fx = 0; fz = 0; // where Mane is: the crowd is kept around here
@@ -32,8 +36,10 @@ export class RealTraffic extends Traffic implements StreetNav {
   private grid = new Map<number, Lane[]>(); // 100 m cells → spots on drivable streets
   private pgrid = new Map<number, Lane[]>(); // the same for sidewalks
   private carR: [number, number]; private pedR: [number, number];
+  // the cars that aren't traffic (yours, the parked ones, the police), set each frame so people walk around them
+  solids: Solid[] = [];
 
-  constructor(scene: THREE.Scene, private D: RealData, nCars: number, nPeds: number, dress: (i: number) => { kind: PedKind; rig: Rig }, lowSpec: boolean, start: { x: number; z: number }) {
+  constructor(scene: THREE.Scene, private D: RealData, nCars: number, nPeds: number, dress: (i: number) => { kind: PedKind; rig: Rig }, lowSpec: boolean, start: { x: number; z: number }, private C?: Colliders) {
     super(scene, 0, 0, dress);
     this.fx = start.x; this.fz = start.z;
     this.carR = lowSpec ? [40, 200] : [40, 260];
@@ -46,7 +52,7 @@ export class RealTraffic extends Traffic implements StreetNav {
       for (let k = 1; k < L.length; k++) L[k] = L[k - 1] + Math.hypot(r.p[k * 2] - r.p[k * 2 - 2], r.p[k * 2 + 1] - r.p[k * 2 - 1]);
       this.len.push(L);
       const total = L[L.length - 1];
-      if (r.k >= 1 && r.k <= 5 && total > 1) {
+      if (r.k >= 1 && r.k <= 5 && total > 1 && !(r.k === 5 && this.throughWall(r.p))) {
         this.drivable[i] = 1; this.drive[r.a].push(i); if (r.b !== r.a) this.drive[r.b].push(i);
         if (r.k <= 4) for (let s = 15; s < total - 10; s += 35) this.cell(this.grid, r, i, s);
       }
@@ -62,6 +68,15 @@ export class RealTraffic extends Traffic implements StreetNav {
       const p = this.addPed(rig, ROADS[0], R() < 0.5 ? 1 : -1, NaN, NaN);
       p.kind = kind; if (kind === 'skater') p.speed = 3 + R();
     }
+  }
+  // a service drive whose middle runs into a building (OSM draws some through garages and loading docks): no cars on it
+  private throughWall(p: number[]) {
+    if (!this.C) return false;
+    for (let k = 0; k + 3 < p.length; k += 2) {
+      const x0 = p[k], z0 = p[k + 1], x1 = p[k + 2], z1 = p[k + 3], n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 3));
+      for (let i = 0; i <= n; i++) if (this.C.inWall(x0 + ((x1 - x0) * i) / n, z0 + ((z1 - z0) * i) / n, 0.9)) return true;
+    }
+    return false;
   }
   private cell(g: Map<number, Lane[]>, r: { p: number[] }, ri: number, s: number) {
     const q = this.at(ri, 1, s);
@@ -108,7 +123,9 @@ export class RealTraffic extends Traffic implements StreetNav {
   }
   override spawn(fx = NaN, fz = NaN): Car {
     const cx = Number.isNaN(fx) ? this.fx : fx, cz = Number.isNaN(fz) ? this.fz : fz;
-    const l = this.pick(this.grid, cx, cz, Number.isNaN(fx) ? 20 : this.carR[1] * 0.42, this.carR[1]) ?? { ri: this.firstDrivable(), dr: 1, s: 1 };
+    let l: Lane | null = null;
+    for (let k = 0; k < 8 && !l; k++) { const t = this.pick(this.grid, cx, cz, Number.isNaN(fx) ? 20 : this.carR[1] * 0.42, this.carR[1]); if (t && (this.clearAt(t) || k === 7)) l = t; }
+    l ??= { ri: this.firstDrivable(), dr: 1, s: 1 };
     // who's on this street: the district, the street's own name and the hour pick the ride
     const q = this.at(l.ri, l.dr, l.s);
     const style = pickStyle(this.n++, nearestZone(REAL_ZONES, q.x, q.z), this.D.roads[l.ri].n ?? '', R);
@@ -285,7 +302,7 @@ export class RealTraffic extends Traffic implements StreetNav {
       // fell far behind Mane: move it to a street up ahead
       if (c.hold <= 0 && !(c.spill ?? 0) && (c.x - this.fx) ** 2 + (c.z - this.fz) ** 2 > far2) {
         const l = this.pick(this.grid, this.fx, this.fz, this.carR[1] * 0.42, this.carR[1]);
-        if (l) { this.place(c, l); continue; }
+        if (l && this.clearAt(l, c)) { this.place(c, l); continue; }
       }
       for (const s of sirens) {
         const dx = c.x - s.x, dz = c.z - s.z;
@@ -297,13 +314,15 @@ export class RealTraffic extends Traffic implements StreetNav {
       c.lane += (wantLane - c.lane) * Math.min(1, dt * 2.5);
       const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
       let blocked = false;
-      const check = (x: number, z: number, r: number) => {
+      const [cl, cw] = footprint(c.model);
+      // bumper to bumper: hold back a couple of meters plus a bit more the faster we're going
+      const check = (x: number, z: number, r: number, ol: number) => {
         const dx = x - c.x, dz = z - c.z;
-        if (dx * dx + dz * dz > 144) return;
+        if (dx * dx + dz * dz > 900) return;
         const ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx);
-        if (ahead > 0 && ahead < 10 && side < 1.6 + r) blocked = true;
+        if (ahead > 0 && ahead - cl - ol < 2.2 + c.speed * 0.55 && side < cw + r + 0.25) blocked = true;
       };
-      for (const o of others) check(o.x, o.z, o.r);
+      for (const o of others) check(o.x, o.z, Math.max(0.3, o.r), Math.max(0.3, o.r));
       for (const o of this.cars) {
         if (o === c) continue;
         const ox = Math.sin(o.yaw), oz = Math.cos(o.yaw), dot = fx * ox + fz * oz;
@@ -313,7 +332,8 @@ export class RealTraffic extends Traffic implements StreetNav {
           const dx = c.x - o.x, dz = c.z - o.z, theySee = dx * ox + dz * oz > 0 && dx * ox + dz * oz < 10 && Math.abs(dx * oz - dz * ox) < 2.2;
           if (theySee && this.cars.indexOf(o) > this.cars.indexOf(c)) continue;
         }
-        check(o.x, o.z, 0.6);
+        const [ol, ow] = footprint(o.model);
+        check(o.x, o.z, ow, ol);
       }
       // slow down coming into a junction
       const q0 = this.at(c.ri, c.dr, c.s), left = q0.total - c.s;
@@ -347,20 +367,30 @@ export class RealTraffic extends Traffic implements StreetNav {
       }
       c.t = c.s; c.dir = c.dr;
       const q = this.at(c.ri, c.dr, c.s);
-      const px = q.x - q.dz * c.lane, pz = q.z + q.dx * c.lane, pyaw = Math.atan2(q.dx, q.dz);
+      let px = q.x - q.dz * c.lane, pz = q.z + q.dx * c.lane;
+      const pyaw = Math.atan2(q.dx, q.dz);
+      const two = isTwo(c.model.style.kind);
+      if (this.C) {
+        // keep the whole body out of the buildings: nose, middle and tail each pushed clear of any wall
+        const [L, W] = footprint(c.model), hw = W + 0.05, hl = Math.max(0, L - hw);
+        for (let pass = 0; pass < 2; pass++) for (const a of [hl, 0, -hl]) {
+          const t = { x: px + q.dx * a, z: pz + q.dz * a }, ox = t.x, oz = t.z;
+          if (this.C.resolve(t, hw, 0, true).hit) { px += t.x - ox; pz += t.z - oz; }
+        }
+      }
       const k = 1 - Math.exp(-dt * 5);
       c.x += (px - c.x) * k; c.z += (pz - c.z) * k;
       let dy = pyaw - c.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
       c.yaw += dy * (1 - Math.exp(-dt * 6));
       c.bump = Math.max(0, c.bump - dt);
       c.model.root.position.set(c.x, 0, c.z);
-      const two = isTwo(c.model.style.kind);
       if ((c.spill ?? 0) > 0) { c.spill = Math.max(0, c.spill! - dt); const kk = Math.min(1, c.spill! * 2, (6 - c.spill!) * 4); c.model.root.rotation.set(0, c.yaw, 1.3 * kk); c.model.root.position.y = -0.05 * kk; }
       else c.model.root.rotation.set(0, c.yaw, c.bump > 0 ? Math.sin(c.bump * (two ? 14 : 40)) * (two ? 0.2 : 0.05) : 0);
       for (const w of c.model.wheels) w.rotation.x += c.speed * dt / 0.38;
       c.model.brake.color.set(blocked ? '#ff2020' : '#8a1010');
     }
 
+    this.unstack();
     const pfar2 = (this.pedR[1] + 40) ** 2;
     for (const p0 of this.peds) {
       const p = p0 as RPed;
@@ -386,7 +416,32 @@ export class RealTraffic extends Traffic implements StreetNav {
         if (l) { p.ri = l.ri; p.dr = l.dr; p.s = l.s; const q = this.pedSpot(p); p.x = q.x; p.z = q.z; }
       }
       p.flee = Math.max(0, p.flee - dt);
-      p.s += p.speed * (p.flee > 0 ? 3 : 1) * dt;
+      // look ahead along the sidewalk: step aside for people coming the other way (or lying there), fall in behind
+      // slower ones, and wait for a car in the way (then turn back if it doesn't move)
+      const h = this.pedSpot(p), hx = h.dx, hz = h.dz, nx0 = -hz, nz0 = hx;
+      let go = 1, latT = 0;
+      if (p.flee <= 0) {
+        for (const o of this.peds) {
+          if (o === p0 || !o.rig.root.visible || o.hop > 0) continue;
+          const dx = o.x - p.x, dz = o.z - p.z; if (dx * dx + dz * dz > 9) continue;
+          const ahead = dx * hx + dz * hz, side = dx * nx0 + dz * nz0;
+          if (ahead <= 0 || ahead > 2.6 || Math.abs(side) > 0.95) continue;
+          const dot = Math.sin(o.yaw) * hx + Math.cos(o.yaw) * hz;
+          // both keep to their own side; if they're already over there, go round the other way (it works out the same for both)
+          if (o.down > 0 || dot < 0.3) latT = side > 0.15 ? -0.6 : 0.6;
+          else if (ahead < 1.5) go = Math.min(go, Math.max(0, (ahead - 0.8) / 0.7));
+        }
+        const ax = p.x + hx * 0.75, az = p.z + hz * 0.75;
+        let car = false;
+        for (const c of this.cars) if (!car && (c.x - ax) ** 2 + (c.z - az) ** 2 < 49 && inside(ax, az, c.x, c.z, c.yaw, ...carSize(c), PED_R)) car = true;
+        for (const o of this.solids) if (!car && (o.x - ax) ** 2 + (o.z - az) ** 2 < 49 && inside(ax, az, o.x, o.z, o.yaw, o.hl, o.hw, PED_R)) car = true;
+        if (car) {
+          go = 0; p.waitT = (p.waitT ?? 0) + dt;
+          if (p.waitT > 1.6) { p.waitT = 0; p.dr = (-p.dr) as 1 | -1; p.s = Math.max(0, this.len[p.ri][this.len[p.ri].length - 1] - p.s); }
+        } else p.waitT = 0;
+      }
+      p.lat = (p.lat ?? 0) + (latT - (p.lat ?? 0)) * Math.min(1, dt * 3);
+      p.s += p.speed * (p.flee > 0 ? 3 : 1) * go * dt;
       let guard = 0;
       while (guard++ < 4) {
         const total = this.len[p.ri][this.len[p.ri].length - 1];
@@ -397,12 +452,12 @@ export class RealTraffic extends Traffic implements StreetNav {
         if (nx) { p.s -= total; p.ri = nx.ri; p.dr = nx.dr; p.side = (Math.sign(p.side * oldDr * nx.dr) || 1) as 1 | -1; }
         else { p.dr = (-p.dr) as 1 | -1; p.s = 0; } // turn around and head back
       }
-      const q = this.pedSpot(p);
-      p.x += (q.x - p.x) * Math.min(1, dt * 3); p.z += (q.z - p.z) * Math.min(1, dt * 3);
+      const q = this.pedSpot(p), tx = q.x - q.dz * p.lat, tz = q.z + q.dx * p.lat;
+      p.x += (tx - p.x) * Math.min(1, dt * 3); p.z += (tz - p.z) * Math.min(1, dt * 3);
       p.yaw = Math.atan2(q.dx, q.dz);
-      p.phase += dt * p.speed * (p.flee > 0 ? 11 : 5);
+      p.phase += dt * p.speed * (p.flee > 0 ? 11 : 5) * go;
       if (p.kind === 'skater') { p.rig.legL.rotation.x = 0.25; p.rig.legR.rotation.x = -0.25; p.rig.body.rotation.z = Math.sin(p.phase * 0.2) * 0.06; }
-      else animateWalk(p.rig, p.phase, p.flee > 0 ? 1.4 : 1, 0.04);
+      else animateWalk(p.rig, p.phase, (p.flee > 0 ? 1.4 : 1) * go, 0.04);
       p.rig.root.position.set(p.x, 0, p.z);
       p.rig.root.rotation.y = p.yaw;
       if (threat) {
@@ -416,5 +471,83 @@ export class RealTraffic extends Traffic implements StreetNav {
         }
       }
     }
+    this.separate();
   }
+
+  // is there room for a car at this spot on the street
+  private clearAt(l: Lane, self?: Car) {
+    const q = this.at(l.ri, l.dr, l.s);
+    return !this.cars.some((o) => o !== self && (o.x - q.x) ** 2 + (o.z - q.z) ** 2 < 14 * 14);
+  }
+  // no two cars ever sit inside each other: any pair still overlapping (a pile-up, a merge, a turn into a queue)
+  // has the one behind backed off along its street until there's daylight between them
+  private unstack() {
+    const cs = this.cars as RCar[];
+    for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) {
+      const a = cs[i], b = cs[j];
+      if ((a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 100) continue;
+      const pen = overlap(a, b); if (pen <= 0) continue;
+      // the one behind is the one that has the other in front of it (if both or neither, the later one gives way)
+      const aSees = (b.x - a.x) * Math.sin(a.yaw) + (b.z - a.z) * Math.cos(a.yaw) > 0, bSees = (a.x - b.x) * Math.sin(b.yaw) + (a.z - b.z) * Math.cos(b.yaw) > 0;
+      const back = aSees && !bSees ? a : b;
+      for (let k = 0; k < 12 && overlap(a, b) > 0; k++) {
+        const fx = Math.sin(back.yaw), fz = Math.cos(back.yaw);
+        back.x -= fx * 0.4; back.z -= fz * 0.4; back.s = Math.max(0, back.s - 0.4);
+      }
+      back.speed = 0;
+      back.model.root.position.set(back.x, back.model.root.position.y, back.z);
+    }
+  }
+  // nobody ends up inside anybody: any two people still overlapping are pushed apart, and anyone standing in a
+  // car's footprint or a wall is pushed out of it
+  private separate() {
+    const ps = this.peds.filter((p) => p.rig.root.visible && p.hop <= 0 && p.down <= 0);
+    const D2 = (PED_R * 2) ** 2;
+    for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
+      const a = ps[i], b = ps[j], dx = b.x - a.x, dz = b.z - a.z, d2 = dx * dx + dz * dz;
+      if (d2 >= D2) continue;
+      const d = Math.sqrt(d2) || 1e-3, k = (PED_R * 2 - d) / 2, ux = d2 > 1e-6 ? dx / d : 1, uz = d2 > 1e-6 ? dz / d : 0;
+      a.x -= ux * k; a.z -= uz * k; b.x += ux * k; b.z += uz * k;
+    }
+    for (const p of ps) {
+      for (const c of this.cars) if ((c.x - p.x) ** 2 + (c.z - p.z) ** 2 < 49) { const [hl, hw] = carSize(c); pushOutBox(p, c.x, c.z, c.yaw, hl, hw, PED_R); }
+      for (const o of this.solids) if ((o.x - p.x) ** 2 + (o.z - p.z) ** 2 < 49) pushOutBox(p, o.x, o.z, o.yaw, o.hl, o.hw, PED_R);
+      this.C?.resolve(p, PED_R, 0, true);
+      p.rig.root.position.x = p.x; p.rig.root.position.z = p.z;
+    }
+  }
+}
+
+// a car's half length and half width
+const carSize = (c: Car): [number, number] => footprint(c.model);
+// a vehicle's half length and half width
+export const footprint = (m: CarModel): [number, number] => [Math.max(0.8, m.length / 2), Math.max(0.35, m.width / 2)];
+// how far two cars' footprints overlap (0 or less when they don't): the smallest push on any of the four axes
+function overlap(a: Car, b: Car) {
+  const [al, aw] = footprint(a.model), [bl, bw] = footprint(b.model);
+  const ax = [Math.sin(a.yaw), Math.cos(a.yaw)], bx = [Math.sin(b.yaw), Math.cos(b.yaw)];
+  const dx = b.x - a.x, dz = b.z - a.z;
+  let best = Infinity;
+  for (const [ux, uz] of [ax, [ax[1], -ax[0]], bx, [bx[1], -bx[0]]]) {
+    const ra = al * Math.abs(ux * ax[0] + uz * ax[1]) + aw * Math.abs(ux * ax[1] - uz * ax[0]);
+    const rb = bl * Math.abs(ux * bx[0] + uz * bx[1]) + bw * Math.abs(ux * bx[1] - uz * bx[0]);
+    best = Math.min(best, ra + rb - Math.abs(dx * ux + dz * uz));
+    if (best <= 0) return best;
+  }
+  return best;
+}
+// is (x, z) within r of a box centered at (cx, cz) heading yaw
+function inside(x: number, z: number, cx: number, cz: number, yaw: number, hl: number, hw: number, r: number) {
+  const fx = Math.sin(yaw), fz = Math.cos(yaw), dx = x - cx, dz = z - cz;
+  return Math.abs(dx * fx + dz * fz) < hl + r && Math.abs(dx * fz - dz * fx) < hw + r;
+}
+// push a circle out of a box through its nearest side
+export function pushOutBox(p: { x: number; z: number }, cx: number, cz: number, yaw: number, hl0: number, hw0: number, r: number) {
+  const fx = Math.sin(yaw), fz = Math.cos(yaw), dx = p.x - cx, dz = p.z - cz;
+  const lf = dx * fx + dz * fz, ls = dx * fz - dz * fx, hl = hl0 + r, hw = hw0 + r;
+  if (Math.abs(lf) >= hl || Math.abs(ls) >= hw) return false;
+  const pf = hl - Math.abs(lf), pw = hw - Math.abs(ls);
+  if (pf < pw) { p.x += fx * pf * Math.sign(lf || 1); p.z += fz * pf * Math.sign(lf || 1); }
+  else { p.x += fz * pw * Math.sign(ls || 1); p.z += -fx * pw * Math.sign(ls || 1); }
+  return true;
 }

@@ -918,6 +918,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       storeMat.emissiveIntensity = 0.08 + night * 1.1;
       lampPoolMat.opacity = night * 0.7; lampHeadMat.emissiveIntensity = night * 3;
       downtown.setNight(night);
+      control?.setNight(night);
       for (const [m, c] of [[M.asphalt, '#b0b0b4'], [M.lot, '#c4c4c8'], [M.walk, '#d8d4cc']] as const) {
         m.roughness = 1 - wet * 0.72; m.color.set(c).multiplyScalar(1 - wet * 0.35);
         m.userData.rmap ??= m.roughnessMap;

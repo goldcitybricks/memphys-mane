@@ -7,7 +7,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { buildWorld, MAP_SCALE, setMapScale } from './world';
-import { RealTraffic } from './realtraffic';
+import { footprint, RealTraffic } from './realtraffic';
 import { WetLook } from './wetlook';
 import { buildRealWorld, loadReal, realMode, realStreetLabels, REAL_MAP_SCALE, REAL_ZONES, type RealData } from './real';
 import { BOUNDS, zoneAt, type Zone } from './layout';
@@ -155,7 +155,7 @@ async function boot() {
     return { kind, rig };
   };
   // on the real map, a crowd of cars and walkers is kept busy around Mane on the real streets
-  const realTraffic = REAL && realData ? new RealTraffic(scene, realData, lowSpec ? 32 : 64, lowSpec ? 40 : 76, dress, lowSpec, world.playerSpawn) : null;
+  const realTraffic = REAL && realData ? new RealTraffic(scene, realData, lowSpec ? 32 : 64, lowSpec ? 40 : 76, dress, lowSpec, world.playerSpawn, C) : null;
   const traffic: Traffic = realTraffic ?? new Traffic(scene, lowSpec ? 12 : 20, lowSpec ? 24 : 40, dress);
   const control = (world as { control?: { update(dt: number): void; light(n: number, fx: number, fz: number): 'g' | 'y' | 'r' | null; stopAt(ri: number, e: 'a' | 'b'): boolean } }).control ?? null;
   if (realTraffic && control) realTraffic.ctl = control;
@@ -789,6 +789,12 @@ async function boot() {
     wetLook.update(dt);
     if (realTraffic) { realTraffic.fx = mode === 'car' ? cur.x : mode === 'board' ? sk.x : P.x; realTraffic.fz = mode === 'car' ? cur.z : mode === 'board' ? sk.z : P.z; }
     control?.update(dt);
+    if (realTraffic) {
+      // people walk around the cars that aren't traffic: yours (unless you're driving it at them), the parked ones, the police
+      realTraffic.solids.length = 0;
+      for (const v of vehicles) if (v.model.root.visible && !(v === cur && mode === 'car' && Math.abs(v.v) > 2)) { const [hl, hw] = footprint(v.model); realTraffic.solids.push({ x: v.x, z: v.z, yaw: v.yaw, hl, hw }); }
+      for (const u of heat.units) if (Math.abs(u.v) < 2) { const [hl, hw] = footprint(u.model); realTraffic.solids.push({ x: u.x, z: u.z, yaw: u.yaw, hl, hw }); }
+    }
     traffic.update(dt, others,
       (c: Car) => { if (Math.hypot(c.x - P.x, c.z - P.z) < 30) { Sound.sfx(c.aether ? 'recalc' : 'horn', 0.25, c.aether ? 1.3 : 1); say(c.aether ? 'AETHERCAR' : 'DRIVER', c.aether ? 'RECALCULATING...' : 'MOVE, MANE!', () => new THREE.Vector3(c.x, 2.4, c.z), 1800); } },
       (p) => { if (Math.random() < 0.6) say('', DODGE[Math.floor(Math.random() * DODGE.length)], () => new THREE.Vector3(p.x, 2.4, p.z), 1400); }, threat,
@@ -3289,6 +3295,7 @@ async function boot() {
       if (!out) { toast('NOT HERE', 'STEER TO THE DOCK OR THE SHORE TO GET OUT', 1400); return; }
       d = out;
     }
+    else d = exitSpot(v, d);
     mode = 'foot'; mane.root.visible = true; P.x = d.x; P.z = d.z; P.yaw = v.yaw - Math.PI / 2; P.y = groundAt(d.x, d.z);
     C.resolve(P, 0.42);
     $('speedo').style.display = 'none';
@@ -3296,6 +3303,23 @@ async function boot() {
     void Sound.music('music_pitstop', 0.18);
     v.v = 0; v.lat = 0; v.door.visible = false; v.doorOpen = 0; v.model.brake.emissiveIntensity = 0.6; v.model.brake.color.set('#8a1010');
     showWeapon();
+  }
+  // where Mane steps out: the driver's door if it's clear, else the other side, else out the back; never into a
+  // wall, another car or somebody on the sidewalk
+  function exitSpot(v: Veh, d: { x: number; z: number }) {
+    const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), [hl, hw] = footprint(v.model), o = hw + 0.6;
+    const tries = [{ x: v.x + fz * o + fx * 0.3, z: v.z - fx * o + fz * 0.3 }, { x: v.x - fz * o + fx * 0.3, z: v.z + fx * o + fz * 0.3 }, { x: v.x - fx * (hl + 0.7), z: v.z - fz * (hl + 0.7) }, { x: v.x + fx * (hl + 0.7), z: v.z + fz * (hl + 0.7) }];
+    const clear = (p: { x: number; z: number }) => {
+      if (C.inWall(p.x, p.z, 0.42)) return false;
+      const near = (x: number, z: number, yaw: number, m: CarModel) => { const [a, b] = footprint(m), dx = p.x - x, dz = p.z - z, f = Math.sin(yaw), g = Math.cos(yaw); return Math.abs(dx * f + dz * g) < a + 0.42 && Math.abs(dx * g - dz * f) < b + 0.42; };
+      if (vehicles.some((w) => w !== v && w.model.root.visible && near(w.x, w.z, w.yaw, w.model))) return false;
+      if (traffic.cars.some((c) => near(c.x, c.z, c.yaw, c.model))) return false;
+      return true;
+    };
+    const ok = tries.find(clear) ?? d;
+    // shoo anybody standing right there
+    for (const q of traffic.peds) { const dx = q.x - ok.x, dz = q.z - ok.z, dd = Math.hypot(dx, dz); if (dd < 0.8 && q.hop <= 0 && q.down <= 0) { const k = (0.8 - dd) / (dd || 1); q.x += (dd ? dx : 1) * k; q.z += (dd ? dz : 0) * k; } }
+    return ok;
   }
   function pushOut(p: { x: number; z: number }, cx: number, cz: number, yaw: number, r: number) {
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
