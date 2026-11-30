@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { Colliders } from './collide';
 import { buildDowntown } from './downtown';
+import { buildFairgrounds } from './fairgrounds';
 import { buildOrangeMound } from './orangemound';
 import { makeTreeKit, type Species } from './trees';
 import { buildControl, type Control } from './signals';
@@ -463,6 +464,9 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   let control!: Control;
   const downtown = buildDowntown(D, C, lowSpec);
   root.add(downtown.root);
+  // Tiger Lane and the stadium at the Fairgrounds (Liberty Park): the lawn mall, flags, lamps, parking rows, the monument
+  const fairgrounds = buildFairgrounds(D, C, lowSpec);
+  root.add(fairgrounds.root);
   // Moon Studio (Sun Studio in the game), Union at Marshall: a hand-built landmark that replaces its OSM block
   const moon = buildMoonStudio(D, C, lowSpec);
   root.add(moon.root);
@@ -1083,6 +1087,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       storeMat.emissiveIntensity = 0.08 + night * 1.1;
       lampPoolMat.opacity = night * 0.7; lampHeadMat.emissiveIntensity = night * 3;
       downtown.setNight(night);
+      fairgrounds.setNight(night);
       moon.setNight(night);
       mound.setNight(night);
       control?.setNight(night);
