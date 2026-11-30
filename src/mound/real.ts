@@ -130,40 +130,128 @@ const PYR = new THREE.Color(0.62, 0.66, 0.72);
 const col = (h: string) => new THREE.Color(h);
 
 // ---------- facades: a photo wall with windows painted on, tiled across the wall in world meters
-// one texture covers COLS x ROWS window bays; every bay is BW meters wide and BH tall
-interface Facade { map: THREE.Texture; lit: THREE.Texture; bw: number; bh: number; cols: number; rows: number }
-function facade(base: HTMLImageElement | null, kind: 'brick' | 'stucco' | 'glass' | 'siding', seed: number): Facade {
+// one texture covers COLS x ROWS window bays; every bay is BW meters wide and BH tall. Each facade also gets a
+// normal map (recessed windows, raised sills, lintels, trim and belt courses, the photo's own mortar and grain)
+// and a roughness map (glass is smooth, so it picks up the sky), so the walls read as having depth in the sun.
+interface Facade { map: THREE.Texture; lit: THREE.Texture; nor: THREE.Texture; rough: THREE.Texture; bw: number; bh: number; cols: number; rows: number }
+type FacKind = 'brick' | 'stucco' | 'glass' | 'siding';
+function facade(base: HTMLImageElement | null, kind: FacKind, seed: number, style = 0): Facade {
   const cols = 4, rows = 4, S = 128;
   const W = cols * S, H = rows * S;
   const R = T.rng(seed);
-  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d')!;
-  const l = document.createElement('canvas'); l.width = W; l.height = H; const lg = l.getContext('2d')!;
+  const mk = () => { const cv = document.createElement('canvas'); cv.width = W; cv.height = H; return [cv, cv.getContext('2d', { willReadFrequently: true })!] as const; };
+  const [c, g] = mk(), [l, lg] = mk(), [hc, hg] = mk(), [rc, rg] = mk();
   lg.fillStyle = '#000'; lg.fillRect(0, 0, W, H);
-  if (kind === 'glass') { g.fillStyle = '#9aa0a8'; g.fillRect(0, 0, W, H); }
+  // roughness: walls rough, glass smooth (green channel is what three reads)
+  rg.fillStyle = 'rgb(0,235,0)'; rg.fillRect(0, 0, W, H);
+  if (kind === 'glass') { g.fillStyle = style ? '#7a8088' : '#9aa0a8'; g.fillRect(0, 0, W, H); }
   else if (base) { for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) g.drawImage(base, (i * W) / 4, (j * H) / 4, W / 4 + 1, H / 4 + 1); }
   else { g.fillStyle = '#b08070'; g.fillRect(0, 0, W, H); }
-  for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
-    const x0 = i * S, y0 = j * S;
-    let wx: number, wy: number, ww: number, wh: number;
-    if (kind === 'glass') { wx = x0 + 6; wy = y0 + 18; ww = S - 12; wh = S - 30; }
-    else if (kind === 'siding') { wx = x0 + 34; wy = y0 + 26; ww = 60; wh = 74; }
-    else { wx = x0 + 30; wy = y0 + 22; ww = 68; wh = 80; }
-    if (kind === 'siding' && (i + j) % 2 === 1) continue; // houses: fewer windows
-    // trim and sill
-    g.fillStyle = kind === 'glass' ? '#5a6068' : kind === 'brick' ? '#d8d0c0' : '#f0ece2'; g.fillRect(wx - 4, wy - 4, ww + 8, wh + 8);
-    g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(wx - 4, wy + wh + 4, ww + 8, 3);
-    const gr = g.createLinearGradient(wx, wy, wx + ww, wy + wh);
-    if (kind === 'glass') { gr.addColorStop(0, '#9ec0dc'); gr.addColorStop(0.5, '#3a5a7a'); gr.addColorStop(1, '#22384e'); }
-    else { gr.addColorStop(0, '#9fb8d0'); gr.addColorStop(0.45, '#3a4a60'); gr.addColorStop(1, '#1e2836'); }
-    g.fillStyle = gr; g.fillRect(wx, wy, ww, wh);
-    if (kind !== 'glass') { g.fillStyle = kind === 'brick' ? '#d8d0c0' : '#f0ece2'; g.fillRect(wx, wy + wh / 2 - 2, ww, 4); g.fillRect(wx + ww / 2 - 2, wy, 4, wh); }
-    else { g.fillStyle = '#5a6068'; g.fillRect(wx + ww / 2 - 1, wy, 2, wh); }
-    // at night some windows are lit
-    if (R() < 0.42) { lg.fillStyle = R() < 0.7 ? '#ffd890' : '#c8e0ff'; lg.fillRect(wx, wy, ww, wh); }
+  if (kind === 'siding') {
+    // clapboards: a shadow line under every board
+    g.fillStyle = 'rgba(0,0,0,0.13)'; for (let y = 0; y < H; y += 10) g.fillRect(0, y + 8, W, 2);
+    g.fillStyle = 'rgba(255,255,255,0.08)'; for (let y = 0; y < H; y += 10) g.fillRect(0, y, W, 2);
+  }
+  // the height map starts from the photo's own light and dark (mortar sits back, bricks stand out)
+  {
+    const d = g.getImageData(0, 0, W, H).data, im = hg.createImageData(W, H), o = im.data;
+    const k = kind === 'glass' ? 0 : kind === 'siding' ? 0.18 : 0.32;
+    for (let i = 0; i < d.length; i += 4) { const v = 128 + ((d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) - 128) * k; o[i] = o[i + 1] = o[i + 2] = v; o[i + 3] = 255; }
+    hg.putImageData(im, 0, 0);
+    if (kind === 'siding') { hg.fillStyle = 'rgba(0,0,0,0.25)'; for (let y = 0; y < H; y += 10) hg.fillRect(0, y + 8, W, 2); }
+  }
+  const both = (fill: string, h: number, x: number, y: number, w: number, hh: number) => { g.fillStyle = fill; g.fillRect(x, y, w, hh); hg.fillStyle = `rgb(${h},${h},${h})`; hg.fillRect(x, y, w, hh); };
+  const trimC = kind === 'glass' ? '#5a6068' : kind === 'brick' ? (style === 2 ? '#c8bca8' : '#d8d0c0') : kind === 'siding' ? '#f4f0e6' : '#f0ece2';
+  const SHUT = ['#2a3a2a', '#1e2a3e', '#4a2a22', '#2a2a2a', '#3a4a5a'];
+  const shutC = SHUT[Math.floor(R() * SHUT.length)];
+  if (kind === 'glass') {
+    // a curtain wall: floor-to-floor glass between spandrel bands and mullions
+    for (let j = 0; j < rows; j++) {
+      const y0 = j * S;
+      both(style ? '#3e444c' : '#5a6068', 175, 0, y0, W, 16);
+      const gr = g.createLinearGradient(0, y0 + 16, 0, y0 + S);
+      gr.addColorStop(0, style ? '#8aa8c0' : '#a8c8e0'); gr.addColorStop(0.5, '#3a5a7a'); gr.addColorStop(1, '#22384e');
+      g.fillStyle = gr; g.fillRect(0, y0 + 16, W, S - 16); hg.fillStyle = 'rgb(70,70,70)'; hg.fillRect(0, y0 + 16, W, S - 16);
+      rg.fillStyle = 'rgb(0,30,0)'; rg.fillRect(0, y0 + 16, W, S - 16);
+      for (let x = 0; x < W; x += style ? 32 : 64) both(style ? '#3e444c' : '#5a6068', 165, x, y0 + 16, 3, S - 16);
+      for (let i = 0; i < cols; i++) {
+        // what's behind the glass: ceiling lights, a few blinds pulled
+        const x0 = i * S;
+        g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(x0, y0 + 18, S, 6);
+        if (R() < 0.35) { g.fillStyle = 'rgba(220,220,210,0.35)'; g.fillRect(x0 + 4, y0 + 18, S - 8, 20 + R() * 40); }
+        if (R() < 0.45) { lg.fillStyle = R() < 0.6 ? '#fff0c8' : '#d8e8ff'; lg.fillRect(x0 + 3, y0 + 18, S - 6, S - 20); }
+      }
+      // a sky reflection sweeping across
+      const sh = g.createLinearGradient(0, y0, W, y0 + S); sh.addColorStop(0, 'rgba(255,255,255,0.0)'); sh.addColorStop(0.5, 'rgba(255,255,255,0.12)'); sh.addColorStop(1, 'rgba(255,255,255,0.0)');
+      g.fillStyle = sh; g.fillRect(0, y0 + 16, W, S - 16);
+    }
+  } else {
+    // belt courses between the floors on the older brick and stucco blocks
+    const belt = kind !== 'siding' && (style === 1 || R() < 0.4);
+    if (belt) for (let j = 0; j < rows; j++) both(kind === 'brick' ? '#cfc6b4' : '#e4ddcc', 185, 0, j * S + S - 7, W, 7);
+    for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+      const x0 = i * S, y0 = j * S;
+      let wx: number, wy: number, ww: number, wh: number;
+      if (kind === 'siding') { wx = x0 + 34; wy = y0 + 26; ww = 60; wh = 74; }
+      else if (kind === 'brick' && style === 2) { wx = x0 + 18; wy = y0 + 16; ww = 92; wh = 92; } // warehouse: big multi-pane
+      else { wx = x0 + 30; wy = y0 + 22; ww = 68; wh = 80; }
+      if (kind === 'siding' && (i + j) % 2 === 1) continue; // houses: fewer windows
+      const arch = kind === 'brick' && (style === 1 || style === 2) && j < rows - 1;
+      // grime streaking down from the sill
+      const st = g.createLinearGradient(0, wy + wh + 6, 0, wy + wh + 46); st.addColorStop(0, 'rgba(20,16,12,0.22)'); st.addColorStop(1, 'rgba(20,16,12,0)');
+      g.fillStyle = st; g.fillRect(wx + 4, wy + wh + 6, ww - 8, 40);
+      // the opening: trim, a deep reveal (it sits back in the wall), the glass, the sill and a lintel or arch
+      both(trimC, 190, wx - 5, wy - 5, ww + 10, wh + 10);
+      if (arch) { g.fillStyle = trimC; g.beginPath(); g.ellipse(wx + ww / 2, wy, ww / 2 + 5, 22, 0, Math.PI, 0); g.fill(); hg.fillStyle = 'rgb(195,195,195)'; hg.beginPath(); hg.ellipse(wx + ww / 2, wy, ww / 2 + 5, 22, 0, Math.PI, 0); hg.fill(); }
+      both('rgba(0,0,0,0)', 60, wx, wy, ww, wh);
+      const gr = g.createLinearGradient(wx, wy, wx + ww, wy + wh);
+      gr.addColorStop(0, '#9fb8d0'); gr.addColorStop(0.45, '#3a4a60'); gr.addColorStop(1, '#1e2836');
+      g.fillStyle = gr; g.fillRect(wx, wy, ww, wh);
+      if (arch) { g.beginPath(); g.ellipse(wx + ww / 2, wy, ww / 2, 17, 0, Math.PI, 0); g.fill(); hg.fillStyle = 'rgb(60,60,60)'; hg.beginPath(); hg.ellipse(wx + ww / 2, wy, ww / 2, 17, 0, Math.PI, 0); hg.fill(); }
+      rg.fillStyle = 'rgb(0,25,0)'; rg.fillRect(wx, wy, ww, wh);
+      // at night some windows are lit (and what's in the window shows against the light)
+      const on = R() < 0.42;
+      if (on) { lg.fillStyle = R() < 0.7 ? '#ffd890' : '#c8e0ff'; lg.fillRect(wx, wy, ww, wh); }
+      // inside: blinds, curtains, a pulled shade, or just dark
+      const ins = R();
+      if (ins < 0.25) { g.fillStyle = 'rgba(230,224,206,0.55)'; lg.fillStyle = 'rgba(0,0,0,0.45)'; for (let y = wy + 2; y < wy + wh * (0.4 + R() * 0.5); y += 4) { g.fillRect(wx + 2, y, ww - 4, 2); if (on) lg.fillRect(wx + 2, y + 2, ww - 4, 1); } }
+      else if (ins < 0.45) { const cc = ['rgba(160,40,40,0.6)', 'rgba(230,220,190,0.65)', 'rgba(60,90,140,0.6)', 'rgba(200,170,90,0.6)'][Math.floor(R() * 4)]; g.fillStyle = cc; g.fillRect(wx + 2, wy + 2, ww * 0.26, wh - 4); g.fillRect(wx + ww * 0.74 - 2, wy + 2, ww * 0.26, wh - 4); if (on) { lg.fillStyle = 'rgba(120,40,20,0.6)'; lg.fillRect(wx + 2, wy + 2, ww * 0.26, wh - 4); lg.fillRect(wx + ww * 0.74 - 2, wy + 2, ww * 0.26, wh - 4); } }
+      else if (ins < 0.6) { g.fillStyle = 'rgba(226,214,180,0.75)'; g.fillRect(wx + 2, wy + 2, ww - 4, wh * (0.2 + R() * 0.4)); }
+      // sash bars (four panes, or many in a warehouse window)
+      const bars = kind === 'brick' && style === 2 ? [3, 4] : [1, 1];
+      lg.fillStyle = '#000';
+      for (let q = 1; q <= bars[0]; q++) { both(trimC, 150, wx + (ww * q) / (bars[0] + 1) - 2, wy, 4, wh); lg.fillRect(wx + (ww * q) / (bars[0] + 1) - 2, wy, 4, wh); }
+      for (let q = 1; q <= bars[1]; q++) { both(trimC, 150, wx, wy + (wh * q) / (bars[1] + 1) - 2, ww, 4); lg.fillRect(wx, wy + (wh * q) / (bars[1] + 1) - 2, ww, 4); }
+      // a glint
+      g.fillStyle = 'rgba(255,255,255,0.14)'; g.beginPath(); g.moveTo(wx + 4, wy + 2); g.lineTo(wx + ww * 0.45, wy + 2); g.lineTo(wx + 4, wy + wh * 0.55); g.fill();
+      // the sill sticks out (it catches light on top, throws a shadow under), the lintel above
+      both(kind === 'siding' ? trimC : '#e4dccb', 240, wx - 9, wy + wh + 3, ww + 18, 6);
+      g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(wx - 9, wy + wh + 9, ww + 18, 4);
+      if (!arch && kind !== 'siding') { both(kind === 'brick' ? '#cbbfa8' : '#e8e2d4', 215, wx - 9, wy - 14, ww + 18, 9); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(wx - 9, wy - 5, ww + 18, 3); }
+      // shutters on houses and some stucco
+      if (kind === 'siding' || (kind === 'stucco' && style === 1)) for (const sx of [wx - 5 - 18, wx + ww + 5]) { both(shutC, 175, sx, wy - 2, 18, wh + 4); g.fillStyle = 'rgba(0,0,0,0.25)'; for (let y = wy; y < wy + wh; y += 6) g.fillRect(sx + 2, y, 14, 2); }
+      // a window AC unit now and then
+      if (kind !== 'siding' && R() < 0.12) { both('#c8c8c4', 235, wx + ww * 0.25, wy + wh - 22, ww * 0.5, 22); lg.fillStyle = '#000'; lg.fillRect(wx + ww * 0.25, wy + wh - 22, ww * 0.5, 22); g.fillStyle = 'rgba(0,0,0,0.35)'; for (let x = wx + ww * 0.27; x < wx + ww * 0.73; x += 5) g.fillRect(x, wy + wh - 18, 2, 14); }
+    }
+    // a little weathering across the whole wall
+    for (let k = 0; k < 40; k++) { const x = R() * W, y = R() * H, rr = 10 + R() * 40; const gg = g.createRadialGradient(x, y, 0, x, y, rr); gg.addColorStop(0, `rgba(40,30,20,${0.05 + R() * 0.06})`); gg.addColorStop(1, 'rgba(40,30,20,0)'); g.fillStyle = gg; g.fillRect(x - rr, y - rr, rr * 2, rr * 2); }
+  }
+  // the normal map from the height map (canvas y runs down, the texture's v runs up)
+  const nc = document.createElement('canvas'); nc.width = W; nc.height = H;
+  {
+    const h = hg.getImageData(0, 0, W, H).data, ng = nc.getContext('2d')!, im = ng.createImageData(W, H), o = im.data;
+    const at = (x: number, y: number) => h[(((y + H) % H) * W + ((x + W) % W)) * 4];
+    const k = 2.2 / 255 * (kind === 'siding' ? 2.2 : 3.5);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const dx = (at(x + 1, y) - at(x - 1, y)) * k, dy = (at(x, y + 1) - at(x, y - 1)) * k;
+      let nx = -dx, ny = dy, nz = 1; const L = Math.hypot(nx, ny, nz); nx /= L; ny /= L; nz /= L;
+      const i = (y * W + x) * 4; o[i] = (nx * 0.5 + 0.5) * 255; o[i + 1] = (ny * 0.5 + 0.5) * 255; o[i + 2] = (nz * 0.5 + 0.5) * 255; o[i + 3] = 255;
+    }
+    ng.putImageData(im, 0, 0);
   }
   const tx = (cv: HTMLCanvasElement, srgb: boolean) => { const t = new THREE.CanvasTexture(cv); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; };
-  const bw = kind === 'siding' ? 3.2 : kind === 'glass' ? 3.6 : 4, bh = kind === 'siding' ? 3 : kind === 'glass' ? 3.8 : 3.6;
-  return { map: tx(c, true), lit: tx(l, true), bw, bh, cols, rows };
+  const bw = kind === 'siding' ? 3.2 : kind === 'glass' ? 3.6 : kind === 'brick' && style === 2 ? 4.6 : 4, bh = kind === 'siding' ? 3 : kind === 'glass' ? 3.8 : kind === 'brick' && style === 2 ? 4.2 : 3.6;
+  return { map: tx(c, true), lit: tx(l, true), nor: tx(nc, false), rough: tx(rc, false), bw, bh, cols, rows };
 }
 
 // ---------- storefronts: the ground floor of every building on a commercial street. One atlas of 8 shops
@@ -227,6 +315,16 @@ const ROOF_COLORS = ['#4a4a4e', '#3a3a3e', '#5a4a40', '#4a3a34', '#3e4a40', '#5a
 const BRICK_TINTS = ['#ffffff', '#f0e0d8', '#e0d0c8', '#d8c8b8', '#fff0e0'];
 const STUCCO_TINTS = ['#f0e8d8', '#e8dcc8', '#d8d0c0', '#f0e0c8', '#e0e4e8'];
 
+// walls get darker toward the ground (splash-back, dirt and the shade of the street), the way old city walls look
+function grimy<T extends THREE.MeshStandardMaterial>(m: T): T {
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying float vGrimeY;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGrimeY = (modelMatrix * vec4(transformed, 1.0)).y;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vGrimeY;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= mix(0.6, 1.0, smoothstep(0.0, 2.2, vGrimeY)) * mix(0.93, 1.0, smoothstep(0.0, 9.0, vGrimeY));');
+  };
+  m.customProgramCacheKey = () => 'grimy';
+  return m;
+}
+
 export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World & { stream(x: number, z: number): void; credit: string; control: Control } {
   const root = new THREE.Group();
   const C = new Colliders();
@@ -265,6 +363,9 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   const FAC = {
     brick: facade(A.surf.brick.color, 'brick', 11), brick2: facade(A.surf.brick.color, 'brick', 12),
     stucco: facade(A.surf.stucco.color, 'stucco', 13), glass: facade(null, 'glass', 14), siding: facade(A.surf.siding.color, 'siding', 15),
+    // more styles: arched brick with belt courses, an old brick warehouse with big many-paned windows, shuttered stucco, a darker tinted tower
+    brickArch: facade(A.surf.brick.color, 'brick', 16, 1), warehouse: facade(A.surf.brick.color, 'brick', 17, 2),
+    stucco2: facade(A.surf.stucco.color, 'stucco', 18, 1), glass2: facade(null, 'glass', 19, 1),
   };
   // ---------- night lights: sodium street lamps with warm pools on the road (the pools fade in at dusk)
   const poolTex = (() => {
@@ -279,7 +380,29 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   const propMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.1 });
   const wireMat = new THREE.LineBasicMaterial({ color: '#1e1e22' });
   const ST = storefronts();
-  const storeMat = new THREE.MeshStandardMaterial({ map: ST.map, emissive: '#ffffff', emissiveMap: ST.lit, emissiveIntensity: 0.08, roughness: 0.55, metalness: 0.1 });
+  // street wear on the asphalt: manhole covers, storm drain grates, oil stains and patched cuts (one atlas, 4 across)
+  const decalMat = (() => {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d')!;
+    const R = T.rng(77);
+    // manhole: an iron disc with a raised grid and a rim
+    g.save(); g.translate(64, 64);
+    g.fillStyle = '#2a2826'; g.beginPath(); g.arc(0, 0, 60, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#4a4642'; g.beginPath(); g.arc(0, 0, 52, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#2e2c2a'; g.lineWidth = 3; for (let k = -44; k <= 44; k += 11) { g.beginPath(); g.moveTo(k, -Math.sqrt(52 * 52 - k * k)); g.lineTo(k, Math.sqrt(52 * 52 - k * k)); g.stroke(); g.beginPath(); g.moveTo(-Math.sqrt(52 * 52 - k * k), k); g.lineTo(Math.sqrt(52 * 52 - k * k), k); g.stroke(); }
+    g.fillStyle = '#3a3734'; g.beginPath(); g.arc(0, 0, 16, 0, Math.PI * 2); g.fill(); g.fillStyle = '#5a5650'; g.font = 'bold 11px Arial'; g.textAlign = 'center'; g.fillText('MLGW', 0, 4);
+    g.restore();
+    // storm drain: a steel grate in a concrete frame
+    g.fillStyle = '#8a8680'; g.fillRect(132, 30, 120, 68); g.fillStyle = '#1a1816'; g.fillRect(140, 38, 104, 52);
+    g.fillStyle = '#4a4744'; for (let x = 144; x < 244; x += 9) g.fillRect(x, 38, 4, 52); g.fillRect(140, 60, 104, 4);
+    // oil stain: a soft dark blob with a darker core
+    for (let k = 0; k < 7; k++) { const x = 320 + (R() - 0.5) * 40, y = 64 + (R() - 0.5) * 40, r = 20 + R() * 26; const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(14,12,10,0.38)'); gr.addColorStop(1, 'rgba(14,12,10,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); }
+    // a patched trench: darker fresh asphalt, sealed edges, a crack
+    g.fillStyle = 'rgba(28,28,30,0.55)'; g.fillRect(392, 18, 112, 92); g.strokeStyle = 'rgba(12,12,14,0.7)'; g.lineWidth = 3; g.strokeRect(392, 18, 112, 92);
+    g.lineWidth = 1.5; g.beginPath(); g.moveTo(400, 40); g.lineTo(430, 56); g.lineTo(452, 50); g.lineTo(490, 80); g.stroke();
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    return new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, roughness: 0.7, metalness: 0.15, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  })();
+  const storeMat = grimy(new THREE.MeshStandardMaterial({ map: ST.map, emissive: '#ffffff', emissiveMap: ST.lit, emissiveIntensity: 0.08, roughness: 0.55, metalness: 0.1 }));
   const AWN = ['#b8282e', '#1e2c50', '#2f6a4a', '#1a1a1a', '#c86a1a', '#5a1a1a'].map(col);
   // commercial streets (primary, secondary, tertiary and the pedestrian ones), in a 50 m grid for the storefront test
   const shopGrid = new Map<number, number[][]>();
@@ -301,7 +424,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     return d;
   };
   const NOT_SHOPS = /school|church|hospital|academy|elementary|university|college|library|station|museum|temple|ministr|cathedral|chapel|clinic|center|stadium|arena|forum|hall|apartments|tower/i;
-  const wallMat = Object.fromEntries(Object.entries(FAC).map(([k, f]) => [k, new THREE.MeshStandardMaterial({ map: f.map, emissive: '#ffffff', emissiveMap: f.lit, emissiveIntensity: 0, vertexColors: true, roughness: k === 'glass' ? 0.35 : 0.85, metalness: k === 'glass' ? 0.25 : 0 })])) as Record<keyof typeof FAC, THREE.MeshStandardMaterial>;
+  const wallMat = Object.fromEntries(Object.entries(FAC).map(([k, f]) => [k, grimy(new THREE.MeshStandardMaterial({ map: f.map, normalMap: f.nor, normalScale: new THREE.Vector2(1, 1), roughnessMap: f.rough, emissive: '#ffffff', emissiveMap: f.lit, emissiveIntensity: 0, vertexColors: true, roughness: 1, metalness: k.startsWith('glass') ? 0.2 : 0 }))])) as Record<keyof typeof FAC, THREE.MeshStandardMaterial>;
 
   // ---------- the street graph: how wide the widest road at each junction is, and how many roads meet there
   const nN = D.nodes.length / 2;
@@ -398,7 +521,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   function buildChunk(i: number, j: number) {
     const g = new THREE.Group();
     const b = buckets.get(key(i, j));
-    const G = { paved: new Geo(), asphalt: new Geo(), walk: new Geo(), curb: new Geo(), paintW: new Geo(), paintY: new Geo(), rail: new Geo(), gravel: new Geo(), roof: new Geo(), flatRoof: new Geo(), parapet: new Geo(), clutter: new Geo(), store: new Geo(), grass: new Geo() };
+    const G = { paved: new Geo(), asphalt: new Geo(), walk: new Geo(), curb: new Geo(), paintW: new Geo(), paintY: new Geo(), rail: new Geo(), gravel: new Geo(), roof: new Geo(), flatRoof: new Geo(), parapet: new Geo(), clutter: new Geo(), store: new Geo(), grass: new Geo(), decal: new Geo() };
 
     // ---------- rooftops: what you see from the bridges and the tall buildings. AC units, vents, a stair hut, and
     // on the older brick blocks a wooden water tank on legs. Spots are picked inside the outline, clear of the parapet.
@@ -448,7 +571,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       }
       const vents = Math.min(4, Math.floor(area / 400) + 1);
       for (let k = 0; k < vents; k++) { const s = spot(0.4); if (s) G.clutter.cyl(s[0], y, s[1], 0.22, 0.9 + R() * 0.8, 6, col('#8c8e92'), 0.12); }
-    };    const W: Record<string, Geo> = { brick: new Geo(), brick2: new Geo(), stucco: new Geo(), glass: new Geo(), siding: new Geo() };
+    };    const W = Object.fromEntries(Object.keys(FAC).map((k) => [k, new Geo()])) as Record<keyof typeof FAC, Geo>;
     // the ground
     const x0 = i * CH, z0 = j * CH;
     // the ground: grass, or pavement where the buildings crowd together (Downtown, the commercial strips)
@@ -467,6 +590,21 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
           const y = 0.03 + (5 - Math.min(5, r.k)) * 0.002;
           const seg = (a: number[]) => a.slice(k, k + 4);
           ribbon(G.asphalt, seg(L), seg(R), y, 7);
+          // wear on this stretch: manholes, a storm drain at the curb, oil stains in the lanes, a patched cut
+          const ax = r.p[k], az = r.p[k + 1], ex = r.p[k + 2], ez = r.p[k + 3], len = Math.hypot(ex - ax, ez - az);
+          if (len > 6 && r.k <= 5) {
+            const ux = (ex - ax) / len, uz = (ez - az) / len, nx = -uz, nz = ux, Rd = T.rng(ri * 977 + k * 31 + 5), dy = y + 0.006;
+            const decal = (t: number, off: number, w: number, d: number, cell: number) => {
+              const cx2 = ax + ux * t + nx * off, cz2 = az + uz * t + nz * off, a0 = cell / 4, a1 = (cell + 1) / 4;
+              const P = (a: number, b: number) => [cx2 + ux * a + nx * b, dy, cz2 + uz * a + nz * b];
+              G.decal.quad(P(-w / 2, -d / 2), P(w / 2, -d / 2), P(w / 2, d / 2), P(-w / 2, d / 2), [a0, 0], [a1, 0], [a1, 1], [a0, 1], UP);
+            };
+            const pickT = () => 2 + Rd() * (len - 4);
+            if (Rd() < 0.35) decal(pickT(), (Rd() - 0.5) * h, 0.95, 0.95, 0);
+            if (r.k <= 4 && Rd() < 0.45) decal(pickT(), (Rd() < 0.5 ? 1 : -1) * (h - 0.42), 1.0, 0.56, 1);
+            for (let q = Math.floor(Rd() * (len / 9)); q > 0; q--) { const sz = 1.1 + Rd() * 1.3; decal(pickT(), (Rd() < 0.5 ? 1 : -1) * h * (0.35 + Rd() * 0.25), sz * 1.3, sz, 2); }
+            if (Rd() < 0.22) { const w2 = 2 + Rd() * 3; decal(pickT(), (Rd() - 0.5) * h, w2, 1 + Rd() * 1.4, 3); }
+          }
         }
         // sidewalks, curbs and paint: only for the city streets, cut back at the junctions
         if (r.k <= 4 && !r.b2) {
@@ -552,13 +690,14 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
           const P = (a: number, bb: number) => [o.cx + a * c - bb * s, o.cz + a * s + bb * c];
           const hw = o.w / 2, hd = o.d / 2;
           const cs = [P(-hw, -hd), P(hw, -hd), P(hw, hd), P(-hw, hd)];
-          const f = FAC.siding;
+          // a tall block traced as a house (an apartment building) gets a shuttered stucco front, not clapboards
+          const fk: keyof typeof FAC = wallH > 9 ? 'stucco2' : 'siding', f = FAC[fk];
           for (let e = 0; e < 4; e++) {
             const p0 = cs[e], p1 = cs[(e + 1) % 4], len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
             const nx = (p1[1] - p0[1]) / len, nz = -(p1[0] - p0[0]) / len;
             const out = (nx * (p0[0] - o.cx) + nz * (p0[1] - o.cz)) > 0 ? 1 : -1;
             const u1 = len / (f.bw * f.cols), v1 = wallH / (f.bh * f.rows);
-            W.siding.quad([p0[0], 0, p0[1]], [p1[0], 0, p1[1]], [p1[0], wallH, p1[1]], [p0[0], wallH, p0[1]], [0, 0], [u1, 0], [u1, v1], [0, v1], [nx * out, 0, nz * out], tint);
+            W[fk].quad([p0[0], 0, p0[1]], [p1[0], 0, p1[1]], [p1[0], wallH, p1[1]], [p0[0], wallH, p0[1]], [0, 0], [u1, 0], [u1, v1], [0, v1], [nx * out, 0, nz * out], tint);
           }
           if (rise > 0) {
             // ridge along the long side
@@ -572,7 +711,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
                 const n = [-s * sd * rise, hd, c * sd * rise]; const nl = Math.hypot(n[0], n[1], n[2]);
                 G.roof.quad([e0[0], wallH - 0.15, e0[1]], [e1[0], wallH - 0.15, e1[1]], [r1[0], wallH + rise, r1[1]], [r0[0], wallH + rise, r0[1]], [0, 0], [o.w / 3, 0], [o.w / 3, 1.2], [0, 1.2], [n[0] / nl, n[1] / nl, n[2] / nl], rc);
               }
-              for (const sd of [-1, 1]) { const a = P(sd * hw, -hd), bb = P(sd * hw, hd), t = P(sd * hw, 0); W.siding.tri([a[0], wallH, a[1]], [bb[0], wallH, bb[1]], [t[0], wallH + rise, t[1]], [0.05, 0.02], [0.1, 0.02], [0.075, 0.05], [c * sd, 0, s * sd], tint); }
+              for (const sd of [-1, 1]) { const a = P(sd * hw, -hd), bb = P(sd * hw, hd), t = P(sd * hw, 0); W[fk].tri([a[0], wallH, a[1]], [bb[0], wallH, bb[1]], [t[0], wallH + rise, t[1]], [0.05, 0.02], [0.1, 0.02], [0.075, 0.05], [c * sd, 0, s * sd], tint); }
             } else {
               const r0 = P(0, -hd - ov), r1 = P(0, hd + ov);
               for (const sd of [-1, 1]) {
@@ -580,13 +719,15 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
                 const n = [c * sd * rise, hw, s * sd * rise]; const nl = Math.hypot(n[0], n[1], n[2]);
                 G.roof.quad([e0[0], wallH - 0.15, e0[1]], [e1[0], wallH - 0.15, e1[1]], [r1[0], wallH + rise, r1[1]], [r0[0], wallH + rise, r0[1]], [0, 0], [o.d / 3, 0], [o.d / 3, 1.2], [0, 1.2], [n[0] / nl, n[1] / nl, n[2] / nl], rc);
               }
-              for (const sd of [-1, 1]) { const a = P(-hw, sd * hd), bb = P(hw, sd * hd), t = P(0, sd * hd); W.siding.tri([a[0], wallH, a[1]], [bb[0], wallH, bb[1]], [t[0], wallH + rise, t[1]], [0.05, 0.02], [0.1, 0.02], [0.075, 0.05], [-s * sd, 0, c * sd], tint); }
+              for (const sd of [-1, 1]) { const a = P(-hw, sd * hd), bb = P(hw, sd * hd), t = P(0, sd * hd); W[fk].tri([a[0], wallH, a[1]], [bb[0], wallH, bb[1]], [t[0], wallH + rise, t[1]], [0.05, 0.02], [0.1, 0.02], [0.075, 0.05], [-s * sd, 0, c * sd], tint); }
             }
           } else G.flatRoof.flat([cs[0], cs[1], cs[2], cs[3]].map((p) => [p[0], p[1]] as [number, number]), wallH, 4);
           continue;
         }
         // everything else: the real outline, pushed up to its height, a flat roof
-        const kind: keyof typeof FAC = bd.r === 5 || bd.t ? 'stucco' : bd.h >= 40 && R() < 0.6 ? 'glass' : bd.h >= 22 ? (R() < 0.5 ? 'stucco' : 'brick2') : bd.r === 3 ? 'brick' : bd.h >= 9 && R() < 0.5 ? 'stucco' : R() < 0.5 ? 'brick' : R() < 0.6 ? 'brick2' : 'stucco';
+        let kind: keyof typeof FAC = bd.r === 5 || bd.t ? 'stucco' : bd.h >= 40 && R() < 0.6 ? 'glass' : bd.h >= 22 ? (R() < 0.5 ? 'stucco' : 'brick2') : bd.r === 3 ? 'brick' : bd.h >= 9 && R() < 0.5 ? 'stucco' : R() < 0.5 ? 'brick' : R() < 0.6 ? 'brick2' : 'stucco';
+        // spread the newer styles through the same mix, so neighbors on a block rarely match
+        { const v = R(); if (kind === 'glass' && v < 0.45) kind = 'glass2'; else if (kind === 'stucco' && !bd.t && bd.r !== 5 && v < 0.35) kind = 'stucco2'; else if ((kind === 'brick' || kind === 'brick2') && v < 0.5) kind = bd.r === 3 || (bd.h < 16 && v < 0.2) ? 'warehouse' : 'brickArch'; }
         const f = FAC[kind];
         const tint = col(kind === 'stucco' ? STUCCO_TINTS[Math.floor(R() * STUCCO_TINTS.length)] : kind === 'glass' ? '#ffffff' : BRICK_TINTS[Math.floor(R() * BRICK_TINTS.length)]);
         // tiers: [scale about the centre, bottom, top]. Most buildings are one tier; a few
@@ -750,8 +891,8 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     const shadow = !lowSpec;
     const add = (geo: Geo, m: THREE.Material, cast = false) => { if (!geo.empty) g.add(geo.build(m, cast && shadow)); };
     add(G.grass, M.grass); add(G.paved, M.paved); add(G.asphalt, M.asphalt); add(G.walk, M.walk); add(G.curb, M.walk); add(G.paintW, M.paintW); add(G.paintY, M.paintY);
-    add(G.gravel, M.gravel); add(G.rail, M.rail); add(G.roof, M.roof, true); add(G.flatRoof, M.flatRoof); add(G.parapet, M.parapet); add(G.clutter, M.clutter, true); add(G.store, storeMat);
-    for (const k of Object.keys(W)) add(W[k], wallMat[k as keyof typeof FAC], true);
+    add(G.gravel, M.gravel); add(G.rail, M.rail); add(G.roof, M.roof, true); add(G.flatRoof, M.flatRoof); add(G.parapet, M.parapet); add(G.clutter, M.clutter, true); add(G.store, storeMat); add(G.decal, decalMat);
+    for (const k of Object.keys(W) as (keyof typeof FAC)[]) add(W[k], wallMat[k], true);
     // trees: along the neighborhood streets and in the parks
     if (b) addTrees(g, b, i, j);
     return g;
