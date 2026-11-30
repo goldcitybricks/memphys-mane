@@ -17,6 +17,7 @@ import type { RealData } from './real';
 import { G, col, canvas, tex, frame, W, Wd, signedArea, type Fr, type P2 } from './orangemound';
 import { brickCanvas, textTex } from './ballpark';
 import { gridTex } from './sterick';
+import { makeTreeKit } from './trees';
 
 export const FORUM_NAMES = { arena: 'FASTEX FORUM', short: 'FASTEX', team: 'GROWLERS', den: 'GROWLERS DEN', museum: "ROLL 'N SOUL MUSEUM" };
 
@@ -219,15 +220,16 @@ export function buildForum(D: RealData, C: Colliders, lowSpec: boolean): Forum {
     }
     // brick planters with a tree each, low enough to sit on
     const [kc, kg] = canvas(64, 64); brickCanvas(64, 64, '#8e3a2c', kg, 0, 0, 12, 5);
-    const Kg = new G(), leaf = new G();
+    const Kg = new G(), trees: { x: number; z: number; kind: 'oak' | 'magnolia'; scale: number; yaw: number; tint: number }[] = [];
     for (const [a, b] of [[-62, -470], [-62, -490], [-46, -478], [-46, -498], [-30, -470]] as P2[]) {
       const F = LF(a, b, 0, 1);
       Kg.box(F, 0, 0, 0, 7, 0.75, 3.4, undefined, 1); Pt.box(F, 0, 0, 0.75, 7.3, 0.1, 3.7, col('#b9b2a2')); Pt.box(F, 0, 0, 0.85, 6.4, 0.04, 2.8, col('#4a3a28'));
-      const [x, z] = L(a, b); Pt.cyl(x, 0.85, z, 0.12, 0.1, 2.4, 5, col('#5a4630'));
-      leaf.cyl(x, 2.6, z, 0.4, 1.6, 1.4, 7, col('#6e9244')); leaf.cyl(x, 4.0, z, 1.6, 0.2, 2.0, 7, col('#7ea04e'));
+      const [x, z] = L(a, b), q = ((a * 7 + b * 13) % 10 + 10) % 10 / 10; trees.push({ x, z, kind: q < 0.6 ? 'oak' : 'magnolia', scale: 0.85 + q * 0.2, yaw: q * 40, tint: q });
       C.addPoly([...W(F, -3.5, -1.7), ...W(F, 3.5, -1.7), ...W(F, 3.5, 1.7), ...W(F, -3.5, 1.7)], 0.85);
     }
-    root.add(Kg.build(new THREE.MeshStandardMaterial({ map: tex(kc, true), roughness: 0.9 }), shadow), leaf.build(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }), shadow));
+    root.add(Kg.build(new THREE.MeshStandardMaterial({ map: tex(kc, true), roughness: 0.9 }), shadow));
+    // the same leafy trees as the rest of Downtown (trees.ts), growing out of the planters
+    for (const me of makeTreeKit(lowSpec).bake(trees, shadow)) { me.position.y = 0.85; me.updateMatrix(); root.add(me); }
   }
 
   // ---------- the museum building on B.B. King: four floors of red brick, the billboard on the roof

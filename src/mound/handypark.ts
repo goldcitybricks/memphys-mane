@@ -14,6 +14,7 @@ import type { Colliders } from './collide';
 import type { RealData } from './real';
 import { G, col, canvas, tex, frame, W, rng, type Fr, type P2 } from './orangemound';
 import { brickCanvas } from './ballpark';
+import { makeTreeKit } from './trees';
 
 // the ballpark's local frame (a east along Union, b north along B.B. King), and inside it the park's own frame:
 // x runs east along Beale, y runs north from the Beale sidewalk toward Peabody Place (the park is about 62 x 72 m)
@@ -39,11 +40,14 @@ function textCut(t: string, vertical: boolean, color: string, font: string, w: n
   return { map: tex(c), lit: tex(l) };
 }
 
-export interface HandyPark { root: THREE.Group; skip: Set<number>; setNight(n: number): void }
+// floors: raised ground Mane stands on (the lawn, the steps up to it, the stage deck), x,z outline and height
+export interface Floor { p: number[]; h: number }
+export interface HandyPark { root: THREE.Group; skip: Set<number>; floors: Floor[]; setNight(n: number): void }
 
 export function buildHandyPark(D: RealData, C: Colliders, lowSpec: boolean): HandyPark {
   const root = new THREE.Group(); root.name = 'handy-park';
-  if (!has(D)) return { root, skip: new Set(), setNight() {} };
+  if (!has(D)) return { root, skip: new Set(), floors: [], setNight() {} };
+  const floors: Floor[] = [], fl = (x0: number, x1: number, y0: number, y1: number, h: number) => floors.push({ p: [...P(x0, y0), ...P(x1, y0), ...P(x1, y1), ...P(x0, y1)], h });
   const skip = handyParkIds(D), night: [THREE.MeshStandardMaterial, number][] = [], shadow = !lowSpec, r = rng(77);
   const lit = (o: THREE.MeshStandardMaterialParameters, glow = 0.85) => { const m = new THREE.MeshStandardMaterial({ roughness: 0.85, emissive: '#ffffff', emissiveIntensity: 0, ...o }); night.push([m, glow]); return m; };
   const flatM = (f: number, o: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: f, polygonOffsetUnits: f, ...o });
@@ -75,6 +79,9 @@ export function buildHandyPark(D: RealData, C: Colliders, lowSpec: boolean): Han
     root.add(lawn.build(new THREE.MeshStandardMaterial({ map: tex(gc, true), roughness: 1 })));
     walls(Pt, -12, 16, 31.5, 51.5, 0, 0.75, 1, 1, col('#cfc8b6'));
     for (let k = 0; k < 3; k++) Pt.box(PF(2, 30.2 + k * 0.45), 0, 0, 0, 14, 0.25 * (k + 1), 0.45, col('#d8d2c2'));
+    // you walk up the steps onto the lawn (the curb itself is too tall to step)
+    fl(-12, 16, 31.5, 51.5, 0.75);
+    for (let k = 0; k < 3; k++) fl(-5, 9, 29.975 + k * 0.45, k === 2 ? 31.5 : 30.425 + k * 0.45, 0.25 * (k + 1));
     // the statue: a pedestal and the bronze figure with his horn
     const sF = PF(2, 31.6);
     Pt.box(sF, 0, 0, 0.75, 1.9, 0.5, 1.9, col('#b8b0a0')); Pt.box(sF, 0, 0, 1.25, 1.3, 1.6, 1.3, col('#6a6460'));
@@ -105,23 +112,23 @@ export function buildHandyPark(D: RealData, C: Colliders, lowSpec: boolean): Han
     for (const x of [-5, 0, 5]) { const [lx, lz] = P(x + 1, 55); const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.3, 0.5), lit({ color: '#2a2a2a', emissive: '#fff0c0' }, 1.4)); m.position.set(lx, 7.35, lz); root.add(m); }
     const [a2, a3] = [P(11, 69), P(-9, 69)];
     C.addPoly([...a3, ...a2, ...P(11, 61.5), ...P(-9, 61.5)], 7.6);
-    C.addPoly([...P(-9, 52.6), ...P(10, 52.6), ...P(10, 61.5), ...P(-9, 61.5)], 1.2);
+    fl(-8, 10, 52.75, 61.5, 1.2); // the stage deck: jump up onto it
   }
 
   // ---------- trees in planters, black lamp posts, the fence on the Rufus Thomas side
   {
-    const leaf = new G();
+    const trees: { x: number; z: number; kind: 'oak' | 'magnolia'; scale: number; yaw: number; tint: number }[] = [];
     const lampM = lit({ color: '#f2eee0', emissive: '#ffe8b8' }, 1.4);
     for (const y of [6, 13.5, 21]) for (const x of [-9.5, 12.5]) {
       Pt.box(PF(x, y), 0, 0, 0.1, 1.8, 0.12, 1.8, col('#4a3a2a'));
-      const [tx, tz] = P(x, y); Pt.cyl(tx, 0.2, tz, 0.1, 0.08, 2.2, 5, col('#5a4630'));
-      leaf.cyl(tx, 1.8, tz, 0.3, 1.1, 1.0, 7, col('#7a9a4a')); leaf.cyl(tx, 2.8, tz, 1.1, 0.15, 1.6, 7, col('#86a652'));
+      const [tx, tz] = P(x, y), q = r(); trees.push({ x: tx, z: tz, kind: q < 0.7 ? 'oak' : 'magnolia', scale: 0.75 + q * 0.2, yaw: q * 40, tint: (q * 3.7) % 1 });
       const [lx, lz] = P(x + (x < 0 ? -1.6 : 1.6), y + 3);
       Mt.cyl(lx, 0, lz, 0.1, 0.07, 4.6, 6, col('#1a1c1e'));
       const g = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.5, 0.34), lampM); g.position.set(lx, 4.85, lz); root.add(g);
       C.addCircle(tx, tz, 0.9);
     }
-    root.add(leaf.build(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, flatShading: true }), shadow));
+    // the same leafy trees as the rest of Downtown (trees.ts), standing in their planters
+    for (const me of makeTreeKit(lowSpec).bake(trees, shadow)) { me.position.y = 0.16; me.updateMatrix(); root.add(me); }
     // the fence: black bars cut from a texture
     const [fc, fg] = canvas(128, 64); fg.fillStyle = '#16181a'; fg.fillRect(0, 0, 128, 5); fg.fillRect(0, 54, 128, 5); for (let x = 2; x < 128; x += 8) fg.fillRect(x, 0, 3, 64);
     const Fg = new G(); const fA = P(31, 29), fB = P(31, 62); Fg.wall(fA, fB, 0, 1.8, NS[1], 0, 33 / 2, 0, 1);
@@ -144,5 +151,5 @@ export function buildHandyPark(D: RealData, C: Colliders, lowSpec: boolean): Han
   }
 
   root.add(Pt.build(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), shadow), Mt.build(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.6 }), shadow));
-  return { root, skip, setNight(n) { for (const [m, k] of night) m.emissiveIntensity = n * k; } };
+  return { root, skip, floors, setNight(n) { for (const [m, k] of night) m.emissiveIntensity = n * k; } };
 }
