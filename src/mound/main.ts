@@ -157,6 +157,8 @@ async function boot() {
   // on the real map, a crowd of cars and walkers is kept busy around Mane on the real streets
   const realTraffic = REAL && realData ? new RealTraffic(scene, realData, lowSpec ? 32 : 64, lowSpec ? 40 : 76, dress, lowSpec, world.playerSpawn) : null;
   const traffic: Traffic = realTraffic ?? new Traffic(scene, lowSpec ? 12 : 20, lowSpec ? 24 : 40, dress);
+  const control = (world as { control?: { update(dt: number): void; light(n: number, fx: number, fz: number): 'g' | 'y' | 'r' | null; stopAt(ri: number, e: 'a' | 'b'): boolean } }).control ?? null;
+  if (realTraffic && control) realTraffic.ctl = control;
   const water = new Water(scene, lowSpec);
   const wetLook = new WetLook(scene);
   const save = readSave();
@@ -786,6 +788,7 @@ async function boot() {
     updateSpills(dt);
     wetLook.update(dt);
     if (realTraffic) { realTraffic.fx = mode === 'car' ? cur.x : mode === 'board' ? sk.x : P.x; realTraffic.fz = mode === 'car' ? cur.z : mode === 'board' ? sk.z : P.z; }
+    control?.update(dt);
     traffic.update(dt, others,
       (c: Car) => { if (Math.hypot(c.x - P.x, c.z - P.z) < 30) { Sound.sfx(c.aether ? 'recalc' : 'horn', 0.25, c.aether ? 1.3 : 1); say(c.aether ? 'AETHERCAR' : 'DRIVER', c.aether ? 'RECALCULATING...' : 'MOVE, MANE!', () => new THREE.Vector3(c.x, 2.4, c.z), 1800); } },
       (p) => { if (Math.random() < 0.6) say('', DODGE[Math.floor(Math.random() * DODGE.length)], () => new THREE.Vector3(p.x, 2.4, p.z), 1400); }, threat,

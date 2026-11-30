@@ -25,6 +25,8 @@ export class RealTraffic extends Traffic implements StreetNav {
   fx = 0; fz = 0; // where Mane is: the crowd is kept around here
   private len: Float32Array[] = []; // cumulative length along each road's polyline
   private drive: number[][] = []; // node → roads a car can take from it
+  // traffic lights and stop signs (set on the real map): cars stop on red, and halt at stop signs before going on
+  ctl: { light(node: number, fx: number, fz: number): 'g' | 'y' | 'r' | null; stopAt(ri: number, end: 'a' | 'b'): boolean } | null = null;
   private walk: number[][] = [];
   private drivable: Uint8Array; private walkable: Uint8Array;
   private grid = new Map<number, Lane[]>(); // 100 m cells → spots on drivable streets
@@ -296,12 +298,33 @@ export class RealTraffic extends Traffic implements StreetNav {
         if (ahead > 0 && ahead < 10 && side < 1.6 + r) blocked = true;
       };
       for (const o of others) check(o.x, o.z, o.r);
-      for (const o of this.cars) if (o !== c) check(o.x, o.z, 0.6);
+      for (const o of this.cars) {
+        if (o === c) continue;
+        const ox = Math.sin(o.yaw), oz = Math.cos(o.yaw), dot = fx * ox + fz * oz;
+        if (dot < -0.5) continue; // oncoming: it's in the other lane, not in our way
+        if (dot < 0.5) {
+          // crossing paths: if each sees the other ahead, one of them goes first (no standoffs in a junction)
+          const dx = c.x - o.x, dz = c.z - o.z, theySee = dx * ox + dz * oz > 0 && dx * ox + dz * oz < 10 && Math.abs(dx * oz - dz * ox) < 2.2;
+          if (theySee && this.cars.indexOf(o) > this.cars.indexOf(c)) continue;
+        }
+        check(o.x, o.z, 0.6);
+      }
       // slow down coming into a junction
       const q0 = this.at(c.ri, c.dr, c.s), left = q0.total - c.s;
       const endNode = c.dr > 0 ? road.b : road.a;
       let limit = c.max;
       if (this.drive[endNode].length >= 3 && left < 25) limit = Math.min(limit, 5 + left * 0.35);
+      if (this.ctl && left < 45) {
+        // hold the line a few meters back from the middle of the junction (behind the crosswalk)
+        const line = Math.max(5, ...this.drive[endNode].filter((q) => q !== c.ri).map((q) => this.D.roads[q].w / 2)) + 2.5, toLine = left - line;
+        const st = this.ctl.light(endNode, fx, fz);
+        const rc = c as RCar & { stopped?: number; waitT?: number };
+        if (st && toLine > -1.5 && (st === 'r' || (st === 'y' && toLine > c.speed * 1.2))) limit = Math.min(limit, Math.max(0, toLine * 0.9));
+        else if (!st && rc.stopped !== endNode && toLine > -1.5 && this.ctl.stopAt(c.ri, c.dr > 0 ? 'b' : 'a')) {
+          limit = Math.min(limit, Math.max(0, toLine * 0.9));
+          if (toLine < 1.2 && c.speed < 0.4) { rc.waitT = (rc.waitT ?? 0) + dt; if (rc.waitT > 1.2) { rc.stopped = endNode; rc.waitT = 0; } }
+        }
+      }
       const target = blocked || c.hold > 0 || c.pull > 0 || (c.spill ?? 0) > 0 ? 0 : limit;
       c.speed += Math.sign(target - c.speed) * Math.min(Math.abs(target - c.speed), (blocked ? 22 : 5) * dt);
       if (blocked && !c.pull && c.speed < 0.5 && now > c.honkAt) { c.honkAt = now + 4000 + Math.random() * 4000; onHonk(c); }
