@@ -4,7 +4,7 @@
 //
 //  north side, Main to Second: the Lincoln American Tower (white terra-cotta shaft, stepped crown and spire), the
 //    CA2 Building, the tan brick building with the red tile roof, a white six-story, and the Tennessee Club
-//    (brownstone with the red domes) on the Second Street corner; the white Lowenstein building behind the tower
+//    (rusticated sandstone, the round tower with its Moorish loggia and red cone) on the Second Street corner; the white Lowenstein building behind the tower
 //  south side, Main to Second: the D.T. Porter Building (16 floors of brown brick, a roof deck), the low white
 //    storefronts, the Court Square Building, and the Exchange Building (19 floors, green copper mansard)
 //  across Second: the First American Bank tower and Jefferson Plaza
@@ -14,7 +14,7 @@ import type { Colliders } from './collide';
 import type { RealData } from './real';
 import type { Assets } from './assets';
 import { makeTreeKit } from './trees';
-import { G, centroid, signedArea, inside, rng, col, canvas, tex, type P2 } from './orangemound';
+import { G, centroid, signedArea, inside, rng, col, canvas, tex, frame, W, type P2 } from './orangemound';
 
 type Win = 'grid' | 'pair' | 'strip' | 'glass' | 'arch';
 type Roof = 'flat' | 'mansard' | 'spire' | 'domes' | 'redHip' | 'deck';
@@ -29,9 +29,9 @@ const SPECS: Spec[] = [
   { n: 'Lincoln American Tower', h: 62, wall: '#eeece4', trim: '#d8d4c8', win: 'pair', bay: 2.6, base: 5, baseC: '#3a3a3c', piers: true, top: '#e4e0d4', roof: 'spire', roofC: '#8a9a94' },
   { n: 'Lowenstein Bros. Building', h: 30, wall: '#e8e6de', trim: '#cfcac0', win: 'grid', bay: 3.2, base: 4.5 },
   { n: 'CA2 Building', h: 26, wall: '#e6e6e2', trim: '#c8c8c4', win: 'glass', bay: 3.6, base: 4.5, baseC: '#2a3036' },
-  { at: [-4676, -1835], h: 22, wall: '#c8a484', trim: '#e6d8c0', win: 'grid', bay: 3.0, brick: true, base: 4.2, roof: 'redHip', roofC: '#b8583a' },
-  { at: [-4662, -1830], h: 22, wall: '#ecebe6', trim: '#d0ccc4', win: 'arch', bay: 2.8, base: 4.2 },
-  { n: 'Burch Porter & Johnson PLLC', h: 15, wall: '#8a6656', trim: '#a8806c', win: 'arch', bay: 2.8, floor: 4.6, roof: 'domes', roofC: '#c06a48' },
+  { at: [-4676, -1835], h: 17, wall: '#c8a08a', trim: '#b87a66', win: 'grid', bay: 3.0, brick: true, base: 4.4, baseC: '#3e3632', roof: 'redHip', roofC: '#c0583a' },
+  { at: [-4662, -1830], h: 20, wall: '#a4acb2', trim: '#8a949c', win: 'grid', bay: 2.4, base: 4.4, baseC: '#3a3a3e', piers: true },
+  { n: 'Burch Porter & Johnson PLLC', h: 15, wall: '#cca482', trim: '#946048', win: 'arch', bay: 2.8, floor: 4.0, brick: true, base: 4.2, baseC: '#3a302a', roof: 'domes', roofC: '#d0604a' },
   // ---- south side
   { n: 'D.T Porter Building', h: 60, wall: '#8a4c3a', trim: '#d8c4a0', win: 'grid', bay: 2.4, brick: true, base: 5, baseC: '#2e2a28', top: '#c8a880', roof: 'deck', ghost: 'PORTER' },
   { n: 'Energy Bar & Resturant', h: 11, wall: '#ecebe6', trim: '#c8c4bc', win: 'grid', bay: 3.2, base: 4.2, baseC: '#2a2a2c' },
@@ -269,18 +269,38 @@ export function buildCourtSquare(D: RealData, C: Colliders, lowSpec: boolean, A:
       flatTop(q, H + 3.2, roofK);
     }
     if (roof === 'domes') {
-      // the Tennessee Club: a big ribbed red dome over the corner and a round turret with its own dome
-      const dm = new THREE.MeshStandardMaterial({ color: s.roofC, roughness: 0.75 });
-      // the turret stands at the outline's most rounded corner (the one with the most points close together)
+      // the Tennessee Club: rusticated sandstone, a round corner tower with an open Moorish-arched loggia under a flared
+      // red conical roof, and red tile hip roofs over the rest
+      const red = col(s.roofC!), dark = col('#2a2420'), cream = col('#e8e2d4');
       let best = 0, bd = Infinity; for (let i = 0; i < n; i++) { const j = (i + 3) % n, d = Math.hypot(p[j * 2] - p[i * 2], p[j * 2 + 1] - p[i * 2 + 1]); if (d < bd) { bd = d; best = i; } }
       const tx = (p[best * 2] + p[((best + 3) % n) * 2]) / 2, tz = (p[best * 2 + 1] + p[((best + 3) % n) * 2 + 1]) / 2;
-      const tw = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 3.4, H + 1.5, 16), m); tw.position.set(tx, (H + 1.5) / 2, tz); tw.castShadow = shadow; root.add(tw);
-      const td = new THREE.Mesh(new THREE.SphereGeometry(3.6, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), dm); td.position.set(tx, H + 1.5, tz); td.scale.y = 1.1; td.castShadow = shadow; root.add(td);
-      const bx = cx + (tx - cx) * 0.35, bz = cz + (tz - cz) * 0.35;
-      const big = new THREE.Mesh(new THREE.SphereGeometry(7.5, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), dm); big.position.set(bx, H + 0.6, bz); big.scale.y = 0.85; big.castShadow = shadow; root.add(big);
-      const drum = new THREE.Mesh(new THREE.CylinderGeometry(7.6, 7.6, 1.2, 20), new THREE.MeshStandardMaterial({ color: s.trim, roughness: 0.8 })); drum.position.set(bx, H + 0.2, bz); root.add(drum);
-      // the ribs
-      for (let r = 0; r < 12; r++) { const a = (r / 12) * Math.PI * 2; const rib = new THREE.Mesh(new THREE.TorusGeometry(7.55, 0.12, 4, 12, Math.PI / 2), dm); rib.position.set(bx, H + 0.6, bz); rib.rotation.set(0, a, Math.PI / 2); rib.scale.set(0.85, 1, 1); root.add(rib); }
+      const TR = 3.6, TH = H + 2.5;
+      const tw = new THREE.Mesh(new THREE.CylinderGeometry(TR, TR + 0.15, TH, 20, 1, true), m); tw.position.set(tx, TH / 2, tz); tw.castShadow = shadow; root.add(tw);
+      // the loggia: a dark recess ringed by slim columns, a corbelled ledge under it and a white balustrade
+      P.cyl(tx, TH, tz, TR - 0.5, TR - 0.5, 2.6, 20, dark);
+      for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2; P.cyl(tx + Math.cos(a) * (TR - 0.15), TH, tz + Math.sin(a) * (TR - 0.15), 0.16, 0.16, 2.6, 6, col(s.wall)); }
+      P.cyl(tx, TH - 0.6, tz, TR + 0.15, TR + 0.45, 0.6, 20, col(s.trim)); P.cyl(tx, TH, tz, TR + 0.45, TR + 0.45, 0.25, 20, col(s.trim));
+      P.cyl(tx, TH + 0.25, tz, TR + 0.4, TR + 0.4, 0.8, 24, cream);
+      // the roof: a wide flared eave, then a cone up to a point
+      const ey = TH + 2.6;
+      P.cyl(tx, ey, tz, TR + 1.2, TR + 0.3, 0.7, 20, red);
+      for (let k = 0; k < 20; k++) { const a0 = (k / 20) * Math.PI * 2, a1 = ((k + 1) / 20) * Math.PI * 2; P.tri([tx + Math.cos(a0) * (TR + 1.2), ey, tz + Math.sin(a0) * (TR + 1.2)], [tx + Math.cos(a1) * (TR + 1.2), ey, tz + Math.sin(a1) * (TR + 1.2)], [tx, ey, tz], [0, 0], [1, 0], [0.5, 1], [0, -1, 0], cream); }
+      P.cyl(tx, ey + 0.7, tz, TR + 0.3, 0.05, 4.2, 20, red);
+      Mt.cyl(tx, ey + 4.8, tz, 0.1, 0.02, 1.0, 6, col('#3a3c3c'));
+      // red tile hips over the main block and over the bay beside the tower
+      const q = scaled(0.55), m2 = p.length / 2;
+      for (let e = 0; e < m2; e++) {
+        const pa = [p[e * 2], H, p[e * 2 + 1]], pb = [p[((e + 1) % m2) * 2], H, p[((e + 1) % m2) * 2 + 1]], c2 = [q[((e + 1) % m2) * 2], H + 4.5, q[((e + 1) % m2) * 2 + 1]], d2 = [q[e * 2], H + 4.5, q[e * 2 + 1]];
+        const mx = (pa[0] + pb[0]) / 2 - cx, mz = (pa[2] + pb[2]) / 2 - cz, ml = Math.hypot(mx, mz) || 1;
+        P.quad(pa, pb, c2, d2, [0, 0], [1, 0], [1, 1], [0, 1], [mx / ml, 0.7, mz / ml], red);
+      }
+      flatTop(q, H + 4.5, red);
+      // the big round window under its red tile hood, on the wall facing the square
+      let fe = edges[0], fd = -Infinity; for (const e of edges) { const d = e.n[1]; if (e.len > 5 && d > fd) { fd = d; fe = e; } }
+      const wx = fe.a[0] + (fe.e[0] - fe.a[0]) * 0.3 + fe.n[0] * 0.1, wz = fe.a[1] + (fe.e[1] - fe.a[1]) * 0.3 + fe.n[1] * 0.1, ry = Math.atan2(fe.n[0], fe.n[1]);
+      const arch = new THREE.Mesh(new THREE.RingGeometry(1.5, 2.2, 24), new THREE.MeshStandardMaterial({ color: '#a4583e', roughness: 0.85 })); arch.position.set(wx, H - 4.2, wz); arch.rotation.y = ry; root.add(arch);
+      const glass = new THREE.Mesh(new THREE.CircleGeometry(1.5, 24), new THREE.MeshStandardMaterial({ color: '#2a3238', roughness: 0.2, metalness: 0.4, emissive: '#ffd890', emissiveIntensity: 0 })); glass.position.set(wx - fe.n[0] * 0.02, H - 4.2, wz - fe.n[1] * 0.02); glass.rotation.y = ry; root.add(glass); night.push([glass.material as THREE.MeshStandardMaterial, 0.7]);
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(5, 0.3, 1.1), new THREE.MeshStandardMaterial({ color: s.roofC, roughness: 0.8 })); hood.position.set(wx + fe.n[0] * 0.5, H - 6.8, wz + fe.n[1] * 0.5); hood.rotation.set(0, ry, 0); hood.rotateX(0.35); root.add(hood);
     }
     if (s.mural || s.ghost) {
       // the mural on the west wall (toward Main), the ghost sign on the east wall, both above the low neighbours
@@ -303,49 +323,225 @@ export function buildCourtSquare(D: RealData, C: Colliders, lowSpec: boolean, A:
     const p = sq.p, [cx0, cz0] = centroid(p);
     const fw = D.areas.find((a) => a.n === 'Court Square Fountain');
     const [fx, fz] = fw ? centroid(fw.p) : [cx0, cz0];
-    const walk = new G(), WK = col('#d4d0c6');
+    const walk = new G(), WK = col('#cfcac0'), BR = col('#94483a');
+    // a concrete walk with a red brick band down each edge (the square's walks all have them)
+    const flat = (x0: number, z0: number, x1: number, z1: number, o0: number, o1: number, y: number, k: THREE.Color) => {
+      const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l;
+      walk.quad([x0 + nx * o0, y, z0 + nz * o0], [x1 + nx * o0, y, z1 + nz * o0], [x1 + nx * o1, y, z1 + nz * o1], [x0 + nx * o1, y, z0 + nz * o1], [0, 0], [l / 3, 0], [l / 3, 1], [0, 1], [0, 1, 0], k);
+    };
     const strip = (x0: number, z0: number, x1: number, z1: number, w: number) => {
-      const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1, nx = -dz / l * w / 2, nz = dx / l * w / 2;
-      walk.quad([x0 + nx, 0.03, z0 + nz], [x1 + nx, 0.03, z1 + nz], [x1 - nx, 0.03, z1 - nz], [x0 - nx, 0.03, z0 - nz], [0, 0], [l / 3, 0], [l / 3, w / 3], [0, w / 3], [0, 1, 0], WK);
+      flat(x0, z0, x1, z1, -w / 2, w / 2, 0.03, WK);
+      flat(x0, z0, x1, z1, w / 2, w / 2 + 0.45, 0.032, BR); flat(x0, z0, x1, z1, -w / 2 - 0.45, -w / 2, 0.032, BR);
+    };
+    // a flat ring (a brick band, a bed edge) on the ground
+    const annulus = (g: G, x: number, z: number, r0: number, r1: number, y: number, k: THREE.Color, seg = 32) => {
+      for (let i = 0; i < seg; i++) { const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2, c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1); g.quad([x + c0 * r0, y, z + s0 * r0], [x + c1 * r0, y, z + s1 * r0], [x + c1 * r1, y, z + s1 * r1], [x + c0 * r1, y, z + s0 * r1], [0, 0], [1, 0], [1, 1], [0, 1], [0, 1, 0], k); }
+    };
+    const disc = (g: G, x: number, z: number, r: number, y: number, k: THREE.Color, seg = 16, down = false) => {
+      for (let i = 0; i < seg; i++) { const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2; g.tri([x, y, z], [x + Math.cos(a0) * r, y, z + Math.sin(a0) * r], [x + Math.cos(a1) * r, y, z + Math.sin(a1) * r], [0, 0], [1, 0], [0, 1], [0, down ? -1 : 1, 0], k); }
     };
     // walks from the fountain to the four corners and the middles of the four sides
     const m = p.length / 2;
     // the four corners: the outline points farthest out in four directions around the middle
     const corners: P2[] = [];
     for (const [ax, az] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { let bi2 = 0, bv = -Infinity; for (let i = 0; i < m; i++) { const v = (p[i * 2] - cx0) * ax + (p[i * 2 + 1] - cz0) * az; if (v > bv) { bv = v; bi2 = i; } } corners.push([p[bi2 * 2], p[bi2 * 2 + 1]]); }
-    for (const [x, z] of corners) strip(fx, fz, x, z, 2.6);
     // middles of the sides: the corners sorted around the centre, then each neighbour pair
     const ring = [...corners].sort((a, b) => Math.atan2(a[1] - cz0, a[0] - cx0) - Math.atan2(b[1] - cz0, b[0] - cx0));
-    for (let i = 0; i < 4; i++) { const a = ring[i], b = ring[(i + 1) % 4]; strip(fx, fz, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 2.6); strip(a[0], a[1], b[0], b[1], 2.2); }
-    // the round plaza around the fountain
-    for (let k = 0; k < 24; k++) { const a0 = (k / 24) * Math.PI * 2, a1 = ((k + 1) / 24) * Math.PI * 2; walk.tri([fx, 0.035, fz], [fx + Math.cos(a0) * 9, 0.035, fz + Math.sin(a0) * 9], [fx + Math.cos(a1) * 9, 0.035, fz + Math.sin(a1) * 9], [0, 0], [1, 0], [0, 1], [0, 1, 0], WK); }
+    const mids: P2[] = ring.map((a, i) => { const b = ring[(i + 1) % 4]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; });
+    const ends: P2[] = [...corners, ...mids]; // where the eight walks from the fountain come out
+    const PR = 9; // the fountain plaza
+    for (const [x, z] of ends) { const d = Math.hypot(x - fx, z - fz); strip(fx + (x - fx) * (PR - 0.5) / d, fz + (z - fz) * (PR - 0.5) / d, x, z, 2.8); }
+    for (let i = 0; i < 4; i++) { const a = ring[i], b = ring[(i + 1) % 4]; strip(a[0], a[1], b[0], b[1], 2.4); }
+    // the round plaza: concrete, a brick ring at the edge and another one out from the fountain fence
+    disc(walk, fx, fz, PR, 0.035, WK, 32);
+    annulus(walk, fx, fz, PR, PR + 0.7, 0.037, BR, 40); annulus(walk, fx, fz, 6.6, 7.2, 0.037, BR, 40);
     const wm = walk.build(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 })); wm.castShadow = false; root.add(wm);
-    // the fountain: a round stone basin, a pedestal and a figure on top
-    {
-      const stone = col('#c8c0b0');
-      for (let k = 0; k < 20; k++) { const a0 = (k / 20) * Math.PI * 2, a1 = ((k + 1) / 20) * Math.PI * 2; const p0: P2 = [fx + Math.cos(a0) * 4.2, fz + Math.sin(a0) * 4.2], p1: P2 = [fx + Math.cos(a1) * 4.2, fz + Math.sin(a1) * 4.2]; P.wall(p0, p1, 0, 0.7, [Math.cos((a0 + a1) / 2), Math.sin((a0 + a1) / 2)], 0, 1, 0, 1, stone); P.wall(p0, p1, 0, 0.7, [-Math.cos((a0 + a1) / 2), -Math.sin((a0 + a1) / 2)], 0, 1, 0, 1, stone); }
-      const water = new THREE.Mesh(new THREE.CircleGeometry(4.1, 24), new THREE.MeshStandardMaterial({ color: '#4a7a8a', roughness: 0.1, metalness: 0.3 })); water.rotation.x = -Math.PI / 2; water.position.set(fx, 0.5, fz); root.add(water);
-      P.cyl(fx, 0, fz, 1.2, 0.8, 2.2, 10, stone); P.cyl(fx, 2.2, fz, 1.8, 1.8, 0.3, 12, stone); P.cyl(fx, 2.5, fz, 0.5, 0.35, 1.8, 8, stone);
-      Mt.cyl(fx, 4.3, fz, 0.32, 0.22, 1.6, 8, col('#6a7a72')); Mt.cyl(fx, 5.9, fz, 0.18, 0.12, 0.4, 8, col('#6a7a72'));
-      C.addCircle(fx, fz, 4.4);
+
+    const IRON = col('#26292b'), STONE = col('#bdb5a6');
+    const night2: THREE.MeshStandardMaterial[] = [];
+    // black iron: a fence of spiked pickets on a curve or a line
+    const pickets = (pts: P2[], h: number, gap = 0.16, y0 = 0) => {
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const [ax, az] = pts[i], [ex, ez] = pts[i + 1], l = Math.hypot(ex - ax, ez - az), nn = Math.max(1, Math.round(l / gap));
+        const nrm: P2 = [-(ez - az) / (l || 1), (ex - ax) / (l || 1)];
+        Mt.wall([ax, az], [ex, ez], y0 + h - 0.12, y0 + h - 0.06, nrm, 0, 1, 0, 1, IRON); Mt.wall([ax, az], [ex, ez], y0 + h - 0.12, y0 + h - 0.06, [-nrm[0], -nrm[1]], 0, 1, 0, 1, IRON);
+        Mt.wall([ax, az], [ex, ez], y0 + 0.12, y0 + 0.18, nrm, 0, 1, 0, 1, IRON); Mt.wall([ax, az], [ex, ez], y0 + 0.12, y0 + 0.18, [-nrm[0], -nrm[1]], 0, 1, 0, 1, IRON);
+        for (let k = 0; k < nn; k++) { const t = (k + 0.5) / nn; Mt.cyl(ax + (ex - ax) * t, y0, az + (ez - az) * t, 0.018, 0.012, h + 0.12, 3, IRON); }
+      }
+    };
+    // the square's lamps: black fluted posts with a big round globe
+    const lamps: P2[] = [];
+    const lamp = (x: number, z: number) => {
+      Mt.cyl(x, 0, z, 0.26, 0.2, 0.25, 8, IRON); Mt.cyl(x, 0.25, z, 0.2, 0.11, 0.9, 8, IRON); Mt.cyl(x, 1.15, z, 0.09, 0.075, 2.7, 8, IRON);
+      Mt.cyl(x, 3.85, z, 0.075, 0.16, 0.2, 8, IRON); lamps.push([x, z]); C.addCircle(x, z, 0.25);
+    };
+    // a slatted bench facing (nx, nz), and a slatted trash can
+    const bench = (x: number, z: number, nx: number, nz: number) => {
+      const F = frame(x, z, nx, nz);
+      for (let k = 0; k < 4; k++) Mt.box(F, 0, 0.12 - k * 0.13, 0.44, 1.8, 0.04, 0.09, IRON);
+      for (let k = 0; k < 4; k++) Mt.box(F, 0, -0.34 - k * 0.012, 0.58 + k * 0.12, 1.8, 0.09, 0.04, IRON);
+      for (const a of [-0.85, 0.85]) { Mt.box(F, a, 0, 0, 0.06, 0.44, 0.5, IRON); Mt.box(F, a, -0.1, 0.62, 0.06, 0.05, 0.42, IRON); }
+      C.addCircle(x, z, 0.5);
+    };
+    const can = (x: number, z: number) => { Mt.cyl(x, 0, z, 0.3, 0.33, 0.95, 10, IRON); disc(Mt, x, z, 0.33, 0.95, col('#141618'), 10); C.addCircle(x, z, 0.35); };
+    // along each walk from the plaza: a lamp every ~14 m on alternating sides, benches between them
+    const R2 = rng(1866);
+    ends.forEach(([x, z], wi) => {
+      const dx = x - fx, dz = z - fz, l = Math.hypot(dx, dz), ux = dx / l, uz = dz / l, nx = -uz, nz = ux;
+      for (let t = PR + 6, k = 0; t < l - 4; t += 14, k++) {
+        const sd = (k + wi) % 2 ? 1 : -1;
+        lamp(fx + ux * t + nx * sd * 2.1, fz + uz * t + nz * sd * 2.1);
+        const tb = t + 6; if (tb > l - 5) continue;
+        const bs = -sd;
+        bench(fx + ux * tb + nx * bs * 2.2, fz + uz * tb + nz * bs * 2.2, -nx * bs, -nz * bs);
+        if (R2() < 0.5) can(fx + ux * (tb + 1.6) + nx * bs * 2.0, fz + uz * (tb + 1.6) + nz * bs * 2.0);
+      }
+    });
+    // round the plaza: lamps between the walks and benches facing the fountain
+    const wAng = ends.map(([x, z]) => Math.atan2(z - fz, x - fx)).sort((a, b) => a - b);
+    wAng.forEach((a, i) => {
+      const b = i + 1 < wAng.length ? wAng[i + 1] : wAng[0] + Math.PI * 2, mA = (a + b) / 2;
+      lamp(fx + Math.cos(mA) * (PR + 0.2), fz + Math.sin(mA) * (PR + 0.2));
+      for (const o of [-0.16, 0.16]) bench(fx + Math.cos(mA + o) * (PR - 1.0), fz + Math.sin(mA + o) * (PR - 1.0), -Math.cos(mA + o), -Math.sin(mA + o));
+    });
+    // flower beds at the four corners: a dry-stacked stone edge, red coleus and silver dusty miller, a lamp in the middle
+    const beds: P2[] = [];
+    const bedG = new G();
+    for (const [x, z] of corners) {
+      const dx = cx0 - x, dz = cz0 - z, l = Math.hypot(dx, dz), bx = x + dx / l * 6.5, bz = z + dz / l * 6.5, r = 2.4;
+      beds.push([bx, bz]);
+      for (let k = 0; k < 18; k++) { const a0 = (k / 18) * Math.PI * 2, a1 = ((k + 1) / 18) * Math.PI * 2, p0: P2 = [bx + Math.cos(a0) * r, bz + Math.sin(a0) * r], p1: P2 = [bx + Math.cos(a1) * r, bz + Math.sin(a1) * r]; P.wall(p0, p1, 0, 0.42, [Math.cos((a0 + a1) / 2), Math.sin((a0 + a1) / 2)], 0, 1, 0, 1, k % 2 ? col('#b4ada2') : col('#a69f94')); }
+      annulus(P, bx, bz, r - 0.25, r, 0.42, col('#c4beb2'), 18);
+      disc(bedG, bx, bz, r - 0.2, 0.36, col('#3a2a20'), 18);
+      for (let k = 0; k < 70; k++) { const a = R2() * Math.PI * 2, rr = Math.sqrt(R2()) * (r - 0.4), px = bx + Math.cos(a) * rr, pz = bz + Math.sin(a) * rr; const silver = rr > r - 0.9 && R2() < 0.7; bedG.box(frame(px, pz, 1, 0), 0, 0, 0.36, 0.32, 0.22 + R2() * 0.12, 0.32, silver ? col('#c8d0cc') : R2() < 0.5 ? col('#c8402e') : col('#d86040')); }
+      lamp(bx, bz); C.addCircle(bx, bz, r);
     }
-    // the gazebo: eight white posts, a rail, a red octagonal roof (it stands on its own outline in the map)
+    root.add(bedG.build(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }), false));
+
+    // the fountain (Hebe, cast iron, 1876): an eight-sided stone basin inside a spiked iron fence, a pedestal ringed
+    // with cherubs, two scalloped bowls, the figure on top holding her cup up
+    {
+      const BR0 = 4.6, IRONF = col('#4a524e');
+      for (let k = 0; k < 8; k++) { const a0 = (k / 8) * Math.PI * 2 + Math.PI / 8, a1 = ((k + 1) / 8) * Math.PI * 2 + Math.PI / 8, am = (a0 + a1) / 2; const o: P2 = [Math.cos(am), Math.sin(am)];
+        const p0: P2 = [fx + Math.cos(a0) * BR0, fz + Math.sin(a0) * BR0], p1: P2 = [fx + Math.cos(a1) * BR0, fz + Math.sin(a1) * BR0], q0: P2 = [fx + Math.cos(a0) * (BR0 - 0.45), fz + Math.sin(a0) * (BR0 - 0.45)], q1: P2 = [fx + Math.cos(a1) * (BR0 - 0.45), fz + Math.sin(a1) * (BR0 - 0.45)];
+        P.wall(p0, p1, 0, 0.75, o, 0, 1, 0, 1, STONE); P.wall(q0, q1, 0.2, 0.75, [-o[0], -o[1]], 0, 1, 0, 1, col('#a39b8c'));
+        P.quad([p0[0], 0.75, p0[1]], [p1[0], 0.75, p1[1]], [q1[0], 0.75, q1[1]], [q0[0], 0.75, q0[1]], [0, 0], [1, 0], [1, 1], [0, 1], [0, 1, 0], col('#cfc8ba'));
+        // an urn on every other corner of the basin, like the one by the fence
+        if (k % 2 === 0) { const ux = fx + Math.cos(a0) * (BR0 - 0.2), uz = fz + Math.sin(a0) * (BR0 - 0.2); P.cyl(ux, 0.75, uz, 0.22, 0.3, 0.35, 8, STONE); P.cyl(ux, 1.1, uz, 0.3, 0.18, 0.45, 8, STONE); disc(P, ux, uz, 0.18, 1.55, STONE, 8); }
+      }
+      const water = new THREE.Mesh(new THREE.CircleGeometry(BR0 - 0.4, 8), new THREE.MeshStandardMaterial({ color: '#56808a', roughness: 0.08, metalness: 0.35 })); water.rotation.set(-Math.PI / 2, 0, Math.PI / 8); water.position.set(fx, 0.45, fz); root.add(water);
+      // the iron fence around it, open where the walks come in
+      const FR = 6.2, open = (a: number) => wAng.some((w) => Math.abs(Math.atan2(Math.sin(a - w), Math.cos(a - w))) < 0.2);
+      let run: P2[] = [];
+      for (let k = 0; k <= 96; k++) { const a = (k / 96) * Math.PI * 2; if (open(a)) { if (run.length > 1) pickets(run, 1.05); run = []; continue; } run.push([fx + Math.cos(a) * FR, fz + Math.sin(a) * FR]); }
+      if (run.length > 1) pickets(run, 1.05);
+      // the iron: pedestal, cherubs, bowls, the figure (lathed, so the bowls get their lip and their scallops)
+      const ironM = new THREE.MeshStandardMaterial({ color: '#59625d', roughness: 0.55, metalness: 0.45, side: THREE.DoubleSide });
+      const lathe = (pts: number[][], y: number, seg = 24) => { const me = new THREE.Mesh(new THREE.LatheGeometry(pts.map(([r, h]) => new THREE.Vector2(r, h)), seg), ironM); me.position.set(fx, y, fz); me.castShadow = shadow; root.add(me); return me; };
+      lathe([[0, 0], [1.25, 0], [1.25, 0.25], [1.0, 0.35], [0.95, 1.5], [1.15, 1.6], [0.7, 1.75], [0.45, 2.0], [0.42, 2.6], [0, 2.6]], 0.2, 8); // the pedestal
+      lathe([[0.4, 0], [0.9, 0.15], [2.2, 0.45], [3.0, 0.85], [3.15, 1.0], [3.05, 1.05], [2.2, 0.7], [0.9, 0.5], [0, 0.5]], 2.6); // the big bowl
+      lathe([[0, 0], [0.38, 0], [0.32, 0.6], [0.25, 1.4], [0.42, 1.55], [0, 1.55]], 3.1, 10); // its column
+      lathe([[0.25, 0], [0.7, 0.1], [1.45, 0.35], [1.6, 0.5], [1.5, 0.52], [0.7, 0.35], [0, 0.32]], 4.6); // the top bowl
+      lathe([[0, 0], [0.32, 0], [0.26, 0.25], [0, 0.3]], 5.1, 8); // her base
+      // Hebe: a robed figure, one arm up with the cup
+      lathe([[0, 0], [0.3, 0], [0.26, 0.6], [0.2, 1.05], [0.24, 1.3], [0.12, 1.45], [0, 1.45]], 5.4, 10);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), ironM); head.position.set(fx, 7.0, fz); root.add(head);
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.75, 6), ironM); arm.position.set(fx + 0.18, 7.1, fz); arm.rotation.z = -0.25; root.add(arm);
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.05, 0.12, 8), ironM); cup.position.set(fx + 0.27, 7.5, fz); root.add(cup);
+      // the cherubs round the pedestal, and the little ones on the big bowl
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * Math.PI * 2 + Math.PI / 4;
+        for (const [rr, y0, sc] of [[1.25, 0.45, 1], [0.85, 3.4, 0.65]] as const) {
+          const x = fx + Math.cos(a) * rr, z = fz + Math.sin(a) * rr;
+          const body = new THREE.Mesh(new THREE.CylinderGeometry(0.17 * sc, 0.22 * sc, 0.75 * sc, 8), ironM); body.position.set(x, y0 + 0.4 * sc, z); body.rotation.z = 0.15 * Math.cos(a); root.add(body);
+          const hd = new THREE.Mesh(new THREE.SphereGeometry(0.15 * sc, 8, 6), ironM); hd.position.set(x, y0 + 0.9 * sc, z); root.add(hd);
+        }
+        // the scroll feet between them
+        const sx = fx + Math.cos(a + Math.PI / 4) * 1.2, sz = fz + Math.sin(a + Math.PI / 4) * 1.2;
+        const scroll = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.1, 6, 10, Math.PI * 1.4), ironM); scroll.position.set(sx, 0.55, sz); scroll.rotation.y = -(a + Math.PI / 4); root.add(scroll);
+      }
+      void IRONF;
+      C.addCircle(fx, fz, BR0 + 0.2);
+    }
+
+    // the gazebo: a raised base with steps toward the fountain, eight round white columns, a black iron rail,
+    // a red standing-seam octagonal roof over a white frieze (it stands on its own outline in the map)
     const gzi = D.buildings.findIndex((b, i) => { if (b.p.length !== 16) return false; const [x, z] = cents[i]; return inside(p, x, z); });
     if (gzi >= 0 && !exclude.has(gzi)) {
       skip.add(gzi);
-      const [gx, gz] = cents[gzi], r = 5.2, red = col('#c0503c'), wh = col('#f2f0ea');
-      P.cyl(gx, 0, gz, r + 0.3, r + 0.3, 0.6, 8, col('#b8b0a4'));
+      const [gx, gz] = cents[gzi], r = 5.0, BH = 1.1, CH = 3.2, red = col('#b8483c'), seam = col('#8e3a30'), wh = col('#f0eee6'), base = col('#d8d4cc');
+      const ang = (k: number) => (k / 8) * Math.PI * 2 + Math.PI / 8;
+      const at2 = (a: number, rr: number, y: number) => [gx + Math.cos(a) * rr, y, gz + Math.sin(a) * rr];
+      const fa = Math.atan2(fz - gz, fx - gx); // the steps face the fountain
+      let stepSide = 0, bd2 = Infinity; for (let k = 0; k < 8; k++) { const am = (ang(k) + ang(k + 1)) / 2, d = Math.abs(Math.atan2(Math.sin(am - fa), Math.cos(am - fa))); if (d < bd2) { bd2 = d; stepSide = k; } }
       for (let k = 0; k < 8; k++) {
-        const a = (k / 8) * Math.PI * 2 + Math.PI / 8, x = gx + Math.cos(a) * r, z = gz + Math.sin(a) * r;
-        P.cyl(x, 0.6, z, 0.14, 0.14, 2.8, 6, wh); C.addCircle(x, z, 0.25);
-        const a2 = ((k + 1) / 8) * Math.PI * 2 + Math.PI / 8;
-        if (k !== 2) P.wall([x, z], [gx + Math.cos(a2) * r, gz + Math.sin(a2) * r], 1.4, 1.5, [Math.cos(a + Math.PI / 8), Math.sin(a + Math.PI / 8)], 0, 1, 0, 1, wh);
-        // the roof: one red triangle per side, the eave out past the posts
-        const e0 = [gx + Math.cos(a) * (r + 0.9), 3.3, gz + Math.sin(a) * (r + 0.9)], e1 = [gx + Math.cos(a2) * (r + 0.9), 3.3, gz + Math.sin(a2) * (r + 0.9)];
-        P.tri(e0, e1, [gx, 6.0, gz], [0, 0], [1, 0], [0.5, 1], [Math.cos(a + Math.PI / 8), 0.9, Math.sin(a + Math.PI / 8)], red);
-        P.tri(e0, e1, [gx, 3.3, gz], [0, 0], [1, 0], [0.5, 1], [0, -1, 0], wh);
+        const a = ang(k), a2 = ang(k + 1), am = (a + a2) / 2, o: P2 = [Math.cos(am), Math.sin(am)];
+        const b0 = at2(a, r + 0.5, 0), b1 = at2(a2, r + 0.5, 0);
+        P.wall([b0[0], b0[2]], [b1[0], b1[2]], 0, BH, o, 0, 1, 0, 1, base);
+        P.tri([gx, BH, gz], at2(a, r + 0.5, BH), at2(a2, r + 0.5, BH), [0, 0], [1, 0], [0, 1], [0, 1, 0], col('#c9c4ba'));
+        // a column at every corner: plinth, shaft, capital
+        const [x, , z] = at2(a, r, 0);
+        P.cyl(x, BH, z, 0.36, 0.36, 0.3, 8, wh); disc(P, x, z, 0.36, BH + 0.3, wh, 8);
+        P.cyl(x, BH + 0.3, z, 0.27, 0.23, CH - 0.55, 12, wh); P.cyl(x, BH + CH - 0.25, z, 0.23, 0.34, 0.25, 8, wh);
+        // the black rail between the columns, open over the steps
+        if (k !== stepSide) { const c0 = at2(a, r, 0), c1 = at2(a2, r, 0); const t0 = 0.08, q0: P2 = [c0[0] + (c1[0] - c0[0]) * t0, c0[2] + (c1[2] - c0[2]) * t0], q1: P2 = [c0[0] + (c1[0] - c0[0]) * (1 - t0), c0[2] + (c1[2] - c0[2]) * (1 - t0)];
+          pickets([q0, q1], 1.0, 0.13, BH);
+        }
+        // the steps: four treads out from the open side, with an iron handrail each side
+        if (k === stepSide) {
+          const F = frame(gx + o[0] * (r + 0.5), gz + o[1] * (r + 0.5), o[0], o[1]), sw = Math.hypot(b1[0] - b0[0], b1[2] - b0[2]) * 0.8;
+          for (let st = 0; st < 4; st++) P.box(F, 0, 0.18 + st * 0.36, 0, sw, BH - st * (BH / 4), 0.36, base);
+          for (const sd of [-1, 1]) { const ra = W(F, sd * sw / 2, 0), rb = W(F, sd * sw / 2, 1.6); for (let t = 0; t <= 1; t += 0.25) Mt.cyl(ra[0] + (rb[0] - ra[0]) * t, BH * (1 - t), ra[1] + (rb[1] - ra[1]) * t, 0.025, 0.025, 0.95, 4, IRON); Mt.quad([ra[0], BH + 0.95, ra[1]], [rb[0], 0.95, rb[1]], [rb[0], 0.9, rb[1]], [ra[0], BH + 0.9, ra[1]], [0, 0], [1, 0], [1, 1], [0, 1], [o[1] * sd, 0, -o[0] * sd], IRON); }
+        }
+        // the frieze and the roof: a white band, the eave out past the columns, red panels with dark seams
+        const ER = r + 0.95, y0 = BH + CH, e0 = at2(a, ER, y0), e1 = at2(a2, ER, y0);
+        P.quad(at2(a, ER, y0 - 0.55), at2(a2, ER, y0 - 0.55), e1, e0, [0, 0], [1, 0], [1, 1], [0, 1], [o[0], 0, o[1]], wh);
+        P.quad(at2(a, ER, y0 - 0.55), at2(a2, ER, y0 - 0.55), at2(a2, r - 0.3, y0 - 0.55), at2(a, r - 0.3, y0 - 0.55), [0, 0], [1, 0], [1, 1], [0, 1], [0, -1, 0], wh);
+        const top = [gx, y0 + 3.0, gz];
+        P.tri(e0, e1, top, [0, 0], [1, 0], [0.5, 1], [o[0], 0.9, o[1]], red);
+        P.tri(e0, e1, [gx, y0 - 0.05, gz], [0, 0], [1, 0], [0.5, 1], [0, -1, 0], wh);
+        for (let sm = 1; sm < 6; sm++) { const t = sm / 6, sx = e0[0] + (e1[0] - e0[0]) * t, sz = e0[2] + (e1[2] - e0[2]) * t; const d0 = [sx + o[0] * 0.03, y0 + 0.02, sz + o[1] * 0.03], d1 = [gx + (sx - gx) * 0.05 + o[0] * 0.03, y0 + 2.86, gz + (sz - gz) * 0.05 + o[1] * 0.03]; P.quad(d0, [d0[0] + 0.05 * Math.cos(am + Math.PI / 2), d0[1], d0[2] + 0.05 * Math.sin(am + Math.PI / 2)], [d1[0] + 0.03 * Math.cos(am + Math.PI / 2), d1[1], d1[2] + 0.03 * Math.sin(am + Math.PI / 2)], d1, [0, 0], [1, 0], [1, 1], [0, 1], [o[0], 0.9, o[1]], seam); }
       }
-      Mt.cyl(gx, 6.0, gz, 0.12, 0.02, 1.0, 6, col('#c8b060'));
+      Mt.cyl(gx, BH + CH + 2.95, gz, 0.14, 0.02, 1.0, 6, col('#3a3c3c'));
+      // shrubs round the base
+      const shrub = new THREE.MeshStandardMaterial({ color: '#3f6a2c', roughness: 0.9 });
+      for (let k = 0; k < 14; k++) { const a = (k / 14) * Math.PI * 2; if (Math.abs(Math.atan2(Math.sin(a - (ang(stepSide) + Math.PI / 8)), Math.cos(a - (ang(stepSide) + Math.PI / 8)))) < 0.5) continue; const sh = new THREE.Mesh(new THREE.SphereGeometry(0.75, 8, 6), shrub); sh.scale.y = 0.7; sh.position.set(gx + Math.cos(a) * (r + 1.3), 0.45, gz + Math.sin(a) * (r + 1.3)); root.add(sh); }
+      C.addCircle(gx, gz, r + 0.6);
+    }
+
+    // the A-frame: a black perforated-steel sculpture you can walk under, out on the lawn by the gazebo walk
+    const aDir = gzi >= 0 ? Math.atan2(cents[gzi][1] - fz, cents[gzi][0] - fx) : 0;
+    let aBest = wAng[0], aD = Infinity; for (const w of wAng) { const d = Math.abs(Math.atan2(Math.sin(w - aDir), Math.cos(w - aDir))); if (d < aD) { aD = d; aBest = w; } }
+    const aA = aBest + (Math.atan2(Math.sin(aDir - aBest), Math.cos(aDir - aBest)) > 0 ? -1 : 1) * 0.42, ax0 = fx + Math.cos(aA) * 17, az0 = fz + Math.sin(aA) * 17;
+    {
+      const [c, x] = canvas(256, 256); x.clearRect(0, 0, 256, 256); x.fillStyle = '#1c1e20';
+      x.fillRect(0, 0, 256, 256); x.globalCompositeOperation = 'destination-out';
+      const Rr = rng(77); for (let i = 0; i < 260; i++) { const px = Rr() * 256, py = Rr() * 256, rr = 2 + Rr() * 5; x.beginPath(); x.arc(px, py, rr, 0, Math.PI * 2); x.fill(); }
+      x.globalCompositeOperation = 'source-over'; x.strokeStyle = '#1c1e20'; x.lineWidth = 14; x.strokeRect(0, 0, 256, 256); x.beginPath(); x.moveTo(0, 128); x.lineTo(256, 128); x.stroke();
+      const t = tex(c); t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      const am = new THREE.MeshStandardMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.5 });
+      const g = new G(), F = frame(ax0, az0, Math.cos(aA), Math.sin(aA)), Hh = 4.4, Wd2 = 2.6, L2 = 4.2;
+      for (const sd of [-1, 1]) {
+        const b0 = W(F, -L2 / 2, sd * Wd2), b1 = W(F, L2 / 2, sd * Wd2), t0 = W(F, -L2 / 2, 0), t1 = W(F, L2 / 2, 0);
+        g.quad([b0[0], 0, b0[1]], [b1[0], 0, b1[1]], [t1[0], Hh, t1[1]], [t0[0], Hh, t0[1]], [0, 0], [2, 0], [2, 2], [0, 2], [F.nx * sd, 0.5, F.nz * sd]);
+      }
+      // the triangular ends are solid frames with a cut-out triangle
+      for (const e of [-L2 / 2, L2 / 2]) { for (const sd of [-1, 1]) { const b0 = W(F, e, sd * Wd2), b1 = W(F, e, sd * (Wd2 - 0.5)), t0 = W(F, e, 0); g.quad([b0[0], 0, b0[1]], [b1[0], 0, b1[1]], [t0[0], Hh - 0.7, t0[1]], [t0[0], Hh, t0[1]], [0, 0], [0.1, 0], [0.1, 0.1], [0, 0.1], [F.ux * Math.sign(e), 0, F.uz * Math.sign(e)]); } }
+      const me = g.build(am, shadow); root.add(me);
+      for (const sd of [-1, 1]) for (const e of [-L2 / 2, L2 / 2]) { const q = W(F, e, sd * Wd2); C.addCircle(q[0], q[1], 0.3); }
+      // its concrete pad
+      const pad = new G(), q = [W(F, -L2 / 2 - 0.6, -Wd2 - 0.6), W(F, L2 / 2 + 0.6, -Wd2 - 0.6), W(F, L2 / 2 + 0.6, Wd2 + 0.6), W(F, -L2 / 2 - 0.6, Wd2 + 0.6)];
+      pad.quad([q[0][0], 0.04, q[0][1]], [q[1][0], 0.04, q[1][1]], [q[2][0], 0.04, q[2][1]], [q[3][0], 0.04, q[3][1]], [0, 0], [1, 0], [1, 1], [0, 1], [0, 1, 0], col('#bfbab0'));
+      root.add(pad.build(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }), false));
+    }
+    // the globes, all of them in one instanced mesh that glows at night
+    {
+      const gm = new THREE.MeshStandardMaterial({ color: '#f2f0e0', emissive: '#ffe8b0', emissiveIntensity: 0, roughness: 0.3, transparent: true, opacity: 0.92 });
+      night2.push(gm);
+      const im = new THREE.InstancedMesh(new THREE.SphereGeometry(0.3, 12, 10), gm, lamps.length), M4 = new THREE.Matrix4();
+      lamps.forEach(([x, z], i) => { M4.makeScale(1, 1.25, 1).setPosition(x, 4.42, z); im.setMatrixAt(i, M4); });
+      root.add(im);
+      for (const mt of night2) night.push([mt, 1.4]);
     }
     // the oaks: on a jittered grid, off the walks, the fountain and the gazebo
     const kit = makeTreeKit(lowSpec), R = rng(1841);
@@ -360,6 +556,7 @@ export function buildCourtSquare(D: RealData, C: Colliders, lowSpec: boolean, A:
       const px = x + (R() - 0.5) * step * 0.7, pz = z + (R() - 0.5) * step * 0.7;
       if (!inside(p, px, pz) || !offWalk(px, pz) || Math.hypot(px - fx, pz - fz) < 12) continue;
       if (gzi >= 0 && Math.hypot(px - cents[gzi][0], pz - cents[gzi][1]) < 9) continue;
+      if (Math.hypot(px - ax0, pz - az0) < 5.5 || beds.some(([bx, bz]) => Math.hypot(px - bx, pz - bz) < 4)) continue;
       // keep in from the edge of the square
       let edge = Infinity; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) { const ax = p[j], az = p[j + 1], dx = p[i] - ax, dz = p[i + 1] - az, t = Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz || 1))); edge = Math.min(edge, Math.hypot(px - ax - dx * t, pz - az - dz * t)); }
       if (edge < 3) continue;
