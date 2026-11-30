@@ -309,7 +309,7 @@ function autoKnee(o: THREE.Object3D) {
 }
 function autoElbow(o: THREE.Object3D) {
   const up = o.updateMatrix.bind(o);
-  o.updateMatrix = () => { const t = o.parent!.rotation.x; o.rotation.x = t < -0.45 ? -0.4 : (o.userData.e ?? -0.12); up(); };
+  o.updateMatrix = () => { const t = o.parent!.rotation.x; o.rotation.x = o.userData.f ?? (t < -0.45 ? -0.4 : (o.userData.e ?? -0.12)); up(); }; // f: a bend a reaction holds
 }
 
 export function makeClassic(arch: Arch, seed: number, skinOverride?: string, ov: { top?: string; pants?: string; cap?: string | null; apron?: boolean } = {}): Rig {
@@ -587,5 +587,8 @@ export function makeClassic(arch: Arch, seed: number, skinOverride?: string, ov:
   // bones swing parts outside the rest pose's bounds: cull against a sphere that holds any pose
   mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.5);
   if (s.age === 'kid') body.scale.setScalar(0.64 + r() * 0.08);
+  // who this is, for how they react when something happens to them (reactions.ts)
+  root.userData.who = { arch, age: s.age, build: s.build, fem: s.fem, seed };
+  root.userData.head = bone.head;
   return { root, body, armL: bone.armL, armR: bone.armR, legL: bone.legL, legR: bone.legR };
 }

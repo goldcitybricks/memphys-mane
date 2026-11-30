@@ -204,7 +204,8 @@ async function boot() {
   const P = { x: world.playerSpawn.x, z: world.playerSpawn.z, y: 0, vy: 0, yaw: world.playerSpawn.yaw, phase: 0, grounded: true };
   let mode: 'foot' | 'car' | 'board' = 'foot';
   // the ground: the skate plaza's ledges and the stunt ramps
-  const groundAt = (x: number, z: number) => Math.max(heightAt(x, z), rampY(x, z));
+  // the skate plaza's ledges are only built on the old map; on the real map that patch of ground is just ground
+  const groundAt = (x: number, z: number) => Math.max(REAL ? 0 : heightAt(x, z), rampY(x, z));
   let maneMode = 0; // seconds of the gold glow (faster on foot and in the car)
 
   // car washes: drive through with the patrol on you to shake them (and get a fresh coat of paint)
@@ -503,7 +504,7 @@ async function boot() {
     const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
     if (isTouch) { try { void (el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.()); } catch { /* not allowed */ } }
   });
-  const openMenu = () => { paused = true; $('menu').style.display = 'flex'; $('mSound').textContent = Sound.muted ? 'SOUND OFF' : 'SOUND ON'; Sound.engine(false); Sound.siren(0); Sound.rain(0); $('statsBox').style.display = 'none'; $('mapBox').style.display = 'block'; $('mStats').textContent = 'STATS'; showBigMap(); };
+  const openMenu = () => { paused = true; Input.resetStick(); $('menu').style.display = 'flex'; $('mSound').textContent = Sound.muted ? 'SOUND OFF' : 'SOUND ON'; Sound.engine(false); Sound.siren(0); Sound.rain(0); $('statsBox').style.display = 'none'; $('mapBox').style.display = 'block'; $('mStats').textContent = 'STATS'; showBigMap(); };
   const closeMenu = () => { paused = false; $('menu').style.display = 'none'; Input.clearPressed(); };
   $('mResume').addEventListener('click', closeMenu);
   $('mapwrap').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (!paused) openMenu(); });
@@ -612,15 +613,18 @@ async function boot() {
       if (P.y <= h) { if (!P.grounded && P.vy < -4) Sound.sfx('land', 0.3); P.y = h; P.vy = 0; P.grounded = true; }
       else if (P.grounded && P.y > h + 0.05 && P.vy <= 0) P.grounded = P.y - h < 0.5 ? (P.y = h, true) : false;
       C.resolve(P, 0.42, P.y); pondPush(P, 0.42);
-      for (const c of traffic.cars) pushOut(P, c.x, c.z, c.yaw, 0.42);
-      for (const v of vehicles) pushOut(P, v.x, v.z, v.yaw, 0.42);
-      for (const u of heat.units) pushOut(P, u.x, u.z, u.yaw, 0.42);
+      for (const c of traffic.cars) pushOut(P, c.x, c.z, c.yaw, 0.42, c.model);
+      for (const v of vehicles) if (v.model.root.visible) pushOut(P, v.x, v.z, v.yaw, 0.42, v.model);
+      for (const u of heat.units) pushOut(P, u.x, u.z, u.yaw, 0.42, u.model);
       // people are solid: Mane bumps into them and slides around instead of walking through
-      for (const q of traffic.peds) {
-        if (!q.rig.root.visible || q.hop > 0) continue;
-        const dx = P.x - q.x, dz = P.z - q.z, d2 = dx * dx + dz * dz, R2 = 0.42 + 0.34;
-        if (d2 < R2 * R2 && d2 > 1e-6) { const d = Math.sqrt(d2), k = (R2 - d) / d; P.x += dx * k; P.z += dz * k; }
-      }
+      const bump = (x: number, z: number, r: number) => {
+        const dx = P.x - x, dz = P.z - z, d2 = dx * dx + dz * dz, R2 = 0.42 + r;
+        if (d2 < R2 * R2) { const d = Math.sqrt(d2) || 1e-3, k = (R2 - d) / d; P.x += (d2 > 1e-6 ? dx : 1) * k; P.z += (d2 > 1e-6 ? dz : 0) * k; }
+      };
+      for (const q of traffic.peds) if (q.rig.root.visible && q.hop <= 0) bump(q.x, q.z, q.down > 0 ? 0.2 : 0.34);
+      // and so are the folks who stand still: Uncle T, Malik, the clerks, the vendors at their carts, anyone walking to the bus
+      for (const r of [uncleT, malik, ...locals.map((l) => l.rig), ...walkers.map((w) => w.rig)]) if (r.root.visible && r.root.parent === scene) bump(r.root.position.x, r.root.position.z, 0.34);
+      for (const v of vendors) bump(v.x, v.z, 0.9);
       P.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, P.x)); P.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, P.z));
       mane.root.position.set(P.x, P.y, P.z); mane.root.rotation.set(0, P.yaw, 0);
       mane.body.rotation.set(0, 0, 0);
@@ -681,9 +685,9 @@ async function boot() {
       const ev = sk.update(dt, { x: Input.x, y: Input.y, ollie: Input.consume('jump'), flip: Input.consume('fire'), grab: Input.isDown('swap'), grabPressed: Input.consume('swap') }, C, maneMode > 0 ? 1.25 : 1);
       // traffic and parked cars are solid
       pondPush(sk, 0.4);
-      for (const c of traffic.cars) pushOut(sk, c.x, c.z, c.yaw, 0.4);
-      for (const v of vehicles) pushOut(sk, v.x, v.z, v.yaw, 0.4);
-      for (const u of heat.units) pushOut(sk, u.x, u.z, u.yaw, 0.4);
+      for (const c of traffic.cars) pushOut(sk, c.x, c.z, c.yaw, 0.4, c.model);
+      for (const v of vehicles) if (v.model.root.visible) pushOut(sk, v.x, v.z, v.yaw, 0.4, v.model);
+      for (const u of heat.units) pushOut(sk, u.x, u.z, u.yaw, 0.4, u.model);
       sk.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, sk.x)); sk.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, sk.z));
       for (const e of ev) skateEvent(e);
       sk.apply(mane, board, now / 1000);
@@ -2595,8 +2599,22 @@ async function boot() {
       const dx = q.x - P.x, dz = q.z - P.z, d = Math.hypot(dx, dz);
       if (d < bd && Math.max(dx * mx + dz * mz, dx * fx + dz * fz) > d * 0.3) { bd = d; best = q; }
     }
-    if (best) bonk(best);
+    // a rider going by on a bike, a scooter or a Vespa: slap them off it
+    let bestR: Car | null = null, br = 2.3;
+    for (const c of traffic.cars) {
+      if (!isTwo(c.model.style.kind) || (c.spill ?? 0) > 0 || !c.model.root.userData.riderRig || !c.model.root.userData.rider) continue;
+      const dx = c.x - P.x, dz = c.z - P.z, d = Math.hypot(dx, dz);
+      if (d < br && d < bd + 0.4 && Math.max(dx * mx + dz * mz, dx * fx + dz * fz) > d * 0.3) { br = d; bestR = c; }
+    }
+    if (bestR) {
+      P.yaw = Math.atan2(bestR.x - P.x, bestR.z - P.z);
+      Sound.sfx('tonk', 0.6, 0.7 + Math.random() * 0.2); shake = Math.max(shake, 0.1); addHeat(0.7);
+      say('RIDER', RIDER_SLAP[Math.floor(Math.random() * RIDER_SLAP.length)], () => new THREE.Vector3(bestR!.x, 2.4, bestR!.z), 1300);
+      spillRider(bestR, bestR.model.root.userData.riderRig as Rig, true);
+    } else if (best) bonk(best);
   }
+  const RIDER_SLAPPED = ['WHO SLAPS A MAN OFF HIS BIKE?!', 'I\'M GOOD... MY PRIDE AIN\'T.', 'SOMEBODY GOT THAT ON CAMERA? NO? GOOD.', 'THAT\'S A VESPA, MANE. IT\'S ITALIAN.'];
+  const RIDER_SLAP = ['WHOA! WHOA!', 'MANE! I WAS RIDING!', 'AW, NOT THE BIKE!', 'YOU CAN\'T DO THAT TO A MAN ON WHEELS!'];
   function bonk(p: Ped) {
     P.yaw = Math.atan2(p.x - P.x, p.z - P.z);
     Sound.sfx('tonk', 0.6, 0.7 + Math.random() * 0.2); shake = Math.max(shake, 0.08);
@@ -2837,7 +2855,7 @@ async function boot() {
     for (const p of traffic.peds) {
       if (!p.rig.root.visible) continue;
       const d = Math.hypot(p.x - h.x, p.z - h.z);
-      if (d < (burst ? h.r : 0.5) && h.y < 2.1) { soak(p); struck = true; if (!burst) return true; }
+      if (d < (burst ? h.r : 0.5) && h.y < 2.1) { soak(p, burst); struck = true; if (!burst) return true; }
     }
     for (const c of traffic.cars) {
       // somebody on a scooter or a motorcycle: they wobble, and a full soak sends them off the back
@@ -2893,8 +2911,12 @@ async function boot() {
       save.soaked++; addHeat(0.7); Sound.sfx('splash', 0.35, 1.1);
       say('RIDER', RIDER_WET[Math.floor(Math.random() * RIDER_WET.length)], () => new THREE.Vector3(c.x, 2.5, c.z), 1700);
     }
-    if (n >= 28) {
-      // off the back they go: the bike lies down and slides, the rider tumbles, lies there a second, gets up and gets back on
+    if (n >= 28) spillRider(c, rig);
+  }
+  // off the back they go: the bike lies down and slides, the rider tumbles, lies there a second, gets up and gets back on
+  function spillRider(c: Car, rig: Rig, slapped = false) {
+    const now = performance.now();
+    {
       riderSoak.set(c, 0);
       c.spill = 6; c.speed *= 0.8;
       const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
@@ -2904,9 +2926,10 @@ async function boot() {
       spills.push({ c, rig, t: 0, x: wp.x, z: wp.z, yaw: c.yaw + Math.PI, vx: fx * sp, vz: fz * sp });
       setPose(rig, 'flinch');
       Sound.sfx('skid', 0.5); Sound.sfx('splash', 0.5, 0.8);
-      react(c.x, c.z, null, LAUGH);
+      react(c.x, c.z, null, slapped ? SLAP_REACT : LAUGH);
       if (now > (riderTip.get(c) ?? 0)) { riderTip.set(c, now + 90000); dropCash(c.x - fz * 1.2, c.z + fx * 1.2, 2 + Math.floor(Math.random() * 7)); }
-      setTimeout(() => say('RIDER', RIDER_DOWN[Math.floor(Math.random() * RIDER_DOWN.length)], () => headPos(rig.root, 1.2), 2200), 900);
+      const downLines = slapped ? RIDER_SLAPPED : RIDER_DOWN;
+      setTimeout(() => say('RIDER', downLines[Math.floor(Math.random() * downLines.length)], () => headPos(rig.root, 1.2), 2200), 900);
     }
   }
   function updateSpills(dt: number) {
@@ -2945,7 +2968,7 @@ async function boot() {
   // keep spraying somebody who's already wet and they laugh it off and drop a few dollars (a tip for the cool-off)
   const drench = new WeakMap<Ped, number>(), tipped = new WeakMap<Ped, number>();
   const TIP = ['OK OK! HERE, TAKE IT! I GIVE UP!', 'HA! YOU WIN, MANE. HERE GO A FEW DOLLARS.', 'THAT\'S THE BEST I FELT ALL DAY. KEEP THE CHANGE!', 'MY POCKETS SOAKED! IT\'S ALL FALLING OUT!'];
-  function soak(p: Ped) {
+  function soak(p: Ped, burst = false) {
     wetLook.soak(p.rig); // dark, shiny clothes and drips, drying off over the next 16 seconds or so
     if (p.rig.root.userData.carry !== undefined && Math.random() < 0.08) dropCarry(p.rig, p.x, p.z); // a good soaking and they let go of it
     if (litter && litter.ped === p) { caughtLitterbug(); return; }
@@ -2958,7 +2981,7 @@ async function boot() {
       p.wet = Math.max(p.wet, 1.2);
     } else drench.set(p, d);
     if (p.wet > 0 || p.flee > 0) return;
-    p.wet = 1.4; save.soaked++; addHeat(0.7);
+    traffic.drench(p, burst ? 'splash' : 'spray', P.x, P.z); save.soaked++; addHeat(0.7); // each person takes it their own way (reactions.ts)
     react(p.x, p.z, p, p.kind === 'fan' ? FAN_LAUGH : LAUGH);
     if (Math.random() < 0.7) say('', SOAKED[Math.floor(Math.random() * SOAKED.length)], () => new THREE.Vector3(p.x, 2.4, p.z), 1700);
     Sound.sfx('splash', 0.35, 0.9 + Math.random() * 0.3);
@@ -3353,11 +3376,12 @@ async function boot() {
     for (const q of traffic.peds) { const dx = q.x - ok.x, dz = q.z - ok.z, dd = Math.hypot(dx, dz); if (dd < 0.8 && q.hop <= 0 && q.down <= 0) { const k = (0.8 - dd) / (dd || 1); q.x += (dd ? dx : 1) * k; q.z += (dd ? dz : 0) * k; } }
     return ok;
   }
-  function pushOut(p: { x: number; z: number }, cx: number, cz: number, yaw: number, r: number) {
+  function pushOut(p: { x: number; z: number }, cx: number, cz: number, yaw: number, r: number, m?: CarModel) {
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     const dx = p.x - cx, dz = p.z - cz;
     const lf = dx * fx + dz * fz, ls = dx * fz - dz * fx;
-    const hl = 2.5 + r, hw = 1 + r;
+    const [L, W] = m ? footprint(m) : [2.5, 1];
+    const hl = L + r, hw = W + r;
     if (Math.abs(lf) < hl && Math.abs(ls) < hw) {
       const pf = hl - Math.abs(lf), ps = hw - Math.abs(ls);
       if (pf < ps) { p.x += fx * pf * Math.sign(lf || 1); p.z += fz * pf * Math.sign(lf || 1); }

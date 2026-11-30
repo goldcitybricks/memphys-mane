@@ -1,5 +1,5 @@
 // Keyboard, mouse and touch for the free-roam level. Game code reads `Input` only.
-// Touch: left thumb anywhere on the left half is the stick, drag on the right half turns the camera, buttons on the right.
+// Touch: the stick rests bottom-left; a left thumb on it, or anywhere on the left 45%, drives it, drag on the right half turns the camera, buttons on the right.
 
 export type Btn = 'action' | 'jump' | 'brake' | 'radio' | 'horn' | 'sprint' | 'menu' | 'fire' | 'swap' | 'board' | 'map' | 'lookL' | 'lookR';
 
@@ -32,7 +32,7 @@ class InputImpl {
       if (e.code.startsWith('Arrow')) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => { this.keys.delete(e.code); const b = map[e.code]; if (b) this.release(b); if (e.code === 'Space') this.release('brake'); });
-    window.addEventListener('blur', () => { this.keys.clear(); this.down.clear(); });
+    window.addEventListener('blur', () => { this.keys.clear(); this.down.clear(); this.resetStick(); });
 
     // mouse drag turns the camera on desktop
     surface.addEventListener('mousedown', (e) => { this.mouse = { down: true, x: e.clientX, y: e.clientY }; });
@@ -41,8 +41,15 @@ class InputImpl {
 
     surface.addEventListener('touchstart', (e) => {
       this.touch = true;
+      // a stick finger iOS never told us lifted (a system swipe, the toolbar) would block the stick for good
+      if (this.stick.id >= 0 && !Array.from(e.touches).some((t) => t.identifier === this.stick.id)) this.resetStick();
       for (const t of Array.from(e.changedTouches)) {
-        if (t.clientX < window.innerWidth * 0.45 && this.stick.id < 0) { this.stick = { id: t.identifier, ox: t.clientX, oy: t.clientY, x: t.clientX, y: t.clientY }; this.showStick(true); }
+        if (t.clientX < window.innerWidth * 0.45 && this.stick.id < 0) {
+          // a thumb on or near the stick drives it from its home spot; anywhere else on the left, the stick comes to the thumb
+          const h = this.home(), near = h && Math.hypot(t.clientX - h.x, t.clientY - h.y) < 95;
+          const ox = near ? h.x : t.clientX, oy = near ? h.y : t.clientY;
+          this.stick = { id: t.identifier, ox, oy, x: t.clientX, y: t.clientY }; this.showStick(true);
+        }
         else if (this.look.id < 0) this.look = { id: t.identifier, x: t.clientX, y: t.clientY };
       }
       this.syncStick(); e.preventDefault();
@@ -83,7 +90,20 @@ class InputImpl {
     if (Math.hypot(this.sx, this.sy) < 0.12) { this.sx = 0; this.sy = 0; }
     if (this.stickEl) { this.stickEl.style.left = this.stick.ox + 'px'; this.stickEl.style.top = this.stick.oy + 'px'; this.knobEl.style.transform = `translate(${dx}px, ${dy}px)`; }
   }
-  private showStick(on: boolean) { if (this.stickEl) this.stickEl.style.display = on ? 'block' : 'none'; if (!on && this.knobEl) this.knobEl.style.transform = ''; }
+  // the stick's resting centre, in the bottom-left thumb zone (CSS places it, safe areas included)
+  private home() {
+    if (!this.stickEl) return null;
+    const r = this.stickEl.getBoundingClientRect();
+    return r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+  }
+  // the stick always shows on touch screens; while held it follows the thumb, on release it goes back home
+  private showStick(on: boolean) {
+    if (!this.stickEl) return;
+    this.stickEl.classList.toggle('on', on);
+    if (!on) { this.stickEl.style.left = ''; this.stickEl.style.top = ''; if (this.knobEl) this.knobEl.style.transform = ''; }
+  }
+  // drop any held stick or camera drag (pausing, the page going to the background)
+  resetStick() { this.stick.id = -1; this.look.id = -1; this.sx = 0; this.sy = 0; this.showStick(false); }
 
   press(b: Btn) { if (!this.down.has(b)) this.pressed.add(b); this.down.add(b); }
   release(b: Btn) { this.down.delete(b); }
