@@ -22,6 +22,7 @@ export interface World {
   runStart: { x: number; z: number };
   smoke: { x: number; y: number; z: number };
   animate(t: number): void;
+  setVista?: (k: number) => void; // up on the I-40 bridge (0..1): the skyline and the far ground show past the streamed city
   bridgeTraffic?: import('./bridgetraffic').BridgeTraffic; // the I-40 bridge's trucks and cars, and its work-zone cones
   waterAt?: (x: number, z: number) => boolean; // the real map's river and harbor, where boats can go
   floors?: { p: number[]; h: number }[]; // raised ground you stand on (Handy Park's lawn, steps and stage), outline x,z and height

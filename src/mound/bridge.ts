@@ -223,26 +223,42 @@ export function buildBridge(lowSpec: boolean): Bridge {
     lampHeads.forEach((h, i) => { mx.makeTranslation(h[0], h[1], h[2]); im.setMatrixAt(i, mx); }); im.userData.abs = true; root.add(im);
   }
 
-  // ---------- signs: the green Mississippi River sign before the arches, the welcome sign on the middle pier
+  // ---------- signs. Each one reads from the front only, with a plain galvanized back (seen from behind, across the
+  // median, nothing reads mirrored)
+  const backM = new THREE.MeshStandardMaterial({ color: '#8a9096', roughness: 0.6, metalness: 0.5 });
   const signPlane = (t: THREE.Texture, s: number, u: number, y: number, w: number, h: number, facing: number, glow = 0.6) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), lit({ map: t, emissiveMap: t, side: THREE.DoubleSide }, glow));
-    const [x, z] = PW(s, u); m.position.set(x, y, z); m.rotation.y = Math.atan2(DX * facing, DZ * facing); m.userData.abs = true; root.add(m); return m;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), lit({ map: t, emissiveMap: t }, glow));
+    const [x, z] = PW(s, u); m.position.set(x, y, z); m.rotation.y = Math.atan2(DX * facing, DZ * facing); m.userData.abs = true; root.add(m);
+    const b = new THREE.Mesh(new THREE.PlaneGeometry(w, h), backM); b.rotation.y = Math.PI; b.position.z = -0.06; m.add(b);
+    return m;
   };
+  // the MEMPHYS boards: black and gold, a crown, the can's cream script
+  const memphysSign = (top: string, crown: boolean) => {
+    const [c, g] = canvas(1024, 512);
+    g.fillStyle = '#121016'; g.fillRect(0, 0, 1024, 512);
+    g.strokeStyle = '#e8b84a'; g.lineWidth = 14; g.strokeRect(16, 16, 992, 480); g.lineWidth = 4; g.strokeRect(34, 34, 956, 444);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#e8b84a'; g.font = '900 76px Arial, Helvetica, sans-serif'; g.fillText(top, 512, 118, 900);
+    if (crown) { // a little crown over the name
+      g.beginPath(); g.moveTo(452, 236); g.lineTo(452, 196); g.lineTo(482, 218); g.lineTo(512, 186); g.lineTo(542, 218); g.lineTo(572, 196); g.lineTo(572, 236); g.closePath(); g.fill();
+    }
+    g.fillStyle = '#f4ecd6'; g.font = 'italic 900 150px Georgia, "Times New Roman", serif'; g.fillText('MEMPHYS', 512, 330, 900);
+    g.fillStyle = '#e8b84a'; g.fillRect(250, 430, 524, 6);
+    return tex(c);
+  };
+  const gantry = (s: number, sd: number, t: THREE.Texture) => {
+    const y = deckY(s);
+    for (const u of [1.0, 13.0]) beam('green', V(s, sd * u, y + 1.1), V(s, sd * u, y + 8.4), 0.45);
+    beam('green', V(s, sd * 0.6, y + 8.4), V(s, sd * 13.4, y + 8.4), 0.55, 0.9);
+    signPlane(t, s - sd * 0.4, sd * 7.2, y + 6.4, 8.4, 4.2, -sd, 0.6);
+  };
+  // westbound, just before the arches; eastbound, coming home off the river
+  gantry(SE - 45, 1, memphysSign('DRINK LIKE A KING', true));
+  gantry(SW + 45, -1, memphysSign('ROYAL BY NATURE', true));
   {
-    const [c, g] = canvas(512, 256); g.fillStyle = '#1f6a3a'; g.fillRect(0, 0, 512, 256); g.strokeStyle = '#f2f2ee'; g.lineWidth = 8; g.strokeRect(10, 10, 492, 236);
-    g.fillStyle = '#f2f2ee'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 74px "Arial Narrow", Arial, sans-serif'; g.fillText('Mississippi', 256, 92, 470); g.fillText('River', 256, 176, 470);
-    // the gantry over the westbound lanes, just before the arches
-    const s = SE - 45, y = deckY(s);
-    for (const u of [1.0, 13.0]) beam('green', V(s, u, y + 1.1), V(s, u, y + 8.4), 0.45);
-    beam('green', V(s, 0.6, y + 8.4), V(s, 13.4, y + 8.4), 0.55, 0.9);
-    signPlane(tex(c), s - 0.4, 7.2, y + 6.6, 7, 3.5, -1, 0.5);
-    // and the eastbound side gets one too, coming home
-    for (const u of [-1.0, -13.0]) beam('green', V(SW + 45, u, deckY(SW + 45) + 1.1), V(SW + 45, u, deckY(SW + 45) + 8.4), 0.45);
-    beam('green', V(SW + 45, -0.6, deckY(SW + 45) + 8.4), V(SW + 45, -13.4, deckY(SW + 45) + 8.4), 0.55, 0.9);
-    signPlane(tex(c), SW + 45.4, -7.2, deckY(SW + 45) + 6.6, 7, 3.5, 1, 0.5);
-  }
-  {
-    // the welcome sign's frame and colors, with the news on it
+    // the welcome sign, hung in the middle of the arches over each side: going west the news about Arkansas,
+    // coming east a welcome home
+    const y = deckY(SC);
     const [c, g] = canvas(1024, 512);
     g.fillStyle = '#1d6ea8'; g.fillRect(0, 0, 1024, 512);
     g.fillStyle = '#f4f0d8'; g.fillRect(24, 96, 976, 300);
@@ -251,12 +267,37 @@ export function buildBridge(lowSpec: boolean): Bridge {
     g.fillStyle = '#1a1a1a'; g.font = 'italic 700 150px Georgia, "Times New Roman", serif'; g.fillText('Arkansas', 512, 210, 940);
     g.font = '700 54px Georgia, "Times New Roman", serif'; g.fillStyle = '#7a2a1a'; g.fillText('IS UNDER CONSTRUCTION', 512, 340, 940);
     g.fillStyle = '#ffffff'; g.font = '700 50px Georgia, "Times New Roman", serif'; g.fillText('PLEASE TURN AROUND', 512, 452);
-    const y = deckY(SC);
-    // hung on the middle pier's truss, over the westbound lanes, facing the drivers coming from Memphis
-    beam('arch', V(SC - 0.6, 1.2, y + 9.4), V(SC - 0.6, 13.6, y + 9.4), 0.5, 0.7);
-    for (const u of [3, 11]) beam('arch', V(SC - 0.6, u, y + 9.4), V(SC - 0.6, u, y + 13), 0.3);
-    signPlane(tex(c), SC - 1.0, 7.4, y + 6.6, 11, 5.5, -1, 0.7);
+    const [c2, g2] = canvas(1024, 512);
+    const sky = g2.createLinearGradient(0, 0, 0, 512); sky.addColorStop(0, '#8cc4d8'); sky.addColorStop(1, '#e8e0c0'); g2.fillStyle = sky; g2.fillRect(0, 0, 1024, 512);
+    g2.fillStyle = '#3e6a3a'; for (let x = 0; x < 1024; x += 26) { const h = 60 + Math.sin(x * 0.05) * 20 + (x % 52) * 0.6; g2.beginPath(); g2.arc(x, 512 - 40, h * 0.6, Math.PI, 0); g2.fill(); }
+    g2.strokeStyle = '#2a2a30'; g2.lineWidth = 10; g2.strokeRect(5, 5, 1014, 502);
+    g2.textAlign = 'center'; g2.textBaseline = 'middle';
+    g2.fillStyle = '#1a1a1a'; g2.font = '700 58px Georgia, "Times New Roman", serif'; g2.fillText('WELCOME TO', 512, 78);
+    g2.fillStyle = '#ffffff'; g2.font = '900 168px Georgia, "Times New Roman", serif'; g2.lineWidth = 14; g2.strokeStyle = '#141418'; g2.strokeText('MEMPHYS', 512, 230, 960);
+    g2.fillStyle = '#c8202a'; g2.fillText('MEMPHYS', 512, 230, 960);
+    g2.fillStyle = '#ffffff'; g2.fillRect(250, 368, 524, 70); g2.fillStyle = '#141418'; g2.font = '900 48px Arial, Helvetica, sans-serif'; g2.fillText('ROYAL BY NATURE', 512, 404, 500);
+    for (const sd of [1, -1]) {
+      const ss = SC - sd * 0.6;
+      beam('arch', V(ss, sd * 1.2, y + 9.4), V(ss, sd * 13.6, y + 9.4), 0.5, 0.7);
+      for (const u of [3, 11]) beam('arch', V(ss, sd * u, y + 9.4), V(ss, sd * u, y + 13), 0.3);
+      signPlane(tex(sd > 0 ? c : c2), SC - sd * 1.0, sd * 7.4, y + 6.6, 11, 5.5, -sd, 0.7);
+    }
   }
+  {
+    // the state line, out over the channel: little green signs on posts by the rail
+    const line = (txt: string, sd: number, s: number) => {
+      const [c, g] = canvas(256, 128); g.fillStyle = '#1f7a4a'; g.fillRect(0, 0, 256, 128); g.strokeStyle = '#f2f2ee'; g.lineWidth = 5; g.strokeRect(6, 6, 244, 116);
+      g.fillStyle = '#f2f2ee'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '700 46px "Arial Narrow", Arial, sans-serif'; g.fillText(txt, 128, 48, 230); g.font = '700 26px Arial, sans-serif'; g.fillText('STATE LINE', 128, 96);
+      const y = deckY(s);
+      for (const du of [-0.9, 0.9]) beam('cable', V(s, sd * 12.9 + du, y + 1.1), V(s, sd * 12.9 + du, y + 3.6), 0.1);
+      signPlane(tex(c), s - sd * 0.1, sd * 12.9, y + 3.5, 2.6, 1.3, -sd, 0.4);
+    };
+    line('Tennessee', -1, SC + 70);
+    line('Arkansas', 1, SC + 60);
+  }
+  // ---------- the rail along the top of each parapet: posts every 3 m and a galvanized rail on them
+  for (let s = 2; s < END - 2; s += 3) for (const sd of [-1, 1]) { const y = deckY(s); beam('cable', V(s, sd * 13.0, y + 1.1), V(s, sd * 13.0, y + 1.75), 0.12, 0.2); }
+  for (let s = 0; s < END - 5; s += 10) for (const sd of [-1, 1]) beam('cable', V(s, sd * 13.0, deckY(s) + 1.75), V(s + 10, sd * 13.0, deckY(s + 10) + 1.75), 0.16, 0.1);
 
   // ---------- the end of the road: barricades, a concrete barrier, cones, flashers, the big sign, the deck running out
   const flashers: THREE.Mesh[] = [];
