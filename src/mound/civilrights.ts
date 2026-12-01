@@ -289,9 +289,9 @@ export function buildCivilRights(D: RealData, C: Colliders, lowSpec: boolean): C
   {
     const sg = new THREE.Group(), sa = 14, sb = 24;
     const tealM = new THREE.MeshStandardMaterial({ color: '#3aa8a8', roughness: 0.55 });
-    const post = (x: number) => { const p = new THREE.Mesh(new THREE.BoxGeometry(0.55, 11, 0.55), tealM); p.position.set(x, 5.5, 0); p.castShadow = shadow; sg.add(p); };
+    const post = (x: number) => { const p = new THREE.Mesh(new THREE.BoxGeometry(0.55, 11, 0.3), tealM); p.position.set(x, 5.5, 0); p.castShadow = shadow; sg.add(p); };
     post(-1.35); post(1.35);
-    const top = new THREE.Mesh(new THREE.BoxGeometry(3.25, 0.55, 0.55), tealM); top.position.set(0, 11, 0); sg.add(top);
+    const top = new THREE.Mesh(new THREE.BoxGeometry(3.25, 0.55, 0.3), tealM); top.position.set(0, 11, 0); sg.add(top);
     // the red arrow, up and to the left off the top
     const arrM = lit({ color: '#c8202a', emissive: '#ff3030' }, 1.1);
     const arr = new THREE.Shape(); arr.moveTo(0, 0); arr.lineTo(0.9, 0.25); arr.lineTo(1.5, 3.6); arr.lineTo(0.05, 1.0); arr.closePath();
@@ -312,26 +312,26 @@ export function buildCivilRights(D: RealData, C: Colliders, lowSpec: boolean): C
       g.font = 'italic 700 104px "Brush Script MT", "Segoe Script", cursive, Georgia'; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.lineWidth = 8; g.strokeStyle = '#141414'; g.strokeText('Lorraine', 256, 100, 420); g.fillStyle = '#c8202a'; g.fillText('Lorraine', 256, 100, 420);
       lg.fillStyle = '#806a10'; lg.beginPath(); lg.ellipse(256, 96, 238, 80, 0, 0, Math.PI * 2); lg.fill(); lg.fillStyle = '#ff4040'; lg.font = g.font; lg.textAlign = 'center'; lg.textBaseline = 'middle'; lg.fillText('Lorraine', 256, 100, 420);
-      const oval = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.3, 32), new THREE.MeshStandardMaterial({ color: '#141414' })); oval.scale.set(2.5, 1, 0.9); oval.rotation.x = Math.PI / 2; oval.position.set(0.3, 9.5, 0); sg.add(oval);
-      const mk = (s: number) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(5.1, 1.9), lit({ map: tex(c), emissiveMap: tex(l), transparent: true }, 1)); m.position.set(0.3, 9.5, 0.16 * s); m.rotation.y = s > 0 ? 0 : Math.PI; sg.add(m); };
+      const oval = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.5, 40), new THREE.MeshStandardMaterial({ color: '#141414' })); oval.scale.set(2.6, 1, 0.98); oval.rotation.x = Math.PI / 2; oval.position.set(0.3, 9.5, 0); sg.add(oval);
+      const mk = (s: number) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(5.1, 1.9), lit({ map: tex(c), emissiveMap: tex(l), transparent: true }, 1)); m.position.set(0.3, 9.5, 0.27 * s); m.rotation.y = s > 0 ? 0 : Math.PI; sg.add(m); };
       mk(1); mk(-1);
     }
     // MOTEL: five white discs with red letters
     'MOTEL'.split('').forEach((ch, k) => {
       const x = -2.2 + k * 1.1 + 0.2;
-      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.35, 24), new THREE.MeshStandardMaterial({ color: '#2a2a2a' })); disc.rotation.x = Math.PI / 2; disc.position.set(x, 7.6, 0); sg.add(disc);
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.5, 28), new THREE.MeshStandardMaterial({ color: '#2a2a2a' })); disc.rotation.x = Math.PI / 2; disc.position.set(x, 7.6, 0); sg.add(disc);
       const [c, g] = canvas(128, 128), [l, lg] = canvas(128, 128);
       g.fillStyle = '#f4f2ec'; g.beginPath(); g.arc(64, 64, 62, 0, Math.PI * 2); g.fill();
       g.fillStyle = '#c8202a'; g.font = '900 84px Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 64, 68);
       lg.fillStyle = '#000'; lg.fillRect(0, 0, 128, 128); lg.fillStyle = '#505050'; lg.beginPath(); lg.arc(64, 64, 62, 0, Math.PI * 2); lg.fill(); lg.fillStyle = '#ff3030'; lg.font = g.font; lg.textAlign = 'center'; lg.textBaseline = 'middle'; lg.fillText(ch, 64, 68);
-      for (const s of [1, -1]) { const m = new THREE.Mesh(new THREE.CircleGeometry(0.6, 24), lit({ map: tex(c), emissiveMap: tex(l), transparent: true }, 1)); m.position.set(x, 7.6, 0.18 * s); m.rotation.y = s > 0 ? 0 : Math.PI; sg.add(m); }
+      for (const s of [1, -1]) { const m = new THREE.Mesh(new THREE.CircleGeometry(0.6, 24), lit({ map: tex(c), emissiveMap: tex(l), transparent: true }, 1)); m.position.set(x, 7.6, 0.27 * s); m.rotation.y = s > 0 ? 0 : Math.PI; sg.add(m); }
     });
     void two;
     // the marquee box under it, and the loop of wire below
     {
-      const mb = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.8, 0.4), new THREE.MeshStandardMaterial({ color: '#2a2a2a' })); mb.position.set(0, 5.6, 0); sg.add(mb);
+      const mb = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.8, 0.5), new THREE.MeshStandardMaterial({ color: '#2a2a2a' })); mb.position.set(0, 5.6, 0); sg.add(mb);
       const [c, g] = canvas(256, 112); g.fillStyle = '#f2f0ea'; g.fillRect(0, 0, 256, 112); g.fillStyle = '#c8c4b8'; for (let y = 10; y < 112; y += 12) g.fillRect(6, y, 244, 2);
-      for (const s of [1, -1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(3.9, 1.55), lit({ map: tex(c) }, 0.6)); m.position.set(0, 5.6, 0.21 * s); m.rotation.y = s > 0 ? 0 : Math.PI; sg.add(m); }
+      for (const s of [1, -1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(3.9, 1.55), lit({ map: tex(c) }, 0.6)); m.position.set(0, 5.6, 0.27 * s); m.rotation.y = s > 0 ? 0 : Math.PI; sg.add(m); }
     }
     sg.traverse((o) => { (o as THREE.Mesh).castShadow = shadow; });
     const [x, z] = L(sa, sb), d = dirW(-0.6, 0.8); sg.position.set(x, 0, z); sg.rotation.y = Math.atan2(d[0], d[1]);
