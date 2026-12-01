@@ -312,9 +312,11 @@ export function kitMats(A: Assets | null): KitMats {
 }
 export const WALL_SCALE: Record<string, number> = { brick: 1.4, buff: 1.4, painted: 1.4, siding: 3.2, block: 2.5, stone: 2.5, stucco: 2.5, shingle: 2, seam: 2, flat: 4 };
 
-// sign bands and house numbers, painted into one shared texture on shelves 64 px tall (made as they're asked for)
+// sign bands and house numbers, painted into one shared texture on shelves 64 px tall (made as they're asked for).
+// Phones get a 1024 atlas: iPhones close the tab when the page's memory runs high, and the signs reuse a few words
+const SIGN_ATLAS = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? 1024 : 2048;
 export class SignAtlas {
-  c: HTMLCanvasElement; g: CanvasRenderingContext2D; tex: THREE.CanvasTexture; x = 0; y = 0; static S = 2048; static H = 64; private cache = new Map<string, { u0: number; u1: number; v0: number; v1: number }>();
+  c: HTMLCanvasElement; g: CanvasRenderingContext2D; tex: THREE.CanvasTexture; x = 0; y = 0; static S = SIGN_ATLAS; static H = 64; private cache = new Map<string, { u0: number; u1: number; v0: number; v1: number }>();
   constructor() { [this.c, this.g] = canvas(SignAtlas.S, SignAtlas.S); this.g.fillStyle = '#000'; this.g.fillRect(0, 0, SignAtlas.S, SignAtlas.S); this.tex = tex(this.c, false, 4); }
   private alloc(w: number) {
     w = Math.min(SignAtlas.S, Math.ceil(w));
