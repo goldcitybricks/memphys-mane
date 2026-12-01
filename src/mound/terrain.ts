@@ -242,6 +242,17 @@ export const railDeck = new Map<number, number[]>();
 // junctions in the middle of a bridge (every road there is a bridge): their deck height
 export const nodeDeck = new Map<number, number>();
 
+// one deck: a line of points, a deck height per point, half its width. setupDecks adds the map's bridges; a landmark
+// bridge built by hand (bridge.ts) adds its own after that
+export function addDeck(p: number[], ys: number[], hw: number) {
+  for (let i = 0; i + 3 < p.length; i += 2) {
+    const d: Deck = { ax: p[i], az: p[i + 1], ay: ys[i / 2], bx: p[i + 2], bz: p[i + 3], by: ys[i / 2 + 1], hw };
+    const i0 = Math.floor((Math.min(d.ax, d.bx) - hw) / DCELL), i1 = Math.floor((Math.max(d.ax, d.bx) + hw) / DCELL);
+    const j0 = Math.floor((Math.min(d.az, d.bz) - hw) / DCELL), j1 = Math.floor((Math.max(d.az, d.bz) + hw) / DCELL);
+    for (let a = i0; a <= i1; a++) for (let b = j0; b <= j1; b++) { const k = dkey(a, b); (decks.get(k) ?? decks.set(k, []).get(k)!).push(d); }
+  }
+}
+
 interface DeckData { nodes: number[]; roads: { a: number; b: number; p: number[]; w: number; b2?: 1 }[]; rails: { p: number[]; b?: 1 }[] }
 export function setupDecks(D: DeckData) {
   decks.clear(); roadDeck.clear(); railDeck.clear(); nodeDeck.clear();
@@ -277,14 +288,6 @@ export function setupDecks(D: DeckData) {
     }
   }
   for (const n of free) if (!onGround.has(n)) nodeDeck.set(n, H.get(n)!);
-  const addDeck = (p: number[], ys: number[], hw: number) => {
-    for (let i = 0; i + 3 < p.length; i += 2) {
-      const d: Deck = { ax: p[i], az: p[i + 1], ay: ys[i / 2], bx: p[i + 2], bz: p[i + 3], by: ys[i / 2 + 1], hw };
-      const i0 = Math.floor((Math.min(d.ax, d.bx) - hw) / DCELL), i1 = Math.floor((Math.max(d.ax, d.bx) + hw) / DCELL);
-      const j0 = Math.floor((Math.min(d.az, d.bz) - hw) / DCELL), j1 = Math.floor((Math.max(d.az, d.bz) + hw) / DCELL);
-      for (let a = i0; a <= i1; a++) for (let b = j0; b <= j1; b++) { const k = dkey(a, b); (decks.get(k) ?? decks.set(k, []).get(k)!).push(d); }
-    }
-  };
   // a straight run between the two ends, never under the ground it crosses
   const along = (p: number[], ya: number, yb: number) => { const L = len(p), T = L[L.length - 1] || 1; return L.map((l, i) => Math.max(ya + ((yb - ya) * l) / T, sample(G, p[i * 2], p[i * 2 + 1]))); };
   D.roads.forEach((r, i) => { if (!r.b2) return; const ys = along(r.p, H.get(r.a)!, H.get(r.b)!); roadDeck.set(i, ys); addDeck(r.p, ys, r.w / 2 + 0.6); });
