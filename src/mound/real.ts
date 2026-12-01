@@ -26,6 +26,7 @@ import { buildControl, type Control } from './signals';
 import { parkAirwaysSigns } from './landmarks';
 import { buildMoonStudio } from './moonstudio';
 import { buildSouthUptown } from './southuptown';
+import { buildKitBlocks } from './kitblocks';
 import { BOUNDS } from './layout';
 import { roofed, setCurb, groundY, nodeDeck, railDeck, roadDeck, settle, setupDecks, surfaceY } from './terrain';
 import * as T from './textures';
@@ -551,10 +552,14 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // Uptown / The Pinch and South Memphis: the landmark signs on the first two routes through the fill
   const southUptown = buildSouthUptown(D, C);
   root.add(southUptown.root);
+  // the surveyed ordinary blocks, rebuilt from the exterior kit (kit.ts, kitblocks.ts) on their real footprints: Dallas
+  // St in Orange Mound, Cooper & Young, South Main at G.E. Patterson. Hero landmarks and dressed facades are left alone.
+  const kitBlocks = buildKitBlocks(D, C, lowSpec, A, new Set([...moon.replaced, ...mound.skip, ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...downtown.dressed, ...noCollide]));
+  root.add(kitBlocks.root);
   // the view off the bridge: the skyline and the ground past the streamed city, and the Arkansas side
   const vista = buildVista(D.buildings, new Set([...mound.skip, ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip]), lowSpec);
   root.add(vista.root);
-  const placed = [downtown.root, fairgrounds.root, moon.root, mound.root, southUptown.root, ballpark.root, sterick.root, peabody.root, handy.root, forum.root, pyramid.root, civil.root];
+  const placed = [downtown.root, fairgrounds.root, moon.root, mound.root, southUptown.root, kitBlocks.root, ballpark.root, sterick.root, peabody.root, handy.root, forum.root, pyramid.root, civil.root];
   for (const r of placed) settle(r);
 
   // ---------- the parts that stay: water (flat, at its own level), and the parks and lots, which are cut up by chunk
@@ -863,7 +868,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       // buildings
       for (const bi of b.bld) {
         if (moon.replaced.has(bi)) continue;
-        if (mound.skip.has(bi) || court.skip.has(bi) || ballpark.skip.has(bi) || sterick.skip.has(bi) || peabody.skip.has(bi) || handy.skip.has(bi) || forum.skip.has(bi) || pyramid.skip.has(bi) || civil.skip.has(bi)) continue; // remodeled by orangemound.ts / courtsquare.ts
+        if (mound.skip.has(bi) || court.skip.has(bi) || ballpark.skip.has(bi) || sterick.skip.has(bi) || peabody.skip.has(bi) || handy.skip.has(bi) || forum.skip.has(bi) || pyramid.skip.has(bi) || civil.skip.has(bi) || kitBlocks.skip.has(bi)) continue; // remodeled by orangemound.ts / courtsquare.ts
         const bd = D.buildings[bi];
         const R = T.rng(bi * 7 + 3);
         if (bd.r === 1 || bd.r === 2) {
@@ -1092,6 +1097,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
 
   // ---------- trees with real foliage (see trees.ts): along the neighborhood streets and through the parks
   const kit = makeTreeKit(lowSpec);
+  { const kt = kitBlocks.plantTrees(kit, C, !lowSpec); if (kt) settle(kt); } // the yard trees on the kit blocks
   // park trees, scattered on a jittered grid inside every park, bucketed by chunk
   const parkTrees = new Map<number, [number, number, number][]>();
   {
@@ -1168,6 +1174,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   const queue: number[] = [];
   function stream(x: number, z: number) {
     mound.update(x, z);
+    kitBlocks.update(x, z);
     const ci = cx(x), cj = cx(z);
     if (ci !== lastI || cj !== lastJ) {
       lastI = ci; lastJ = cj;
@@ -1289,6 +1296,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       bridgeTraffic.setNight(night);
       vista.setNight(night);
       southUptown.setNight(night);
+      kitBlocks.setNight(night);
       control?.setNight(night);
       for (const [m, c] of [[M.asphalt, '#b0b0b4'], [M.lot, '#c4c4c8'], [M.walk, '#d8d4cc']] as const) {
         m.roughness = 1 - wet * 0.72; m.color.set(c).multiplyScalar(1 - wet * 0.35);

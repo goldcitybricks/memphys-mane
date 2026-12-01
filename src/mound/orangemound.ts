@@ -153,7 +153,7 @@ export function tex(c: HTMLCanvasElement, repeat = false, aniso = 8) {
   return t;
 }
 // brick from the brick photo, recolored: 'red' (warm common brick), 'tan' (the buff brick of the bungalows)
-function brickFrom(img: HTMLImageElement | null, kind: 'red' | 'tan') {
+export function brickFrom(img: HTMLImageElement | null, kind: 'red' | 'tan') {
   const [c, g] = canvas(512, 512);
   if (img) {
     g.filter = kind === 'tan' ? 'grayscale(1) brightness(1.25) contrast(0.8)' : 'saturate(1.15) brightness(0.95)';
@@ -169,14 +169,14 @@ function brickFrom(img: HTMLImageElement | null, kind: 'red' | 'tan') {
   }
   return tex(c, true);
 }
-function sidingTex(img: HTMLImageElement | null) {
+export function sidingTex(img: HTMLImageElement | null) {
   const [c, g] = canvas(256, 256);
   if (img) { g.filter = 'grayscale(1) brightness(1.55) contrast(1.4)'; g.drawImage(img, 0, 0, 256, 256); g.filter = 'none'; }
   else { g.fillStyle = '#eeeeea'; g.fillRect(0, 0, 256, 256); }
   g.fillStyle = 'rgba(0,0,0,0.16)'; for (let y = 0; y < 256; y += 16) g.fillRect(0, y + 13, 256, 3); // lap shadows (one board every 1/16 of the tile)
   return tex(c, true);
 }
-function shingleTex(img: HTMLImageElement | null) {
+export function shingleTex(img: HTMLImageElement | null) {
   const [c, g] = canvas(256, 256);
   if (img) { g.filter = 'grayscale(1) brightness(1.7) contrast(0.9)'; g.drawImage(img, 0, 0, 256, 256); g.filter = 'none'; }
   else { g.fillStyle = '#909090'; g.fillRect(0, 0, 256, 256); }
