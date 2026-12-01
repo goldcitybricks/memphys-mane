@@ -6,7 +6,7 @@ This is how ordinary buildings in the real-map open world are rebuilt from reusa
 
 | File | What it holds |
 |---|---|
-| `src/mound/kit.ts` | Shells, exterior pieces, shared materials, the opening and sign atlases, the 15 district presets, and the building record type |
+| `src/mound/kit.ts` | Shells, exterior pieces, shared materials, the opening and sign atlases, the 15 district presets, the block presets (`BLOCK_PRESETS`), the site pieces (`site`), and the building record type |
 | `src/mound/kitblocks.ts` | The surveyed blocks (`BLOCKS`), landmark slots (`SLOTS`), brand renames (`RENAME`), and the builder that turns a block into meshes, records and yard trees |
 | `src/mound/real.ts` | Calls `buildKitBlocks` once at load. It skips the kit's buildings in the plain chunk builder and forwards night and distance updates |
 
@@ -14,33 +14,75 @@ This is how ordinary buildings in the real-map open world are rebuilt from reusa
 
 **Residential shells** (`buildHouse`): `frontGable` (narrow, gable to the street, part porch with a hip roof), `porchBungalow` (low side gable sweeping over a full-width porch), `brickCottage` (low hip, stoop with a gabled hood), `twoStoryPorch` (two stories, hip, chimney, one-story porch), `townhouse` (two stories, steep front gable, stoop), `duplex` (two doors, two walks' worth of steps, full porch).
 
-**Commercial shells** (`buildCommercial`, on the real outline): `storefront`, `cornerShop` (a corner entrance on both faces), `serviceGarage` (alternating roll-up doors and shop bays), `warehouseBay` (tall loft stories, deep openings, mixed ground floors), and `institutional` and `venue`, which use the same wall and opening system with their own presets.
+**Commercial shells** (`buildCommercial`, on the real outline): `storefront`, `cornerShop` (a corner entrance on both faces), `serviceGarage` (alternating roll-up doors and shop bays), `warehouseBay` (tall loft stories, deep openings, mixed ground floors), `townRow` (row houses with stoops), and `institutional` and `venue`, which use the same wall and opening system with their own presets.
 
 **Pieces**: real recessed openings (`wallWith`: the solid wall is cut around each opening, with jambs, head and sill going back into the wall and the glass or door at the back), projecting sills and lintels, bricked-in infill with a small sash, foundations (brick piers with dark crawlspace gaps, block, painted band), eave trim and corner boards, gable and hip roofs, gable vents, porch decks, square posts, brick piers with tapered columns, iron columns, rails left open at the steps, steps that always end on the ground, stoop hoods, porch lights, house number plaques, sign bands, canvas awnings with valances, cornices, parapets with inside faces and coping, raised parapet panels, and rooftop units.
 
 **Materials** (each kept separate so it can be changed alone): red brick, buff brick, painted brick, lap siding, concrete block, stone, stucco, shingles, standing seam, flat roof membrane, trim paint, metal, awning canvas, walks, driveways. Night states are separate materials too: house windows that come on, house windows that stay dark, doors, shop windows, signs, house numbers and porch lights. Each has its own day and night brightness.
 
-**Ground floors** on commercial faces are one of `shop` (display glass over a bulkhead, a recessed door 1 m deep, a transom), `adapted` (new glass set deep in an old loading opening), `loading` (a steel roll-up door), or `infill` (bricked in, lighter newer brick, a small sash).
+**Ground floors** on commercial faces are one of:
+
+- `shop`: display glass over a bulkhead, a recessed door 1 m deep, a transom.
+- `adapted`: new glass set deep in an old loading opening.
+- `loading`: a steel roll-up door.
+- `infill`: bricked in, lighter newer brick, a small sash.
+- `theater`: a recess 1.8 m deep with glass doors at the back, and a marquee with the name, a second line and bulbs (the venue's entrance bay).
+- `lobby`: full-height glass, with an optional drop-off canopy, a DROP-OFF sign, bollards and yellow curb paint (`institutional`).
+- `band`: ribbon windows (`institutional`).
+- `stoop`: a row-house door with stoop, steps and a lamp (`townRow`).
+- `court`: a small door, a window and a lamp, on faces toward a courtyard.
+
+Blade signs (vertical, lit at night) can hang off the bays of a block that asks for them (Beale).
+
+**Site pieces** (`site` in `kit.ts`): masonry piers, gates with a named beam, light poles and stadium light towers, pavilions, kiosks, benches, paths, parking stripes, fences, and, set at absolute terrain height, bluff stairs and retaining walls.
 
 ## District presets
 
 `DISTRICTS` in `kit.ts` has a row for each of the 15 districts in the guide's table. Each row has a residential preset and/or a commercial preset: the shell mix, wall materials and tints, trims, roofs, foundations, porch posts, floor height, porch depth, yard tree share, bay width, ground floor mix, upper window type, reveal depth, infill share, awnings, sign colors and generic trade words. A residential side street and a commercial corridor in the same district use different presets.
 
-The rows other than Orange Mound, Cooper-Young and South Main are first guesses from the guide's text. Tune them when that district's block is surveyed.
+**Block presets** (`BLOCK_PRESETS`) set rules for one area where a district holds several distinct ones: `fairgroundsEdge`, `unionAve` and `centralGardens` (both Midtown), `overtonSquare`, `poplarPark`, `crosstownCleveland`, `edge` and `campus` (both Medical District), `mainStreet` and `frontStreet` (both Downtown), `bealeBlock`, `riverPark`, `harborTown`, `pinch`, `uptownRes`, `soulsville`, `glenview` and `frenchFort`. A block names its preset; a block without one uses its district's row.
 
-## The surveyed blocks (first milestone)
+## The surveyed blocks
+
+The first three blocks were the quality bar (approved). The other 12 districts each have one continuous segment chosen to show the arrival, the buildings up close and the way out.
 
 | Block | Code | What's built |
 |---|---|---|
-| Orange Mound, Dallas St across from Historic Melrose (the Orange Mound library), Spottswood to Park | `dallas-melrose` | 38 houses on both sides. The observed footprint, setback and street side are kept. Narrow lots always get the front gable, and no two neighbors on one side share a shell. Front walks run to the back of the sidewalk, driveways go on whichever side has room, and there are front and back yard oaks and magnolias, porch lights and house numbers |
-| Cooper & Young | `cooper-young` | The storefront buildings on the four corners and along both streets. The corner vertex gets a corner entrance on both faces. OSM business names go on the sign bands, and national brands get a plain word (`RENAME`) |
-| South Main, Butler to G.E. Patterson | `south-main-ge-patterson` | The warehouse and storefront block on both sides of Main: tall stories, deep loft openings, mixed shop, adapted, loading and infilled bays, service doors on the alley sides, and real tenant names |
+| Orange Mound, Dallas St across from Historic Melrose, Spottswood to Park | `dallas-melrose` | 38 houses on both sides: observed footprint, setback and street side; narrow lots get the front gable; no two neighbors share a shell; walks, driveways, yard trees, porch lights and house numbers |
+| Cooper & Young | `cooper-young` | The storefronts on the four corners and along both streets, with a corner entrance on the corner vertex and real local names |
+| South Main, Butler to G.E. Patterson | `south-main-ge-patterson` | The warehouse and storefront block: tall stories, deep loft openings, mixed ground floors, service doors on the alleys |
+| Fairgrounds, East Parkway approach | `east-parkway-approach` | The houses facing the park, light poles down the park side, a LIBERTY PARK gate with ticket kiosks, a path in and light towers, and a separate fenced service edge with a guard booth and striped parking |
+| Midtown, Union Ave | `union-midtown` | Freestanding shops with curb cuts |
+| Midtown, McLean turnoff (Central Gardens side) | `mclean-central-gardens`, `mclean-apartments` | Houses with deeper setbacks, deep porches and shade, and a row of apartments with stoops |
+| Overton Square, Madison & Cooper | `overton-square` | Theater marquees on the street, smaller doors and windows on the courtyard faces |
+| Overton Park, Poplar & Tucker | `poplar-tucker` | Gate piers at Kenilworth Place, low stone walls, a path, benches and layered trees |
+| Crosstown, Cleveland | `cleveland-concourse` | Small storefronts on the approach to the Concourse (kept as is) |
+| Medical District, Union & Marshall | `marshall-edge` | Low painted-brick shops and garage doors |
+| Medical District, the campus on Madison | `madison-campus` | Larger wings, glass lobbies and drop-off canopies |
+| Downtown, Main at Union | `main-at-union` | Close-set storefronts with readable doors |
+| Downtown, Union to Front | `union-to-front` | Bigger masses and fewer, larger entrances |
+| Beale, toward the arena | `beale-to-forum` | Narrow brick bays, blade signs and recessed entries |
+| Riverfront, Union down to Riverside | `union-to-riverside` | Retaining walls along the drop, bluff stairs, a riverside path with pavilions, a kiosk, benches and lights |
+| Mud Island, Island Drive | `island-drive` | Village-scale rows on Island Drive |
+| Mud Island, River Park | `river-park` | Its own preset (park buildings) |
+| Uptown, North Main (the Pinch) | `north-main-pinch` | North Main storefronts |
+| Uptown, North 6th | `north-6th-houses` | A residential block |
+| South Memphis, McLemore & College | `mclemore-college` | Storefronts at house scale around the corner, houses beyond |
 
-The Orange Mound houses near Park Ave are still built by `orangemound.ts` (the first row on Park). The kit skips them.
+The Orange Mound houses near Park Ave are still built by `orangemound.ts`. Most of Beale, Main and the riverfront are already dressed by `downtown.ts`, `courtsquare.ts` and `riverfront.ts`, so the kit takes only the buildings those leave plain.
+
+**Outside the map.** Harbor Town Square and the Greenlaw Addition are north of the map's edge, so Mud Island uses Island Drive and River Park, and Uptown uses North 6th. Extending the map is a change to `tools/mound/osm_build.py`.
+
+**Names.** The first three blocks show real local business names. The new blocks show only civic and historic names (and schools, hospitals and museums). Other businesses get a trade word (BBQ, BEAUTY, MARKET) until Jack approves game names.
 
 ## Landmark slots
 
-`SLOTS` in `kitblocks.ts` reserves landmark buildings on kit blocks: Historic Melrose, Central Station and the Arcade (which `downtown.ts` already dresses). The kit leaves them standing as they are and records each one's ID, OSM footprint, anchor (footprint centre), height and ground level in `root.userData.slots`. A custom model goes on the same anchor later, and the footprint does not move.
+`SLOTS` in `kitblocks.ts` reserves landmark buildings on kit blocks. Each slot records its ID, name, OSM footprint, anchor (footprint centre), height and ground level in `root.userData.slots`. A custom model goes on the same anchor later, and the footprint does not move.
+
+- **Kept** slots are left exactly as the existing code builds them (Historic Melrose, Central Station, the Arcade, the Mid-South Coliseum, the Brooks, the Levitt Shell, Crosstown Concourse, Le Bonheur, the Cotton Exchange, FedExForum, the Stax Museum and others).
+- **Placeholder** slots get a kit building now (Playhouse on the Square, Circuit Playhouse and Hattiloo get a venue with a marquee; the Art Lofts and the River Park centre get a kit shell), so the street reads right until the custom model arrives.
+
+The full list, with which are kept and which are placeholders, is in `docs/exterior-corrections.md`.
 
 ## Building records
 
@@ -51,6 +93,7 @@ Every kit building gets a `BuildingRecord` (see `kit.ts`) in `root.userData.reco
 - **Façade and materials**: door, porch, steps, bays, ground floor kinds, awnings, sign, wall, trim, foundation and roof.
 - **Site and states**: walk, driveway and tree, the entrance anchor, and the night parts.
 - **Source**: the source, plus what was observed and what is estimated.
+- **Approximations** (`approx`): `roof` when the roof form is assumed, `height` when OSM has no level count, `entrance` when the door is placed by rule. `docs/exterior-corrections.md` lists them by block.
 
 To log a defect, use the building ID and the view. In the browser console:
 
@@ -65,8 +108,9 @@ kb.userData.records.filter(r => r.block === 'cooper-young')
 2. If a landmark stands on the block, add it to `SLOTS`.
 3. If a sign would carry a national brand, add a rename to `RENAME` for Jack to approve.
 4. Tune the district's preset in `DISTRICTS` from Jack's photos.
-5. Test: run a build check, then take one small day screenshot and one small dusk screenshot of the block.
+5. If the block needs site pieces (gates, stairs, pavilions), add a `site(ctx)` function. `root.userData.site` lists what each block placed.
+6. Test: run a build check, then take one small day screenshot and one small dusk screenshot of the block.
 
 ## Performance
 
-Each block bakes into one mesh per material, about fifteen draw calls for the whole block. Shells and roofs draw out to 700 m. Porch posts, rails, steps, awnings, trim, walks and driveways draw only within 180 m. On low-spec devices, sills, lintels, corner boards, rails, awnings, chimneys, stoop hoods and side windows are left out, and nothing casts shadows. The kit's materials are made once and shared by every block.
+Each block bakes into one mesh per material, about fifteen draw calls for the whole block. Pieces set at absolute height (stairs, retaining walls) bake into a separate group that the terrain bend skips. Shells and roofs draw out to 700 m. Porch posts, rails, steps, awnings, trim, walks and driveways draw only within 180 m. On low-spec devices, sills, lintels, corner boards, rails, awnings, chimneys, stoop hoods and side windows are left out, and nothing casts shadows. The kit's materials are made once and shared by every block.

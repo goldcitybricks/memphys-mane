@@ -24,9 +24,9 @@ export type District =
   | 'orangeMound' | 'fairgrounds' | 'cooperYoung' | 'midtown' | 'overtonSquare' | 'overtonPark' | 'crosstown' | 'medical'
   | 'downtown' | 'beale' | 'southMain' | 'riverfront' | 'mudIsland' | 'uptown' | 'southMemphis';
 export type ResShell = 'frontGable' | 'porchBungalow' | 'brickCottage' | 'twoStoryPorch' | 'townhouse' | 'duplex';
-export type ComShell = 'storefront' | 'cornerShop' | 'serviceGarage' | 'warehouseBay' | 'institutional' | 'venue';
+export type ComShell = 'storefront' | 'cornerShop' | 'serviceGarage' | 'warehouseBay' | 'institutional' | 'venue' | 'townRow';
 export type WallMat = 'brick' | 'buff' | 'painted' | 'siding' | 'block' | 'stone' | 'stucco';
-export type Ground = 'shop' | 'adapted' | 'loading' | 'infill';
+export type Ground = 'shop' | 'adapted' | 'loading' | 'infill' | 'stoop' | 'lobby' | 'theater' | 'band' | 'court';
 type W8<T> = [T, number][]; // weighted choices
 
 export interface ResPreset {
@@ -177,7 +177,8 @@ export interface BuildingRecord {
   materials: { wall: WallMat; wallTint: string; trim: string; foundation?: WallMat; roof: string };
   site: { walk?: boolean; driveway?: boolean; tree?: boolean };
   states: { entrance: P2; night: string[]; service?: P2 };
-  source: { ref: string; observed: string[]; estimated: string[]; landmark: 'none' | 'slot' };
+  source: { ref: string; observed: string[]; estimated: string[]; landmark: 'none' | 'slot'; slot?: string };
+  approx: ('roof' | 'height' | 'entrance')[]; // to correct later: an assumed roof form, a height not from the map, an entrance placed by rule where the real one is hidden
 }
 export const recordId = (district: District, block: string, p: number[]) => {
   let x = 0, z = 0; const n = p.length / 2; for (let k = 0; k < p.length; k += 2) { x += p[k]; z += p[k + 1]; }
@@ -298,6 +299,7 @@ export function kitMats(A: Assets | null): KitMats {
     awning: std({ roughness: 0.95, side: THREE.DoubleSide }),
     walk: new THREE.MeshStandardMaterial({ color: '#d4d0c6', roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     drive: new THREE.MeshStandardMaterial({ color: '#c4c0b8', roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+    stripe: new THREE.MeshStandardMaterial({ color: '#ecebe4', roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
     // night states: house windows that come on, house windows that stay dark, doors, shop windows, signs, lamps
     winLit: openings(0.85), winDark: openings(0), door: openings(0.55), shop: openings(1.0, 0.06),
     sign: lit(new THREE.MeshStandardMaterial({ map: signs.tex, emissive: '#ffffff', emissiveMap: signs.tex, roughness: 0.6 }), 0.04, 0.95),
@@ -502,12 +504,15 @@ export function buildHouse(T: Tiles, F: Fr, Wf: number, Dp: number, shell: ResSh
 // ---------------------------------------------------------------- commercial buildings on their real outline
 export interface ComPlan {
   shell: ComShell; P: ComPreset; R: () => number;
-  street: Map<number, 'primary' | 'secondary'>; // which edges face a street
+  street: Map<number, 'primary' | 'secondary' | 'court'>; // which edges face a street (or a courtyard)
   corner: number; // the outline vertex at the street corner (or -1)
   sign: string | null; signBand: [string, string];
   service: number[]; // edges with a loading or service door (an alley or a side street)
+  marquee?: [string, string] | null; // a theater marquee over the entrance: the name and the line under it
+  blades?: string[] | null; // projecting blade signs on the shop bays, with these words
+  canopy?: boolean; // a drop-off canopy over the main entrance (institutional)
 }
-export interface ComOut { stories: number; height: number; bays: number; ground: Ground[]; awnings: number; wall: WallMat; wallTint: string; trim: string; door: P2 | null; service: P2 | null; front: P2 | null; secondary: P2 | null }
+export interface ComOut { stories: number; height: number; bays: number; ground: Ground[]; awnings: number; blades: number; wall: WallMat; wallTint: string; trim: string; door: P2 | null; service: P2 | null; front: P2 | null; secondary: P2 | null }
 const area = (p: number[]) => { let s = 0; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) s += p[j] * p[i + 1] - p[i] * p[j + 1]; return s / 2; };
 export function buildCommercial(T: Tiles, poly: number[], h: number, plan: ComPlan, signs: SignAtlas, lowSpec: boolean): ComOut {
   const { P, R } = plan;
@@ -516,28 +521,90 @@ export function buildCommercial(T: Tiles, poly: number[], h: number, plan: ComPl
   const groundH = Math.min(h, P.upper === 'loft' ? 4.8 : 4.4), floorH = P.upper === 'loft' ? 4.2 : 3.8;
   const uppers = Math.max(0, Math.floor((h - groundH - 0.5) / floorH));
   const par = lerp(R, P.parapet), top = h + par;
-  const out: ComOut = { stories: 1 + uppers, height: h, bays: 0, ground: [], awnings: 0, wall: wmat, wallTint: tintS, trim: trimS, door: null, service: null, front: null, secondary: null };
+  const out: ComOut = { stories: 1 + uppers, height: h, bays: 0, ground: [], awnings: 0, blades: 0, wall: wmat, wallTint: tintS, trim: trimS, door: null, service: null, front: null, secondary: null };
   const pt = (i: number): P2 => [poly[(i % n) * 2], poly[(i % n) * 2 + 1]];
-  let signed = false;
+  let signed = false, marqueeDone = false, canopyDone = false;
+  const dark = col('#2a2c30');
   for (let i = 0; i < n; i++) {
     const p0 = pt(i), p1 = pt(i + 1), len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]); if (len < 0.05) continue;
     let nx = (p1[1] - p0[1]) / len, nz = -(p1[0] - p0[0]) / len; if (!ccw) { nx = -nx; nz = -nz; }
     const e = edgeOf(p0, p1, [nx, nz]), role = plan.street.get(i), ops: Opening[] = [];
     if (role && len >= 3) {
       if (role === 'primary' && !out.front) out.front = [nx, nz]; else if (role === 'secondary' && !out.secondary) out.secondary = [nx, nz];
-      const nb = Math.max(1, Math.round(len / lerp(R, P.bay))), bw = len / nb, pier = Math.min(0.55, bw * 0.12);
+      const court = role === 'court', sh = plan.shell;
+      const nb = Math.max(1, Math.round(len / (court ? 3.4 : sh === 'townRow' ? 6.2 : lerp(R, P.bay)))), bw = len / nb, pier = Math.min(0.55, bw * 0.12);
+      const entry = Math.floor(nb / 2); // the venue's or institution's main entrance bay
       // the bay at the corner (on either face) is the corner entrance
       const cornerAt = plan.corner === i ? 0 : plan.corner === (i + 1) % n ? nb - 1 : -1;
       const garage = plan.shell === 'serviceGarage';
       for (let q = 0; q < nb; q++) {
         const x0 = q * bw + pier / 2, x1 = (q + 1) * bw - pier / 2, w = x1 - x0;
-        let gk: Ground = garage ? (q % 2 ? 'shop' : 'loading') : plan.shell === 'warehouseBay' ? pick(R, P.ground) : 'shop';
-        if (q === cornerAt) gk = 'shop';
+        let gk: Ground = garage ? (q % 2 ? 'shop' : 'loading') : sh === 'warehouseBay' ? pick(R, P.ground) : 'shop';
+        if (sh === 'townRow') gk = 'stoop';
+        else if (sh === 'venue' && role === 'primary') gk = q === entry ? 'theater' : 'shop';
+        else if (sh === 'institutional') gk = role === 'primary' && q === entry && !canopyDone ? 'lobby' : 'band';
+        if (q === cornerAt && sh !== 'institutional' && sh !== 'townRow') gk = 'shop';
+        if (court) gk = 'court';
         if (role === 'secondary' && gk === 'shop' && q !== cornerAt && R() < 0.4) gk = plan.shell === 'warehouseBay' ? 'infill' : 'shop';
         out.ground.push(gk); out.bays++;
         const gTop = Math.min(groundH - 0.9, 3.4);
         const doorHere = q === cornerAt || (gk === 'shop' && (q % 2 === 0 || nb === 1));
-        if (gk === 'shop') {
+        if (gk === 'court') {
+          // courtyard side: a small door and a window in each narrow bay
+          ops.push({ a0: x0 + 0.2, a1: x0 + 1.15, yb: 0, yt: 2.3, cell: CELL.shopDoor, mat: 'door', depth: 0.35, trim: frameK });
+          if (w > 2.2) ops.push({ a0: x0 + 1.45, a1: x1 - 0.15, yb: 0.8, yt: 2.3, cell: CELL.display, mat: 'shop', depth: 0.18, trim: frameK });
+          if (!lowSpec) T.g('lamp').box(frame(...at(e, x0 + 0.68, 0.1), nx, nz), 0, 0, 2.5, 0.18, 0.18, 0.12);
+        } else if (gk === 'theater') {
+          // a tall, deep entrance: glass doors far back in the wall, lit inside
+          const yt = Math.min(groundH - 0.3, 3.9);
+          ops.push({ a0: x0, a1: x1, yb: 0, yt, cell: CELL.shopDoor, mat: 'door', depth: 1.8, trim: frameK });
+          if (!out.door) out.door = at(e, (x0 + x1) / 2, 0.6);
+          if (plan.marquee && !marqueeDone) {
+            marqueeDone = true;
+            const mw = Math.min(len - 0.6, w + 3), mh = 1.5, md = 2.4, my = Math.min(yt + 0.2, groundH), c = at(e, (x0 + x1) / 2);
+            const F = frame(c[0], c[1], nx, nz), right: P2 = [nz, -nx];
+            T.g('paint').box(F, 0, md / 2, my, mw, mh, md, dark, 1, true);
+            const face = (cc: P2, r: P2, wd: number, nn: P2, txt: string, sub: string) => {
+              const u = signs.band(txt, '#f4f0e4', '#1a1a1a', wd / (mh * 0.62)), u2 = signs.band(sub, '#f4f0e4', '#8a1a1a', wd / (mh * 0.38));
+              const L: P2 = [cc[0] - r[0] * wd / 2, cc[1] - r[1] * wd / 2], Rr: P2 = [cc[0] + r[0] * wd / 2, cc[1] + r[1] * wd / 2];
+              T.g('sign').quad(v3(L, my + mh * 0.38), v3(Rr, my + mh * 0.38), v3(Rr, my + mh - 0.08), v3(L, my + mh - 0.08), [u.u0, u.v0], [u.u1, u.v0], [u.u1, u.v1], [u.u0, u.v1], [nn[0], 0, nn[1]]);
+              T.g('sign').quad(v3(L, my + 0.08), v3(Rr, my + 0.08), v3(Rr, my + mh * 0.38), v3(L, my + mh * 0.38), [u2.u0, u2.v0], [u2.u1, u2.v0], [u2.u1, u2.v1], [u2.u0, u2.v1], [nn[0], 0, nn[1]]);
+            };
+            face(at(e, (x0 + x1) / 2, md + 0.02), right, mw - 0.2, [nx, nz], plan.marquee[0], plan.marquee[1]);
+            for (const sd of [-1, 1]) { const sn: P2 = [right[0] * sd, right[1] * sd], cc: P2 = [c[0] + right[0] * sd * (mw / 2 + 0.02) + nx * md / 2, c[1] + right[1] * sd * (mw / 2 + 0.02) + nz * md / 2]; face(cc, [sn[1], -sn[0]], md - 0.2, sn, plan.marquee[0], plan.marquee[1]); }
+            // chaser bulbs along the top and bottom
+            for (const yy of [my - 0.08, my + mh]) T.g('lamp').box(F, 0, md / 2, yy, mw + 0.08, 0.1, md + 0.08, col('#fff0c0'));
+          }
+        } else if (gk === 'lobby') {
+          // a glass lobby the full height of the ground floor, the doors in the middle, a drop-off canopy out front
+          canopyDone = true;
+          ops.push({ a0: x0, a1: x1, yb: 0, yt: groundH - 0.35, cell: CELL.sash, mat: 'shop', depth: 0.3, trim: frameK });
+          const c = at(e, (x0 + x1) / 2); if (!out.door) out.door = at(e, (x0 + x1) / 2, 0.6);
+          if (plan.canopy) {
+            const F = frame(c[0], c[1], nx, nz), cw = Math.min(len - 0.4, Math.max(w + 2, 7)), cd = 5;
+            T.g('paint').box(F, 0, cd / 2, 3.6, cw, 0.4, cd, col('#d8d8d4'), 1, true);
+            for (const sd of [-1, 1]) T.g('metal').box(F, sd * (cw / 2 - 0.3), cd - 0.35, 0, 0.3, 3.6, 0.3, col('#5a5e62'));
+            const u = signs.band('DROP-OFF', '#1e3a6a', '#ffffff', 5), right: P2 = [nz, -nx], cc = at(e, (x0 + x1) / 2, cd + 0.02), sw = Math.min(cw - 0.6, 3.2);
+            const L: P2 = [cc[0] - right[0] * sw / 2, cc[1] - right[1] * sw / 2], Rr: P2 = [cc[0] + right[0] * sw / 2, cc[1] + right[1] * sw / 2];
+            T.g('sign').quad(v3(L, 3.64), v3(Rr, 3.64), v3(Rr, 3.96), v3(L, 3.96), [u.u0, u.v0], [u.u1, u.v0], [u.u1, u.v1], [u.u0, u.v1], [nx, 0, nz]);
+            for (let k = -2; k <= 2; k++) { const [bx, bz] = at(e, (x0 + x1) / 2 + k * 1.6, cd + 1.2); T.g('paint').cyl(bx, 0, bz, 0.13, 0.13, 0.9, 6, col('#e8c030')); }
+            // the curb painted for the drop-off lane
+            const a0 = at(e, (x0 + x1) / 2 - cw / 2, cd + 1.6), a1 = at(e, (x0 + x1) / 2 + cw / 2, cd + 1.6), b0 = at(e, (x0 + x1) / 2 - cw / 2, cd + 1.85), b1 = at(e, (x0 + x1) / 2 + cw / 2, cd + 1.85);
+            T.g('paint').quad(v3(a0, 0.04), v3(a1, 0.04), v3(b1, 0.04), v3(b0, 0.04), [0, 0], [1, 0], [1, 1], [0, 1], [0, 1, 0], col('#e8c030'));
+          }
+        } else if (gk === 'band') {
+          ops.push({ a0: x0 + 0.25, a1: x1 - 0.25, yb: 1.0, yt: Math.min(groundH - 0.8, 3.0), cell: CELL.sash, mat: R() < 0.6 ? 'winLit' : 'winDark', depth: 0.2, sill: true, trim: frameK });
+        } else if (gk === 'stoop') {
+          // a row house: the door up a stoop, a window beside it, a porch light
+          const dA = x0 + 0.5, c = at(e, dA + 0.5);
+          ops.push({ a0: dA, a1: dA + 1.0, yb: 0.55, yt: 2.75, cell: CELL.door, mat: 'door', depth: 0.15, lintel: true, trim: frameK });
+          if (w > 2.6) ops.push({ a0: dA + 1.5, a1: Math.min(x1 - 0.3, dA + 3.1), yb: 1.3, yt: 2.75, cell: CELL.hung, mat: R() < 0.5 ? 'winLit' : 'winDark', depth: 0.15, sill: true, lintel: true });
+          const F = frame(c[0], c[1], nx, nz);
+          T.g('paint').box(F, 0, 0.65, 0, 1.6, 0.55, 1.3, col('#b8b2a6'));
+          for (let s2 = 0; s2 < 2; s2++) T.g('paint').box(F, 0, 1.45 + s2 * 0.28, 0, 1.4, 0.55 * (2 - s2) / 3, 0.28, col('#b8b2a6'));
+          T.g('lamp').box(F, 0.75, 0.08, 2.5, 0.16, 0.26, 0.12);
+          if (!out.door) out.door = at(e, dA + 0.5, 2.2);
+        } else if (gk === 'shop') {
           // display glass over a bulkhead, a recessed door at one side of the bay, a transom over both
           if (doorHere && w > 2.6) {
             const left = q === cornerAt ? cornerAt === 0 : R() < 0.5, dw = 1.15;
@@ -570,6 +637,21 @@ export function buildCommercial(T: Tiles, poly: number[], h: number, plan: ComPl
           T.g('awning').quad(v3(L0, yA), v3(L1, yA), v3(D1, yA - 0.55), v3(D0, yA - 0.55), [0, 0], [1, 0], [1, 1], [0, 1], [nx * 0.4, 1, nz * 0.4], ak);
           T.g('awning').box(F, 0, 1.4, yA - 0.85, w - 0.1, 0.3, 0.03, ak);
           out.awnings++;
+        }
+        // projecting blade signs, lit at night
+        if (gk === 'shop' && plan.blades?.length && R() < 0.7 && !lowSpec && h > 4.6) {
+          const bh = Math.min(3.2, h - 1.6), bwid = 0.85, yb = Math.min(gTop + 0.5, h - bh - 0.3), word = any(R, plan.blades);
+          const u = signs.band(word, any(R, P.bands)[0], any(R, ['#ffd860', '#ff5a5a', '#60e0ff', '#ffffff']), bh / bwid);
+          const base = at(e, x1 - 0.1, 0.35), tip = at(e, x1 - 0.1, 0.35 + bwid);
+          T.g('metal').box(frame(...at(e, x1 - 0.1, 0.35 + bwid / 2), nx, nz), 0, 0, yb - 0.08, 0.14, bh + 0.16, bwid + 0.1, dark);
+          for (const sd of [-1, 1]) {
+            const fn: P2 = [e.t[0] * sd, e.t[1] * sd], rt: P2 = [fn[1], -fn[0]], off: P2 = [fn[0] * 0.08, fn[1] * 0.08];
+            const nearL = (nx * rt[0] + nz * rt[1]) > 0; // the wall end is on the viewer's left
+            const Lp: P2 = nearL ? [base[0] + off[0], base[1] + off[1]] : [tip[0] + off[0], tip[1] + off[1]], Rp: P2 = nearL ? [tip[0] + off[0], tip[1] + off[1]] : [base[0] + off[0], base[1] + off[1]];
+            // the word reads top to bottom
+            T.g('sign').quad(v3(Lp, yb), v3(Rp, yb), v3(Rp, yb + bh), v3(Lp, yb + bh), [u.u1, u.v0], [u.u1, u.v1], [u.u0, u.v1], [u.u0, u.v0], [fn[0], 0, fn[1]]);
+          }
+          out.blades++;
         }
       }
       // the sign band and the cornice between the shops and the floors above (or the parapet, one story)
@@ -611,9 +693,152 @@ export function bake(T: Tiles, root: THREE.Group, M: Record<string, THREE.Materi
   const parts: THREE.Mesh[] = [];
   for (const [k, g] of Object.entries(T.t)) {
     if (g.empty) continue;
-    const me = g.build(M[k], shadows && !['walk', 'drive', 'winLit', 'winDark', 'door', 'shop', 'sign', 'plaque', 'lamp'].includes(k));
-    me.name = `kit-${k}`; me.userData.detail = ['paint', 'metal', 'awning', 'lamp', 'plaque', 'walk', 'drive'].includes(k);
+    const me = g.build(M[k], shadows && !['walk', 'drive', 'stripe', 'winLit', 'winDark', 'door', 'shop', 'sign', 'plaque', 'lamp'].includes(k));
+    me.name = `kit-${k}`; me.userData.detail = ['paint', 'metal', 'awning', 'lamp', 'plaque', 'walk', 'drive', 'stripe'].includes(k);
     root.add(me); parts.push(me);
   }
   return parts;
 }
+
+// ---------------------------------------------------------------- block presets: the rules for one kind of block
+// A district can hold several distinct areas (Union Avenue and a Central Gardens side street are both Midtown), so a
+// block names its own preset here; the district row above is the default when it doesn't.
+const D_ = DISTRICTS;
+export const BLOCK_PRESETS: Record<string, { res?: ResPreset; com?: ComPreset }> = {
+  // the houses facing Liberty Park across East Parkway: modest one-story porch fronts behind deep lawns
+  fairgroundsEdge: { res: { ...resBase, shells: [['porchBungalow', 3], ['brickCottage', 3], ['frontGable', 2]], walls: [[['brick', RED], 4], [['siding', SIDING], 3], [['buff', BUFF], 2]], trees: 0.5 } },
+  // Union Avenue: freestanding one-story shops and restaurants set back behind parking, block and painted brick
+  unionAve: { com: { ...comBase, shells: [['storefront', 3], ['serviceGarage', 1]], walls: [[['block', ['#ece8de', '#d8d0c0', '#e8dcc0']], 3], [['painted', ['#e8e0d0', '#c8d0d8', '#d8c8b0']], 2], [['brick', RED], 1]], bay: [5.5, 7.5], awning: 0.3, parapet: [0.4, 0.9], words: ['DONUTS', 'PHO', 'SMOOTHIES', 'CHICKEN', 'FISH', 'COFFEE', 'OIL CHANGE', 'JEWELRY', 'RAMEN', 'TIRES'] } },
+  // a Central Gardens side street: two-story houses and deep-porch bungalows under big oaks
+  centralGardens: { res: { ...resBase, shells: [['twoStoryPorch', 4], ['porchBungalow', 4], ['frontGable', 1]], walls: [[['siding', SIDING], 4], [['brick', RED], 3], [['stone', ['#e8e0d0', '#d8d0c0']], 1], [['stucco', ['#f0e8d8', '#e8dcc8']], 1]], posts: [['pier', 5], ['post', 2]], porchDepth: [2.6, 3.2], sill: [0.6, 1.0], trees: 0.85 } },
+  overtonSquare: { com: { ...D_.overtonSquare.com!, shells: [['storefront', 1]], bay: [4.4, 6], words: ['BISTRO', 'TAVERN', 'RAMEN', 'OYSTERS', 'DELI', 'SALON', 'BALLET', 'GRILL'] } },
+  // Poplar along the park: a few shops and the old apartment blocks, set back, brick and stone
+  poplarPark: { com: { ...comBase, walls: [[['brick', RED], 3], [['stone', ['#e8e0d0']], 1], [['buff', BUFF], 1]], upper: 'hung', reveal: 0.25, awning: 0.3, words: ['TAPROOM', 'CLEANERS', 'MARKET', 'CAFE'] } },
+  crosstownCleveland: { com: { ...D_.crosstown.com!, walls: [[['brick', RED], 3], [['painted', ['#e8e0d0', '#d8d8d0']], 2], [['block', ['#e8e4da']], 1]], words: ['TAQUERIA', 'TRAINING CENTER', 'GYM', 'MARKET', 'LAUNDRY', 'TIRES'] } },
+  // The Edge: painted brick garages and shops, steel sash and roll-up doors
+  edge: { com: { ...comBase, shells: [['serviceGarage', 3], ['storefront', 2], ['warehouseBay', 1]], walls: [[['painted', ['#d8d0c0', '#c8c0b0', '#b8c0c8', '#e0c8b0', '#a8b4a8']], 4], [['brick', RED], 2]], upper: 'sash', reveal: 0.25, ground: [['loading', 2], ['shop', 2], ['adapted', 1]], awning: 0.15, words: ['AUTO REPAIR', 'DELI', 'FRAMES', 'PIZZA', 'MOTOR MUSEUM', 'PLATING WORKS', 'BOOK & SUPPLY', 'DESIGN'] } },
+  // the campus: big wings in brick and precast with glass lobbies and marked drop-offs
+  campus: { com: { ...comBase, shells: [['institutional', 1]], walls: [[['brick', ['#e0b8a8', '#d0a898']], 2], [['stone', ['#ece6d8', '#e0dacc']], 2]], frames: ['#3a4048', '#5a6068'], upper: 'sash', reveal: 0.2, awning: 0, parapet: [0.6, 1.0], bands: [['#1e3a6a', '#ffffff'], ['#f4f0e4', '#1e3a6a']], words: ['RESEARCH', 'CLINIC', 'STUDENT CENTER', 'PHARMACY', 'LABS'] } },
+  // Main Street: close-set masonry storefronts with readable doors
+  mainStreet: { com: { ...comBase, walls: [[['brick', RED], 3], [['stone', ['#ece6d8', '#e0d8c8']], 2], [['painted', ['#e8e0d0', '#d8c8a8']], 1]], bay: [4.2, 5.2], upper: 'hung', reveal: 0.3, awning: 0.45, words: ['JEWELRY', 'TACOS', 'BOOKS', 'DELI', 'SHOES', 'TAILOR', 'GALLERY'] } },
+  // Front Street: big masses, raised stone bases, fewer doors; entrances stepped to the grade
+  frontStreet: { com: { ...comBase, shells: [['institutional', 2], ['warehouseBay', 1]], walls: [[['stone', ['#e8e0d0', '#d8d0c0', '#c8c0b0']], 3], [['brick', ['#e0b8a8', '#c89888']], 2]], upper: 'hung', reveal: 0.35, ground: [['adapted', 2], ['shop', 1], ['infill', 1]], awning: 0.1, bay: [5, 6.5], words: ['COTTON CO.', 'DELI', 'VISITOR CENTER', 'OFFICES', 'RADIO'] } },
+  // Beale toward the arena: narrow brick bays, blade signs, recessed entries
+  bealeBlock: { com: { ...D_.beale.com!, walls: [[['brick', ['#e8c0b0', '#d8a898', '#c89888']], 4], [['painted', ['#e8dcc0', '#c8b898', '#3a5a4a']], 2]], bay: [3.8, 5.2], awning: 0.35, bands: [['#1a1a1c', '#ffd860'], ['#5a1a1a', '#ffe8c0'], ['#1e2c50', '#ffffff']], words: ['BLUES', 'BBQ', 'LIVE MUSIC', 'CLUB', 'BAR', 'SOUL FOOD', 'GIFTS', 'JUKE JOINT'] } },
+  // the riverfront: low pavilions, kiosks and visitor buildings on the lower ground
+  riverPark: { com: { ...comBase, shells: [['venue', 1], ['institutional', 1]], walls: [[['block', ['#e0dcd2', '#d0ccc2']], 2], [['stucco', ['#ece6d8']], 1]], upper: 'sash', awning: 0, parapet: [0.3, 0.6], words: ['RIVER PARK', 'VISITOR CENTER', 'AMPHITHEATER', 'BOAT RENTAL', 'MUSEUM'] } },
+  // Harbor Town: close-set row houses with stoops and short front walks
+  harborTown: { com: { ...comBase, shells: [['townRow', 1]], walls: [[['siding', SIDING], 3], [['brick', RED], 2]], trims: ['#f4f0e6'], frames: ['#3a3a3a'], upper: 'hung', reveal: 0.12, awning: 0, parapet: [0.3, 0.5] } },
+  // The Pinch: low brick commercial bays with parapets and recessed doors
+  pinch: { com: { ...comBase, walls: [[['brick', ['#e8c0b0', '#d8a898', '#c89888', '#f0d0c0']], 4], [['painted', ['#e0d8c8', '#c8c0b0']], 1]], bay: [4.4, 5.6], awning: 0.3, parapet: [0.8, 1.5], words: ['PIZZA', 'BAR', 'ARCHITECTS', 'PRINTING', 'RIBS', 'KENNELS', 'CONSULTANTS'] } },
+  // Uptown's few houses: porch fronts with small yards and visible front steps
+  uptownRes: { res: { ...resBase, shells: [['frontGable', 3], ['twoStoryPorch', 2], ['porchBungalow', 1]], sill: [0.7, 1.1], porchDepth: [1.8, 2.4], trees: 0.35 } },
+  // Soulsville: modest porch houses, and music and food storefronts at house scale
+  soulsville: {
+    res: { ...resBase, shells: [['frontGable', 3], ['porchBungalow', 3], ['brickCottage', 2]], walls: [[['siding', SIDING], 4], [['brick', RED], 3], [['buff', BUFF], 1]], trees: 0.55 },
+    com: { ...comBase, walls: [[['block', ['#e8e4da', '#f0e4b0', '#d8e0e8']], 2], [['brick', RED], 2], [['painted', ['#e8d8c0', '#c8d8c8']], 1]], bay: [4, 5.5], awning: 0.35, parapet: [0.4, 0.9], words: ['RECORDS', 'SOUL FOOD', 'BARBER', 'MARKET', 'CHURCH', 'GYM', 'BEAUTY'] },
+  },
+  // for when the pass reaches them: Glenview's bungalows and cottages, French Fort's bluff-side buildings
+  glenview: { res: { ...resBase, shells: [['porchBungalow', 4], ['brickCottage', 3], ['frontGable', 2]], posts: [['pier', 3], ['post', 2]], trees: 0.8, porchDepth: [2.2, 3.0] } },
+  frenchFort: { res: { ...resBase, shells: [['brickCottage', 2], ['frontGable', 2], ['twoStoryPorch', 1]], sill: [0.6, 1.4], trees: 0.5 }, com: { ...comBase, walls: [[['block', ['#e0dcd2']], 2], [['brick', RED], 1]], awning: 0 } },
+};
+
+// ---------------------------------------------------------------- site pieces: park gates, light poles, pavilions,
+// kiosks, benches, paths, stairs and retaining walls. All take world positions; y is 0 for pieces that sit on the
+// ground (the block is settled onto the terrain), or a real height for the absolute pieces on the bluff.
+export const site = {
+  pier(T: Tiles, x: number, z: number, yaw: number, h: number, w: number, k: THREE.Color, mat = 'stone', y = 0) {
+    const F = frame(x, z, Math.cos(yaw), Math.sin(yaw));
+    T.g(mat).box(F, 0, 0, y, w, h, w, k, WALL_SCALE[mat] ?? 2);
+    T.g('paint').box(F, 0, 0, y + h, w + 0.2, 0.18, w + 0.2, k.clone().multiplyScalar(1.08));
+    T.g(mat).box(F, 0, 0, y + h + 0.18, w * 0.6, 0.3, w * 0.6, k, WALL_SCALE[mat] ?? 2);
+  },
+  // a gate: two masonry piers either side of an opening, a beam with a sign across the top if there's a name
+  gate(T: Tiles, signs: SignAtlas, a: P2, b: P2, h: number, k: THREE.Color, name?: string, mat = 'stone') {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]), yaw = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    site.pier(T, a[0], a[1], yaw, h, 1.1, k, mat); site.pier(T, b[0], b[1], yaw, h, 1.1, k, mat);
+    if (!name) return;
+    const c: P2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], t: P2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], n: P2 = [-t[1], t[0]];
+    T.g('metal').box(frame(c[0], c[1], n[0], n[1]), 0, 0, h + 0.2, len, 0.9, 0.25, col('#2a2c30'));
+    const sw = Math.min(len - 1.6, name.length * 0.6 + 1);
+    for (const sd of [-1, 1]) {
+      const nn: P2 = [n[0] * sd, n[1] * sd], r: P2 = [nn[1], -nn[0]], u = signs.band(name, '#2a2c30', '#e8d8a0', sw / 0.7), cc: P2 = [c[0] + nn[0] * 0.14, c[1] + nn[1] * 0.14];
+      const L: P2 = [cc[0] - r[0] * sw / 2, cc[1] - r[1] * sw / 2], R: P2 = [cc[0] + r[0] * sw / 2, cc[1] + r[1] * sw / 2];
+      T.g('sign').quad(v3(L, h + 0.3), v3(R, h + 0.3), v3(R, h + 1.0), v3(L, h + 1.0), [u.u0, u.v0], [u.u1, u.v0], [u.u1, u.v1], [u.u0, u.v1], [nn[0], 0, nn[1]]);
+    }
+  },
+  lightPole(T: Tiles, x: number, z: number, h: number, yaw: number, y = 0) {
+    T.g('metal').cyl(x, y, z, 0.1, 0.07, h, 6, col('#3a3e42'));
+    const F = frame(x, z, Math.cos(yaw), Math.sin(yaw));
+    T.g('metal').box(F, 0, 0.6, y + h - 0.1, 0.1, 0.1, 1.3, col('#3a3e42'));
+    T.g('lamp').box(F, 0, 1.25, y + h - 0.32, 0.5, 0.22, 0.8, col('#f4f0e0'));
+  },
+  // a sports light tower: a tall pole with a bank of lamps (the stadium approach)
+  lightTower(T: Tiles, x: number, z: number, h: number, yaw: number) {
+    T.g('metal').cyl(x, 0, z, 0.35, 0.22, h, 8, col('#8a8e92'));
+    const F = frame(x, z, Math.cos(yaw), Math.sin(yaw));
+    T.g('metal').box(F, 0, 0, h, 3.2, 1.8, 0.3, col('#5a5e62'));
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) T.g('lamp').box(F, -1.05 + i * 1.05, 0.18, h + 0.2 + j * 0.85, 0.8, 0.6, 0.12, col('#fffaf0'));
+  },
+  // an open pavilion: a slab, posts, a hip roof
+  pavilion(T: Tiles, x: number, z: number, w: number, d: number, yaw: number, roofK: THREE.Color, postK: THREE.Color, y = 0, roofMat = 'seam') {
+    const F = frame(x, z, Math.cos(yaw), Math.sin(yaw));
+    T.g('paint').box(F, 0, 0, y, w + 0.6, 0.2, d + 0.6, col('#c8c4ba'));
+    for (const sa of [-1, 1]) for (const sb of [-1, 0, 1]) if (sb !== 0 || d > 6) T.g('paint').box(F, sa * (w / 2 - 0.2), sb * (d / 2 - 0.2), y + 0.2, 0.28, 3.0, 0.28, postK);
+    T.g(roofMat).hip(F, -w / 2, w / 2, -d / 2, d / 2, y + 3.2, 0.45, 9, 0.6, roofK, 2, T.g('paint'), postK);
+  },
+  // a kiosk or ticket booth: a small box with a service window and a flat roof that overhangs
+  kiosk(T: Tiles, x: number, z: number, w: number, yaw: number, wallK: THREE.Color, mat = 'block', y = 0) {
+    const F = frame(x, z, Math.cos(yaw), Math.sin(yaw));
+    T.g(mat).box(F, 0, 0, y, w, 2.8, w * 0.8, wallK, 2.5);
+    T.g('paint').box(F, 0, 0, y + 2.8, w + 0.8, 0.22, w * 0.8 + 0.8, col('#3a3e42'));
+    const u = cellUV(CELL.display), c = W(F, 0, w * 0.4 + 0.02), r: P2 = [Math.sin(yaw), -Math.cos(yaw)], hw = w * 0.32;
+    const L: P2 = [c[0] - r[0] * hw, c[1] - r[1] * hw], R: P2 = [c[0] + r[0] * hw, c[1] + r[1] * hw];
+    T.g('shop').quad(v3(L, y + 1.1), v3(R, y + 1.1), v3(R, y + 2.3), v3(L, y + 2.3), [u.u0, u.v0], [u.u1, u.v0], [u.u1, u.v1], [u.u0, u.v1], [Math.cos(yaw), 0, Math.sin(yaw)]);
+  },
+  bench(T: Tiles, x: number, z: number, yaw: number, y = 0) {
+    const F = frame(x, z, Math.cos(yaw), Math.sin(yaw));
+    T.g('paint').box(F, 0, 0, y + 0.42, 1.8, 0.07, 0.45, col('#6a4a32'));
+    T.g('paint').box(F, 0, -0.2, y + 0.5, 1.8, 0.4, 0.06, col('#6a4a32'));
+    for (const s of [-0.75, 0.75]) T.g('metal').box(F, s, 0, y, 0.06, 0.42, 0.42, col('#2a2c30'));
+  },
+  // a path: a strip of walk along a polyline
+  path(T: Tiles, pts: P2[], w: number, mat = 'walk', y = 0.03) {
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [a, b] = [pts[i], pts[i + 1]], len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, n: P2 = [-(b[1] - a[1]) / len * w / 2, (b[0] - a[0]) / len * w / 2];
+      T.g(mat).quad([a[0] + n[0], y, a[1] + n[1]], [a[0] - n[0], y, a[1] - n[1]], [b[0] - n[0], y, b[1] - n[1]], [b[0] + n[0], y, b[1] + n[1]], [0, 0], [1, 0], [1, len / 2], [0, len / 2], [0, 1, 0]);
+    }
+  },
+  // painted parking stripes in a row along a line
+  stripes(T: Tiles, a: P2, b: P2, depth: number, every = 2.8) {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]), t: P2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], n: P2 = [-t[1], t[0]];
+    for (let s = 0; s <= len; s += every) {
+      const p: P2 = [a[0] + t[0] * s, a[1] + t[1] * s], q: P2 = [p[0] + n[0] * depth, p[1] + n[1] * depth];
+      T.g('stripe').quad([p[0] - t[0] * 0.06, 0.05, p[1] - t[1] * 0.06], [p[0] + t[0] * 0.06, 0.05, p[1] + t[1] * 0.06], [q[0] + t[0] * 0.06, 0.05, q[1] + t[1] * 0.06], [q[0] - t[0] * 0.06, 0.05, q[1] - t[1] * 0.06], [0, 0], [1, 0], [1, 1], [0, 1], [0, 1, 0]);
+    }
+  },
+  // a flight of stairs from a (at y0) up to b (at y1), w wide, with cheek walls and a landing every 12 steps
+  stairs(T: Tiles, a: P2, b: P2, y0: number, y1: number, w: number, k: THREE.Color) {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(2, Math.round(Math.abs(y1 - y0) / 0.17)), t: P2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+    const F = frame(a[0], a[1], t[0], t[1]); // b runs up the flight
+    for (let i = 0; i < n; i++) { const y = y0 + ((y1 - y0) * i) / n, d = len / n; T.g('stone').box(F, 0, d * (i + 0.5), Math.min(y0, y1) - 0.3, w, y - Math.min(y0, y1) + 0.3 + (y1 - y0) / n, d, k, 2.5); }
+    for (const s of [-1, 1]) {
+      const p0 = W(F, s * (w / 2 + 0.15), 0), p1 = W(F, s * (w / 2 + 0.15), len);
+      T.g('stone').quad([p0[0], Math.min(y0, y1) - 0.3, p0[1]], [p1[0], Math.min(y0, y1) - 0.3, p1[1]], [p1[0], y1 + 0.9, p1[1]], [p0[0], y0 + 0.9, p0[1]], [0, 0], [len / 2.5, 0], [len / 2.5, 1], [0, 1], [s * F.ux, 0, s * F.uz], k.clone().multiplyScalar(0.9));
+      T.g('metal').quad([p0[0], y0 + 0.95, p0[1]], [p1[0], y1 + 0.95, p1[1]], [p1[0], y1 + 1.0, p1[1]], [p0[0], y0 + 1.0, p0[1]], [0, 0], [1, 0], [1, 1], [0, 1], [s * F.ux, 0, s * F.uz], col('#2a2c30'));
+    }
+  },
+  // a retaining wall along a polyline: each point has its own top height and the wall runs down below grade
+  wall(T: Tiles, pts: [number, number, number][], k: THREE.Color, depthBelow = 1.5) {
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [ax, az, at0] = pts[i], [bx, bz, bt] = pts[i + 1], len = Math.hypot(bx - ax, bz - az) || 1, n: P2 = [-(bz - az) / len, (bx - ax) / len];
+      for (const sd of [1, -1]) T.g('stone').quad([ax + n[0] * sd * 0.2, at0 - depthBelow - 2, az + n[1] * sd * 0.2], [bx + n[0] * sd * 0.2, bt - depthBelow - 2, bz + n[1] * sd * 0.2], [bx + n[0] * sd * 0.2, bt, bz + n[1] * sd * 0.2], [ax + n[0] * sd * 0.2, at0, az + n[1] * sd * 0.2], [0, 0], [len / 2.5, 0], [len / 2.5, 1], [0, 1], [n[0] * sd, 0, n[1] * sd], k);
+      T.g('paint').quad([ax + n[0] * 0.3, at0 + 0.12, az + n[1] * 0.3], [bx + n[0] * 0.3, bt + 0.12, bz + n[1] * 0.3], [bx - n[0] * 0.3, bt + 0.12, bz - n[1] * 0.3], [ax - n[0] * 0.3, at0 + 0.12, az - n[1] * 0.3], [0, 0], [1, 0], [1, 1], [0, 1], [0, 1, 0], k.clone().multiplyScalar(1.1));
+    }
+  },
+  fence(T: Tiles, a: P2, b: P2, h: number, k: THREE.Color) {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]), t: P2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len], F = frame((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, -t[1], t[0]);
+    for (const y of [0.15, h - 0.05]) T.g('metal').box(F, 0, 0, y, len, 0.05, 0.05, k);
+    for (let s = 0; s <= len; s += 0.15) { const [x, z] = [a[0] + t[0] * s, a[1] + t[1] * s]; T.g('metal').box(frame(x, z, 1, 0), 0, 0, 0, 0.025, h, 0.025, k); }
+  },
+};
