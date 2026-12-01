@@ -1327,7 +1327,7 @@ async function boot() {
   // ---------- pickups: MEMPHYS Water cans (ammo), blasters out in the city, sno-balls (ice), MEMPHYS machines (buy)
   type Pick = { kind: 'ammo' | 'blaster' | 'ice' | 'stand' | 'mane' | 'fit'; t?: AmmoType; b?: number; free?: boolean; shop?: string; x: number; z: number; obj: THREE.Object3D; back: number };
   const picks: Pick[] = [];
-  const STAND_COST = 25;
+  const STAND_COST = 3; // a MEMPHYS machine power-up (Jack, 1 Dec 2026)
   const addPick = (k: Omit<Pick, 'obj' | 'back'>, obj: THREE.Object3D, nudge = true) => {
     const p = { x: k.x, z: k.z }; if (nudge) C.resolve(p, 0.7);
     obj.position.set(p.x, heightAt(p.x, p.z), p.z); scene.add(obj);
