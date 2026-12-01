@@ -10,7 +10,7 @@ const md = readFileSync('docs/npc-design-guide.md', 'utf8');
 // real businesses get game names (the ones already in the game reuse their names from southuptown.ts)
 const RENAME: [RegExp, string][] = [
   [/^Stax museum/, 'Trax museum'], [/^Memphis Slim/, 'Memphys Slim'], [/^Four Way/, 'Five Way'],
-  [/^Lafayette’s/, 'Lafitte’s'], [/^Earnestine’s/, 'Ernestina’s'], [/^Listening Lab/, 'Listening Room'],
+  [/^Lafayette’s/, 'Thursdays'], [/^Earnestine’s/, 'Einsteins'], [/^Listening Lab/, 'Listening Room'],
 ];
 const DIST_KEY = ['', 'om', 'fg', 'cy', 'mt', 'os', 'op', 'ct', 'md', 'dt', 'bs', 'sm', 'rf', 'mi', 'up', 'so'];
 
