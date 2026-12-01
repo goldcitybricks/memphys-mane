@@ -43,6 +43,7 @@ import { Crews } from './crews';
 import { Potholes, classicPotholes, realPotholes } from './potholes';
 import { PARTNERS, REAL_WASHES, SAVE_SPOTS, roadSpot, sideToward } from './places';
 
+declare const __BUILD__: string;
 const $ = (id: string) => document.getElementById(id)!;
 const MOUND_SAVE = 'memphys-mane:v1:mound';
 
@@ -1357,13 +1358,18 @@ async function boot() {
   const STANDS: [number, number, number, string?][] = REAL && realData
     ? PARTNERS.flatMap((d) => {
       const s = roadSpot(realData!, d.road, d.at[0], d.at[1]); if (!s) return [];
-      const n = sideToward(s, d.toward[0], d.toward[1]), out = s.w / 2 + 2.0;
+      const n = sideToward(s, d.toward[0], d.toward[1]), out = s.w / 2 + 1.85;
       return [[s.x + n.nx * out, s.z + n.nz * out, Math.atan2(-n.nx, -n.nz), d.shop] as [number, number, number, string]];
     })
     : [[352, 150.2, Math.PI], [-344, -268.5, Math.PI], [41.5, 52, -Math.PI / 2], [-391.6, 70, Math.PI / 2]];
+  // the MEMPHYS fridge-cooler sticker (Jack's art, 1 Dec 2026) on both sides of every machine
+  const stickerTex = new THREE.TextureLoader().load(`assets/mound/memphys_cooler_sticker.jpg?v=${__BUILD__}`);
+  stickerTex.colorSpace = THREE.SRGBColorSpace; stickerTex.anisotropy = 4;
+  const stickerM = new THREE.MeshStandardMaterial({ map: stickerTex, emissive: '#ffffff', emissiveMap: stickerTex, emissiveIntensity: 0.2, roughness: 0.35 });
   for (const [x, z, yaw, shop] of STANDS) {
     const g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.1, 0.9), [new THREE.MeshStandardMaterial({ color: '#1c3f84', roughness: 0.4 }), new THREE.MeshStandardMaterial({ color: '#1c3f84', roughness: 0.4 }), new THREE.MeshStandardMaterial({ color: '#f5c542' }), new THREE.MeshStandardMaterial({ color: '#1c3f84' }), new THREE.MeshStandardMaterial({ map: A.label, emissive: '#ffffff', emissiveMap: A.label, emissiveIntensity: 0.25, roughness: 0.3 }), new THREE.MeshStandardMaterial({ color: '#1c3f84' })]);
+    // a cooler as deep as it is wide at the sides, so Jack's fridge-cooler sticker (2:3) fits each side panel whole
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.1, 1.4), [stickerM, stickerM, new THREE.MeshStandardMaterial({ color: '#f5c542' }), new THREE.MeshStandardMaterial({ color: '#1c3f84' }), new THREE.MeshStandardMaterial({ map: A.label, emissive: '#ffffff', emissiveMap: A.label, emissiveIntensity: 0.25, roughness: 0.3 }), new THREE.MeshStandardMaterial({ color: '#1c3f84' })]);
     body.position.y = 1.05; body.castShadow = true; g.add(body); g.rotation.y = yaw;
     C.addBox(x - 0.7, z - 0.7, x + 0.7, z + 0.7, 2.1);
     addPick({ kind: 'stand', x, z, shop }, g, false);
