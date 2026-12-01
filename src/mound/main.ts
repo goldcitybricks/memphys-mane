@@ -41,6 +41,7 @@ import { CAT_NAMES, COLLECTIBLE, ROSTER, SPEC, makeFieldhopper, makeHeli, makePa
 import { streetClock } from './traffic';
 import { Crews } from './crews';
 import { Potholes, classicPotholes, realPotholes } from './potholes';
+import { PARTNERS, REAL_WASHES, SAVE_SPOTS, roadSpot, sideToward } from './places';
 
 const $ = (id: string) => document.getElementById(id)!;
 const MOUND_SAVE = 'memphys-mane:v1:mound';
@@ -53,7 +54,8 @@ interface MoundSave {
 }
 const EMPTY: MoundSave = { cans: [], bestRun: 0, runs: 0, bestJam: 0, bestCombo: 0, soaked: 0, cash: 0, carried: [0], fit: '', maxHeat: 0, owned: ['pendleton'], home: '', clock: -1, garage: {}, played: 0, walked: 0, drove: 0, rides: 0, writeups: 0, washes: 0, earned: 0, driven: [], stunts: [], bestAir: 0, bestJump: 0, jumps: 0, notes: [], goldBlue: false, helped: 0, litter: 0, tips: 0 };
 // places to live: the first one's yours; the others are for sale. door = where you rest, bay = the garage spot at the curb
-const HOMES = [
+type HomeDef = { id: string; name: string; price: number; size?: string; door: { x: number; z: number }; bay: { x: number; z: number; alongX: boolean; yaw?: number }; faceYaw: number };
+const HOMES: HomeDef[] = [
   { id: 'pendleton', name: 'THE SHOTGUN ON PENDLETON', price: 0, door: { x: 256.6, z: 228 }, bay: { x: 253.4, z: 238, alongX: false }, faceYaw: -Math.PI / 2 },
   { id: 'airways', name: 'THE AIRWAYS DUPLEX', price: 250, door: { x: 408.6, z: 96 }, bay: { x: 405.6, z: 106, alongX: false }, faceYaw: -Math.PI / 2 },
   { id: 'cooper', name: 'THE COOPER-YOUNG LOFT', price: 400, door: { x: -392.4, z: 84 }, bay: { x: -394.6, z: 94, alongX: false }, faceYaw: -Math.PI / 2 },
@@ -295,7 +297,26 @@ async function boot() {
 
   // car washes: drive through with the patrol on you to shake them (and get a fresh coat of paint)
   const roadNamed = (n: string) => ROADS.find((r) => r.name === n)!;
-  const WASH_SPOTS: [Road, number][] = [[roadNamed('HOLLYWOOD ST'), 235], [roadNamed('CENTRAL AVE'), -270], [roadNamed('AIRWAYS BLVD'), -200]];
+  // a wash spans the street: (x, z) its middle, yaw the street's heading, w the street's width
+  type WashSpot = { x: number; z: number; yaw: number; w: number; name: string };
+  const WASH_SPOTS: WashSpot[] = REAL && realData
+    ? REAL_WASHES.flatMap((d) => { const s = roadSpot(realData!, d.road, d.at[0], d.at[1]); return s ? [{ x: s.x, z: s.z, yaw: Math.atan2(s.dx, s.dz), w: s.w, name: d.name }] : []; })
+    : ([[roadNamed('HOLLYWOOD ST'), 235], [roadNamed('CENTRAL AVE'), -270], [roadNamed('AIRWAYS BLVD'), -200]] as [Road, number][]).map(([r, t]) => (r.axis === 'x' ? { x: t, z: r.c, yaw: Math.PI / 2, w: r.w, name: 'MANE ST SUDS' } : { x: r.c, z: t, yaw: 0, w: r.w, name: 'MANE ST SUDS' }));
+  // places to rest and save. On the real map: a small and a large one in every district (places.ts), and the
+  // free starter by Uncle T's. The door is on the sidewalk in front of the building, the garage bay at the curb
+  const HOME_DEFS: HomeDef[] = REAL && realData
+    ? SAVE_SPOTS.flatMap((d) => {
+      const s = roadSpot(realData!, d.road, d.at[0], d.at[1]); if (!s) return [];
+      const n = sideToward(s, d.toward[0], d.toward[1]), curb = s.w / 2 - 1.4;
+      // the door goes on the sidewalk, as near the building as it can without standing in a wall, sign or tree
+      const open = (o: number) => { const x = s.x + n.nx * o, z = s.z + n.nz * o; return C.free(x - 0.45, z - 0.45, x + 0.45, z + 0.45); };
+      const out = [1.56, 1.2, 0.8, 0.4].map((k) => s.w / 2 + k).find(open) ?? s.w / 2 + 0.4;
+      // the bay sits a little up the street from the door, so the door ring is clear of the car
+      return [{ id: d.id, name: d.name, price: d.price, size: d.size, door: { x: s.x + n.nx * out, z: s.z + n.nz * out }, bay: { x: s.x + n.nx * curb + s.dx * 5, z: s.z + n.nz * curb + s.dz * 5, alongX: Math.abs(s.dx) > Math.abs(s.dz), yaw: Math.atan2(s.dx, s.dz) }, faceYaw: Math.atan2(-n.nx, -n.nz) }];
+    })
+    : HOMES;
+  const bayYaw = (b: HomeDef['bay']) => b.yaw ?? (b.alongX ? Math.PI / 2 : 0);
+  if (REAL && HOME_DEFS.some((h) => h.price === 0) && !save.owned.includes(HOME_DEFS.find((h) => h.price === 0)!.id)) save.owned.push(HOME_DEFS.find((h) => h.price === 0)!.id);
   const vehicles: Veh[] = [];
   // which district a spot is in (the real map has its own districts)
   const zoneHere = (x: number, z: number): string => (REAL ? nearestZone(REAL_ZONES, x, z) : zoneAt(x, z));
@@ -319,7 +340,7 @@ async function boot() {
   let cur: Veh = blue; // the car you're in, or last drove
   // cars parked at the curbs (from the videos: Cooper-Young and the Square are lined with them)
   {
-    const avoid = [...world.deliveries, world.runStart, world.pitCounter, { x: 337, z: 145 }, ...WASH_SPOTS.map(([r, t]) => (r.axis === 'x' ? { x: t, z: r.c } : { x: r.c, z: t })), ...HOMES.flatMap((h) => [h.door, h.bay]), ...RAMPS.flatMap((r) => [8, 20].map((d) => ({ x: r.x - r.dx * d, z: r.z - r.dz * d }))), ENGINE_SPOT];
+    const avoid = [...world.deliveries, world.runStart, world.pitCounter, { x: 337, z: 145 }, ...WASH_SPOTS, ...HOME_DEFS.flatMap((h) => [h.door, h.bay]), ...RAMPS.flatMap((r) => [8, 20].map((d) => ({ x: r.x - r.dx * d, z: r.z - r.dz * d }))), ENGINE_SPOT];
     const spots = world.parking.filter((p) => !avoid.some((a) => Math.hypot(a.x - p.x, a.z - p.z) < 12) && Math.hypot(p.x - 358, p.z - 140) > 40);
     const want = lowSpec ? 12 : 30;
     const step = Math.max(1, spots.length / want);
@@ -795,7 +816,7 @@ async function boot() {
       const unit = heat.units.find((u) => !u.leave && Math.abs(u.v) < 3 && u.kind !== 'bastion' && Math.hypot(P.x - u.x, P.z - u.z) < u.model.length / 2 + 1.3);
       if (unit) prompt = 'TAKE THE CRUISER';
       const stand = picks.find((k) => k.kind === 'stand' && near(k.x, k.z, 2.4));
-      if (stand) prompt = stand.free ? 'FREE MEMPHYS WATER' : `BUY MEMPHYS WATER $${STAND_COST}`;
+      if (stand) prompt = stand.free ? 'FREE MEMPHYS WATER' : stand.shop ? `POWER UP $${STAND_COST}` : `BUY MEMPHYS WATER $${STAND_COST}`;
       const hm = homeAt();
       if (hm) prompt = save.owned.includes(hm.id) ? 'REST AND SAVE' : `BUY ${hm.name.replace('THE ', '')} $${hm.price}`;
       const patient = services.near(P.x, P.z);
@@ -814,7 +835,7 @@ async function boot() {
         else if (patient && prompt === 'GIVE A COLD ONE') services.help(patient);
         else if (vend && prompt.startsWith(vend.what)) buyVend(vend);
         else if (hm) useHome(hm);
-        else if (stand) buyWater(stand.free);
+        else if (stand) buyWater(stand.free, stand.shop);
         else if (unit && prompt === 'TAKE THE CRUISER') takeCruiser(unit);
         else if (car && 'home' in car.c) enterCar(car.c as Veh);
         else if (car) takeRide(car.c as Car);
@@ -1301,7 +1322,7 @@ async function boot() {
   }
 
   // ---------- pickups: MEMPHYS Water cans (ammo), blasters out in the city, sno-balls (ice), MEMPHYS machines (buy)
-  type Pick = { kind: 'ammo' | 'blaster' | 'ice' | 'stand' | 'mane' | 'fit'; t?: AmmoType; b?: number; free?: boolean; x: number; z: number; obj: THREE.Object3D; back: number };
+  type Pick = { kind: 'ammo' | 'blaster' | 'ice' | 'stand' | 'mane' | 'fit'; t?: AmmoType; b?: number; free?: boolean; shop?: string; x: number; z: number; obj: THREE.Object3D; back: number };
   const picks: Pick[] = [];
   const STAND_COST = 25;
   const addPick = (k: Omit<Pick, 'obj' | 'back'>, obj: THREE.Object3D, nudge = true) => {
@@ -1331,13 +1352,25 @@ async function boot() {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.035, 4, 20), new THREE.MeshBasicMaterial({ color: '#dff4ff' })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.12; g.add(ring);
     addPick({ kind: 'ice', x, z }, g);
   }
-  // MEMPHYS machines: pay to fill every tank and top off your hydration
-  for (const [x, z, yaw] of [[352, 150.2, Math.PI], [-344, -268.5, Math.PI], [41.5, 52, -Math.PI / 2], [-391.6, 70, Math.PI / 2]] as const) {
+  // MEMPHYS machines: pay to fill every tank and top off your hydration. On the real map they stand outside the
+  // MEMPHYS Water retail partners (places.ts), back to the shop, facing the street, with the shop's name over them
+  const STANDS: [number, number, number, string?][] = REAL && realData
+    ? PARTNERS.flatMap((d) => {
+      const s = roadSpot(realData!, d.road, d.at[0], d.at[1]); if (!s) return [];
+      const n = sideToward(s, d.toward[0], d.toward[1]), out = s.w / 2 + 2.0;
+      return [[s.x + n.nx * out, s.z + n.nz * out, Math.atan2(-n.nx, -n.nz), d.shop] as [number, number, number, string]];
+    })
+    : [[352, 150.2, Math.PI], [-344, -268.5, Math.PI], [41.5, 52, -Math.PI / 2], [-391.6, 70, Math.PI / 2]];
+  for (const [x, z, yaw, shop] of STANDS) {
     const g = new THREE.Group();
     const body = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.1, 0.9), [new THREE.MeshStandardMaterial({ color: '#1c3f84', roughness: 0.4 }), new THREE.MeshStandardMaterial({ color: '#1c3f84', roughness: 0.4 }), new THREE.MeshStandardMaterial({ color: '#f5c542' }), new THREE.MeshStandardMaterial({ color: '#1c3f84' }), new THREE.MeshStandardMaterial({ map: A.label, emissive: '#ffffff', emissiveMap: A.label, emissiveIntensity: 0.25, roughness: 0.3 }), new THREE.MeshStandardMaterial({ color: '#1c3f84' })]);
     body.position.y = 1.05; body.castShadow = true; g.add(body); g.rotation.y = yaw;
     C.addBox(x - 0.7, z - 0.7, x + 0.7, z + 0.7, 2.1);
-    addPick({ kind: 'stand', x, z }, g, false);
+    addPick({ kind: 'stand', x, z, shop }, g, false);
+    if (shop) {
+      const t1 = makeTag('MEMPHYS POWER UP', '#9fe0ff'); t1.position.set(x, 3.35, z); scene.add(t1);
+      const t2 = makeTag(shop, '#f5c542'); t2.position.set(x, 2.8, z); scene.add(t2);
+    }
   }
   function updatePicks(dt: number, now: number) {
     const a = actorPos();
@@ -1376,13 +1409,13 @@ async function boot() {
       }
     }
   }
-  function buyWater(free = false) {
+  function buyWater(free = false, shop?: string) {
     if (free) { for (const i of carried) ammo[i] = BLASTERS[i].max; hyd = 100; showWeapon(); toast('MEMPHYS WATER, ON THE HOUSE', 'YOUR OWN MACHINE. EVERY TANK FULL. HYDRATION FULL.', 1800); Sound.sfx('capPop', 0.6); Sound.sfx('pour', 0.4); return; }
     if (save.cash < STAND_COST) { toast(`NEED $${STAND_COST}`, 'RUN RIBS FOR UNCLE T OR WIN A SKATE JAM FOR CASH', 2000); Sound.sfx('whiff', 0.4); return; }
     save.cash -= STAND_COST; writeSave(save);
     for (const i of carried) ammo[i] = BLASTERS[i].max;
     hyd = 100; showWeapon();
-    toast('MEMPHYS WATER', 'EVERY TANK FULL. HYDRATION FULL. PURE ARTESIAN.', 1800); Sound.sfx('capPop', 0.6); Sound.sfx('pour', 0.4);
+    toast(shop ? 'MEMPHYS POWER UP' : 'MEMPHYS WATER', `${shop ? `${shop} · ` : ''}EVERY TANK FULL. HYDRATION FULL. PURE ARTESIAN.`, 1800); Sound.sfx('capPop', 0.6); Sound.sfx('pour', 0.4);
   }
 
   // ---------- HEAT: soak too much of the city and the Bluff City Patrol comes looking
@@ -1555,35 +1588,38 @@ async function boot() {
     g.fillText('MANE ST SUDS', 256, 52);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
   })();
-  const washes = WASH_SPOTS.map(([r, t]) => {
+  // built in the wash's own frame (local z runs along the street, local x across it), then turned to the street
+  const washes = WASH_SPOTS.map((ws) => {
     const g = new THREE.Group();
-    const along = r.axis === 'x';
-    const hw = r.w / 2 + 0.4;
+    const hw = ws.w / 2 + 0.4, fx = Math.sin(ws.yaw), fz = Math.cos(ws.yaw), nx = Math.cos(ws.yaw), nz = -Math.sin(ws.yaw);
+    const at = (c: number, a: number) => ({ x: ws.x + nx * c + fx * a, z: ws.z + nz * c + fz * a });
     const frame = new THREE.MeshStandardMaterial({ color: '#f5c542', roughness: 0.4, metalness: 0.3 });
     const roofM = new THREE.MeshStandardMaterial({ color: '#1d2f66', roughness: 0.5 });
     for (const a of [-3.5, 3.5]) for (const c of [-hw, hw]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.45, 4.6, 0.45), frame);
-      post.position.set(along ? a : c, 2.3, along ? c : a); post.castShadow = true; g.add(post);
-      C.addCircle(along ? t + a : r.c + c, along ? r.c + c : t + a, 0.35);
+      post.position.set(c, 2.3, a); post.castShadow = true; g.add(post);
+      const q = at(c, a); C.addCircle(q.x, q.z, 0.35);
     }
-    const roofG = new THREE.BoxGeometry(along ? 7.6 : hw * 2 + 0.6, 0.5, along ? hw * 2 + 0.6 : 7.6);
+    const roofG = new THREE.BoxGeometry(hw * 2 + 0.6, 0.5, 7.6);
     const roof = new THREE.Mesh(roofG, roofM); roof.position.y = 4.8; roof.castShadow = true; g.add(roof);
     for (const a of [-3.9, 3.9]) {
-      const sign = new THREE.Mesh(new THREE.PlaneGeometry(hw * 1.6, hw * 0.4), new THREE.MeshStandardMaterial({ map: signTex, emissive: '#ffffff', emissiveMap: signTex, emissiveIntensity: 0.35 }));
-      sign.position.set(along ? a : 0, 5.6, along ? 0 : a);
-      sign.rotation.y = along ? (a > 0 ? Math.PI / 2 : -Math.PI / 2) : a > 0 ? 0 : Math.PI;
+      const sw = Math.min(hw * 1.6, 10);
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(sw, sw / 4), new THREE.MeshStandardMaterial({ map: signTex, emissive: '#ffffff', emissiveMap: signTex, emissiveIntensity: 0.35 }));
+      sign.position.set(0, 5.6, a);
+      sign.rotation.y = a > 0 ? 0 : Math.PI;
       g.add(sign);
     }
     const brushM = new THREE.MeshStandardMaterial({ color: '#3a7ae0', roughness: 0.95 });
     const brushes: THREE.Mesh[] = [];
-    for (const c of [-(r.w / 2 - 0.9), r.w / 2 - 0.9]) {
+    for (const c of [-(ws.w / 2 - 0.9), ws.w / 2 - 0.9]) {
       const b = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 3, 10, 1), brushM);
-      b.position.set(along ? 0 : c, 1.7, along ? c : 0); g.add(b); brushes.push(b);
-      C.addCircle(along ? t : r.c + c, along ? r.c + c : t, 0.5);
+      b.position.set(c, 1.7, 0); g.add(b); brushes.push(b);
+      // on the real map the street's traffic rolls on through, so the brushes there are only for show
+      if (!REAL) { const q = at(c, 0); C.addCircle(q.x, q.z, 0.5); }
     }
-    g.position.set(along ? t : r.c, 0, along ? r.c : t);
+    g.position.set(ws.x, 0, ws.z); g.rotation.y = ws.yaw;
     scene.add(g);
-    return { r, t, x: g.position.x, z: g.position.z, brushes, inside: false };
+    return { ...ws, fx, fz, nx, nz, brushes, inside: false };
   });
   const PAINTS = ['#d43a3a', '#2a8a4a', '#f5c542', '#7a3ab8', '#e07030', '#1a1a22', '#e8e8ee', '#2a8ad4', '#b8b8c0', '#8e2430'];
   function repaint(v: Veh) {
@@ -1601,8 +1637,8 @@ async function boot() {
     for (const w of washes) {
       for (const b of w.brushes) b.rotation.y += dt * 9;
       const a = actorPos();
-      const along = w.r.axis === 'x' ? a.x - w.t : a.z - w.t, across = w.r.axis === 'x' ? a.z - w.r.c : a.x - w.r.c;
-      const inside = mode === 'car' && Math.abs(along) < 3.6 && Math.abs(across) < w.r.w / 2;
+      const along = (a.x - w.x) * w.fx + (a.z - w.z) * w.fz, across = (a.x - w.x) * w.nx + (a.z - w.z) * w.nz;
+      const inside = mode === 'car' && Math.abs(along) < 3.6 && Math.abs(across) < w.w / 2;
       if (inside) for (let k = 0; k < 3; k++) water.shoot(a.x + (Math.random() - 0.5) * 3, 4.4, a.z + (Math.random() - 0.5) * 3, 0, -1, 0, 4, { size: 0.07, spread: 0.3, npc: true });
       if (inside && !w.inside) {
         Sound.sfx('splash', 0.5); Sound.sfx('spray', 0.4);
@@ -1730,22 +1766,22 @@ async function boot() {
 
   // ---------- home base: places to rest (and save), each with a garage bay out front
   const homeTags = new Map<string, THREE.Sprite>();
-  const homes = HOMES.map((h) => {
+  const homes = HOME_DEFS.map((h) => {
     const ring = makeBeam(save.owned.includes(h.id) ? '#3ae07a' : '#9fe0ff'); ring.scale.set(0.45, 0.08, 0.45); ring.position.set(h.door.x, 0, h.door.z); scene.add(ring);
     // the garage bay: a painted box at the curb with GARAGE written in it
     const bay = new THREE.Group();
     const lineM = new THREE.MeshBasicMaterial({ color: '#f2f2f2' });
-    const [bw, bl] = h.bay.alongX ? [6.4, 2.8] : [2.8, 6.4];
+    const [bw, bl] = [2.8, 6.4]; // in the bay's own frame: long along the street
     for (const [w, l, x, z] of [[bw, 0.14, 0, -bl / 2], [bw, 0.14, 0, bl / 2], [0.14, bl, -bw / 2, 0], [0.14, bl, bw / 2, 0]] as const) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), lineM); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.07, z); bay.add(m); }
     const word = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.8), new THREE.MeshBasicMaterial({ map: signTexture('GARAGE', '#00000000', '#f2f2f2'), transparent: true, depthWrite: false }));
-    word.rotation.x = -Math.PI / 2; if (!h.bay.alongX) word.rotation.z = Math.PI / 2; word.position.y = 0.075; bay.add(word);
-    bay.position.set(h.bay.x, 0, h.bay.z); bay.visible = save.owned.includes(h.id); scene.add(bay);
+    word.rotation.x = -Math.PI / 2; word.rotation.z = Math.PI / 2; word.position.y = 0.075; bay.add(word);
+    bay.position.set(h.bay.x, 0, h.bay.z); bay.rotation.y = bayYaw(h.bay); bay.visible = save.owned.includes(h.id); scene.add(bay);
     return { ...h, ring, bayObj: bay, stored: null as Veh | null };
   });
   function tagHome(h: (typeof homes)[number]) {
     homeTags.get(h.id)?.removeFromParent();
     const own = save.owned.includes(h.id);
-    const t = makeTag(own ? `HOME · ${h.name}` : `FOR SALE · $${h.price}`, own ? '#9ff0b8' : '#bff4ff'); t.position.set(h.door.x, 2.6, h.door.z); scene.add(t); homeTags.set(h.id, t);
+    const t = makeTag(own ? `HOME · ${h.name}` : `FOR SALE${h.size ? ` · ${h.size}` : ''} · $${h.price}`, own ? '#9ff0b8' : '#bff4ff'); t.position.set(h.door.x, 2.6, h.door.z); scene.add(t); homeTags.set(h.id, t);
   }
   homes.forEach(tagHome);
 
@@ -1786,7 +1822,7 @@ async function boot() {
     return g;
   }
   // the rewards line up along the sidewalk in front of the door, walking away from the garage bay
-  function homeSpot(h: (typeof HOMES)[number], k: number) {
+  function homeSpot(h: HomeDef, k: number) {
     const fx = Math.sin(h.faceYaw), fz = Math.cos(h.faceYaw), sx = Math.cos(h.faceYaw), sz = -Math.sin(h.faceYaw);
     const away = -Math.sign((h.bay.x - h.door.x) * sx + (h.bay.z - h.door.z) * sz) || 1;
     const o = away * (1.8 + 1.5 * k);
@@ -1799,7 +1835,7 @@ async function boot() {
       writeSave(save); return;
     }
     const k = CAN_REWARDS.filter((q) => q.kind && q.at <= r.at).length - 1;
-    for (const h of HOMES) {
+    for (const h of HOME_DEFS) {
       const key = `${h.id}:${r.at}`;
       if (!save.owned.includes(h.id) || homePicks.has(key)) continue;
       homePicks.add(key);
@@ -2795,7 +2831,7 @@ async function boot() {
     if (!g || !save.owned.includes(h.id)) continue;
     const kind = (['sedan', 'coupe', 'aether', 'van', 'boxy', 'suv', 'pickup'] as const).includes(g.kind as never) ? g.kind as CarStyle['kind'] : 'sedan';
     const gs = g.id ? ROSTER.find((r) => r.id === g.id && r.built && r.make) : undefined;
-    const v = addVeh(gs ? makeVehicle({ ...styleOf(gs), body: g.body }) : optimizeCar(makeCar({ body: g.body, kind })), h.bay.x, h.bay.z, h.bay.alongX ? Math.PI / 2 : 0, 'YOURS');
+    const v = addVeh(gs ? makeVehicle({ ...styleOf(gs), body: g.body }) : optimizeCar(makeCar({ body: g.body, kind })), h.bay.x, h.bay.z, bayYaw(h.bay), 'YOURS');
     if (g.dmg && v.paint) { v.dmg = Math.min(99, g.dmg); v.paint.color.copy(v.paintBase).lerp(new THREE.Color('#5a5650'), v.dmg / 260); }
     h.stored = v;
   }
@@ -2804,7 +2840,8 @@ async function boot() {
     for (const h of homes) {
       if (!save.owned.includes(h.id)) continue;
       // which car is parked in the bay (not one you're sitting in)
-      const inBay = vehicles.find((v) => !v.home && !(mode === 'car' && v === cur) && Math.abs(v.v) < 0.5 && Math.abs(v.x - h.bay.x) < (h.bay.alongX ? 3.4 : 1.8) && Math.abs(v.z - h.bay.z) < (h.bay.alongX ? 1.8 : 3.4)) ?? null;
+      const by = bayYaw(h.bay), bfx = Math.sin(by), bfz = Math.cos(by);
+      const inBay = vehicles.find((v) => !v.home && !(mode === 'car' && v === cur) && Math.abs(v.v) < 0.5 && Math.abs((v.x - h.bay.x) * bfx + (v.z - h.bay.z) * bfz) < 3.4 && Math.abs((v.x - h.bay.x) * bfz - (v.z - h.bay.z) * bfx) < 1.8) ?? null;
       if (inBay !== h.stored) {
         h.stored = inBay;
         save.garage[h.id] = inBay ? { kind: inBay.model.style.kind, body: inBay.model.style.body, dmg: Math.round(inBay.dmg), id: inBay.model.style.id } : null;
@@ -2851,7 +2888,7 @@ async function boot() {
       ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['RIDES LIST', `${save.driven.filter((d) => COLLECTIBLE.some((c) => c.id === d)).length}/${COLLECTIBLE.length}`], ['GOLD CANS', `${save.cans.length}/${cans.length}`], ['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`], ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)], ['TIPS PICKED UP', `$${save.tips}`], ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`],
       ['RIB RUNS', String(save.runs)], ['BEST RIB RUN', `$${save.bestRun}`], ['BEST SKATE JAM', save.bestJam.toLocaleString()], ['BEST COMBO', save.bestCombo.toLocaleString()],
       ['HIGHEST HEAT', String(save.maxHeat)], ['TIMES WRITTEN UP', String(save.writeups)], ['CAR WASHES', String(save.washes)],
-      ['PLACES OWNED', `${save.owned.length}/${HOMES.length}`], ['CASH EARNED', `$${save.earned}`], ['CASH ON HAND', `$${save.cash}`],
+      ['PLACES OWNED', `${homes.filter((h) => save.owned.includes(h.id)).length}/${homes.length}`], ['CASH EARNED', `$${save.earned}`], ['CASH ON HAND', `$${save.cash}`],
     ];
     return rows.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
   }
