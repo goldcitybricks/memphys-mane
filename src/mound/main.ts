@@ -1069,8 +1069,9 @@ async function boot() {
   const clock = (t: number) => `${Math.floor(Math.max(0, t) / 60)}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`;
 
 
-  // ---------- the Splashgate: a swirling water portal on the sidewalk at Overton Square and another on Beale.
-  // Walk or drive into one and you come out at the other
+  // ---------- the Splashgate: swirling water portals on the sidewalk, in pairs. Overton Square and Beale; Orange Mound
+  // (2280 Park Ave, just west of Airways) and the riverfront by the Pyramid (on the riverside drive, south of the I-40
+  // ramp). Walk or drive into one and you come out at its partner
   type Gate = { name: string; to: string; x: number; z: number; rx: number; rz: number; yaw: number; g: THREE.Group; swirl: THREE.ShaderMaterial };
   const gates: Gate[] = [];
   let gateArmed = true, gateT = 0;
@@ -1089,13 +1090,14 @@ async function boot() {
       const c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d')!;
       g.fillStyle = 'rgba(8,30,60,0.78)'; g.beginPath(); g.roundRect(8, 16, 496, 96, 24); g.fill();
       g.strokeStyle = '#7fe6ff'; g.lineWidth = 6; g.stroke();
-      g.fillStyle = '#e8fbff'; g.font = 'bold 44px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 256, 66);
+      g.fillStyle = '#e8fbff'; g.font = 'bold 44px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, 256, 66, 460);
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false })); sp.scale.set(5, 1.25, 1); return sp;
     };
     const ringMat = new THREE.MeshBasicMaterial({ color: '#7fe6ff', toneMapped: false });
     const padMat = new THREE.MeshBasicMaterial({ color: '#3ab8ff', transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-    const spots: [string, string, number, number][] = [['OVERTON SQUARE', 'BEALE ST', 950, -600], ['BEALE ST', 'OVERTON SQUARE', -4700, -1062]];
+    const spots: [string, string, number, number][] = [['OVERTON SQUARE', 'BEALE ST', 950, -600], ['BEALE ST', 'OVERTON SQUARE', -4700, -1062],
+      ['ORANGE MOUND', 'THE PYRAMID', 1338, 2384], ['THE PYRAMID', 'ORANGE MOUND', -4824, -2492]];
     for (const [name, to, x, z] of spots) {
       const c = realTraffic.curbAt(x, z); if (!c) continue;
       const g = new THREE.Group(); g.position.set(c.x, 0, c.z);
@@ -1121,7 +1123,7 @@ async function boot() {
       face.position.y = 2.4 + Math.sin(gateT * 2) * 0.08;
       const d = Math.hypot(ax - gt.x, az - gt.z); near = Math.min(near, d);
       if (!gateArmed || mode === 'board' || d > (mode === 'car' ? 3.6 : 1.9)) continue;
-      const dest = gates.find((q) => q !== gt)!;
+      const dest = gates.find((q) => q.name === gt.to && q.to === gt.name); if (!dest) continue;
       gateArmed = false;
       // out the far side: on foot a few steps down the sidewalk, in a car in the street, headed down it
       const ox = Math.sin(dest.yaw), oz = Math.cos(dest.yaw);
