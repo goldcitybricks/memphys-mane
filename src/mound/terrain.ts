@@ -349,14 +349,19 @@ export function roofed(x: number, z: number, gap = 0.3): boolean {
 // what something at a spot stands on: the ground (or the water), or a bridge deck. `prev` is where it stood last
 // frame, so a car crossing a bridge stays on the deck and one passing under it stays on the road below. Something
 // new on the map (prev unknown) heading along a bridge (fx, fz) starts out on its deck
+const STEP = 0.6;
 export function standY(x: number, z: number, prev?: number, fx = 0, fz = 0): number {
   if (!M) return 0;
   const g = sample(S, x, z);
   const ds = decksAt(x, z, fx, fz);
   if (!ds.length) return g;
   if (prev === undefined) { let best = g; for (let i = 0; i < ds.length; i++) if (deckAlign[i] > 0.85 && ds[i] > best) best = ds[i]; return best; }
-  let best = g, bd = Math.abs(g - prev);
-  for (const d of ds) { const e = Math.abs(d - prev); if (e < bd && d > g + 0.05) { best = d; bd = e; } }
+  // the highest surface it can step onto from where it was: up a ramp onto a deck as the deck climbs off the ground,
+  // along the deck once it's up, and still on the road under a bridge (the deck far overhead is out of reach)
+  let best = -Infinity;
+  if (g <= prev + STEP) best = g;
+  for (const d of ds) if (d <= prev + STEP && d > best) best = d;
+  if (best === -Infinity) { best = g; for (const d of ds) if (d < best) best = d; }
   return best;
 }
 
