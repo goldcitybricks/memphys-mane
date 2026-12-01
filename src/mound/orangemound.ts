@@ -13,6 +13,7 @@
 // Each place is found in the OpenStreetMap data (by the spot it stands on, or the street it faces), so the models sit
 // on the real outlines. Buildings remodeled here are listed in `skip`, and the plain city builder leaves them alone.
 import * as THREE from 'three';
+import { lean } from './lean';
 import { Mesher } from './geo';
 import type { Colliders } from './collide';
 import type { RealData } from './real';
@@ -139,14 +140,23 @@ export class G {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    g.computeBoundingSphere();
+    g.computeBoundingSphere(); lean(g);
     const me = new THREE.Mesh(g, m); me.castShadow = cast; me.receiveShadow = true; me.matrixAutoUpdate = false; me.updateMatrix();
     return me;
   }
 }
 
 // ---------- painted textures
-export function canvas(w: number, h: number) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')!] as const; }
+// Phones paint at half size (setPaintScale): the landmarks' painted walls and signs are drawn in the same units, the
+// canvas just holds a quarter of the pixels, and so does the GPU. full: keep every pixel (the shared sign atlas)
+let paintScale = 1;
+export const setPaintScale = (k: number) => { paintScale = k; };
+export function canvas(w: number, h: number, full = false) {
+  const k = full ? 1 : paintScale, c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+  const g = c.getContext('2d')!; if (k !== 1) g.scale(c.width / w, c.height / h);
+  return [c, g] as const;
+}
 export function tex(c: HTMLCanvasElement, repeat = false, aniso = 8) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;

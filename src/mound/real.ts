@@ -27,6 +27,7 @@ import { parkAirwaysSigns } from './landmarks';
 import { buildMoonStudio } from './moonstudio';
 import { buildSouthUptown } from './southuptown';
 import { makeKitCity } from './kitcity';
+import { lean } from './lean';
 import { Tiles } from './kit';
 import { buildKitBlocks } from './kitblocks';
 import { BOUNDS } from './layout';
@@ -138,7 +139,7 @@ class Geo {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    g.computeBoundingSphere();
+    g.computeBoundingSphere(); lean(g);
     const me = new THREE.Mesh(g, m); me.castShadow = cast; me.receiveShadow = true; me.matrixAutoUpdate = false; me.updateMatrix();
     return me;
   }
@@ -1200,7 +1201,8 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   const treeCols = new Set<number>(); // chunks whose trees are already in the collision map
 
   // ---------- streaming: keep the chunks near you built
-  const RAD = lowSpec ? 2 : 3; // chunks each way (3 = 600 m)
+  // chunks each way (3 = 600 m). Phones keep one ring (the fog closes in by 220 m there): every chunk is a lot of memory
+  const RAD = lowSpec ? 1 : 3;
   // chunks each way built with the kit's buildings (the rest keep the plain boxes). On phones only the chunk you're in:
   // the kit chunks cost a lot of memory and iPhones close the tab when the page runs high
   const NEAR = lowSpec ? 0 : 1;
@@ -1232,9 +1234,9 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       want.sort((a, b) => a[2] - b[2]);
       for (const [i, j] of want) queue.push(i, j);
     }
-    // build a few per frame (all of them at the very start; on phones just the nine around you, so the start doesn't
-    // spike memory past what an iPhone allows, and the rest stream in one a frame)
-    let n = chunks.size === 0 ? (lowSpec ? 9 : 999) : 1, built = false;
+    // build a few per frame (all of them at the very start; on phones just the one you're in, so the start doesn't
+    // spike memory past what an iPhone allows, and the rest stream in one a frame behind the title screen)
+    let n = chunks.size === 0 ? (lowSpec ? 1 : 999) : 1, built = false;
     while (queue.length && n-- > 0) {
       built = true;
       const i = queue.shift()!, j = queue.shift()!;

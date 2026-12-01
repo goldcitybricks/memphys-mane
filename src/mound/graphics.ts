@@ -55,7 +55,7 @@ export function setupGraphics(o: {
       for (const mm of Array.isArray(m) ? m : [m]) {
         for (const k of ['map', 'normalMap', 'roughnessMap'] as const) {
           const t = (mm as THREE.MeshStandardMaterial)[k];
-          if (t && t.anisotropy !== n && t.wrapS === THREE.RepeatWrapping) { t.anisotropy = n; t.needsUpdate = true; }
+          if (t && t.anisotropy !== n && t.wrapS === THREE.RepeatWrapping && !(t.image as { freed?: boolean } | undefined)?.freed) { t.anisotropy = n; t.needsUpdate = true; }
         }
       }
     });
