@@ -10,6 +10,7 @@ import { buildWorld, MAP_SCALE, setMapScale } from './world';
 import { footprint, RealTraffic } from './realtraffic';
 import { WetLook } from './wetlook';
 import { dropFrame, liftFrame, slopeAt, loadTerrain, surfaceY } from './terrain';
+import { bridgeKeep, bridgeOpen } from './bridge';
 import { Trains } from './trains';
 import { buildRealWorld, loadReal, realMode, realStreetLabels, REAL_MAP_SCALE, REAL_WIDE, REAL_ZONES, type RealData } from './real';
 import { SOUTH_UPTOWN_PLACES } from './southuptown';
@@ -285,6 +286,10 @@ async function boot() {
     const sy = obj?.userData.standY as number | undefined;
     return sy === undefined || sy < surfaceY(x, z) + 1;
   }
+  // how far up a bridge deck something is standing (0 on the ground): what's down on the ground under the deck doesn't touch it
+  const liftOf = (obj: THREE.Object3D, x: number, z: number) => (REAL ? Math.max(0, ((obj.userData.standY as number | undefined) ?? surfaceY(x, z)) - surfaceY(x, z)) : 0);
+  // the map's edge holds everyone in, except out along the I-40 bridge (it runs on past the edge to the barricades)
+  const clampMap = (p: { x: number; z: number }) => { if (REAL && bridgeOpen(p.x, p.z)) return; p.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, p.x)); p.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, p.z)); };
   const inRect = (q: { x0: number; x1: number; z0: number; z1: number }, x: number, z: number, g = 0) => x > q.x0 - g && x < q.x1 + g && z > q.z0 - g && z < q.z1 + g;
   // land things out of the water (the dock is fine)
   function pondPush(p: { x: number; z: number }, r: number) {
@@ -648,7 +653,9 @@ async function boot() {
       if (h > (P.grounded ? P.y + 0.45 : P.y + 0.1)) { P.x = ox; P.z = oz; h = groundAt(ox, oz); }
       if (P.y <= h) { if (!P.grounded && P.vy < -4) Sound.sfx('land', 0.3); P.y = h; P.vy = 0; P.grounded = true; }
       else if (P.grounded && P.y > h + 0.05 && P.vy <= 0) P.grounded = P.y - h < 0.5 ? (P.y = h, true) : false;
-      C.resolve(P, 0.42, P.y); pondPush(P, 0.42);
+      const pLift = liftOf(mane.root, P.x, P.z);
+      C.resolve(P, 0.42, P.y + pLift); pondPush(P, 0.42);
+      if (REAL) bridgeKeep(P, pLift, { x: ox, z: oz });
       // in the river or a lake (not on a bridge over it): Mane swims, down in the water to the shoulders
       const wasSwim = swimming;
       swimming = inWater(P.x, P.z, mane.root);
@@ -668,7 +675,7 @@ async function boot() {
       // and so are the folks who stand still: Uncle T, Malik, the clerks, the vendors at their carts, anyone walking to the bus
       for (const r of [uncleT, malik, ...locals.map((l) => l.rig), ...walkers.map((w) => w.rig)]) if (r.root.visible && r.root.parent === scene) bump(r.root.position.x, r.root.position.z, 0.34);
       for (const v of vendors) bump(v.x, v.z, 0.9);
-      P.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, P.x)); P.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, P.z));
+      clampMap(P);
       mane.root.position.set(P.x, P.y, P.z); mane.root.rotation.set(0, P.yaw, 0);
       mane.body.rotation.set(0, 0, 0);
       animateWalk(mane, P.phase, P.grounded ? Math.min(1, speed / 5) : 0.3, 0.08);
@@ -2147,7 +2154,7 @@ async function boot() {
     if (car.y > 90) car.vy = Math.min(car.vy, 0);
     car.y += car.vy * dt; car.airT += dt;
     car.x += Math.sin(car.yaw) * car.v * dt; car.z += Math.cos(car.yaw) * car.v * dt;
-    car.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, car.x)); car.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, car.z));
+    clampMap(car);
     car.pitch += (-Math.atan2(car.vy, Math.max(8, car.v)) - car.pitch) * Math.min(1, dt * 4);
     const g = groundAt(car.x, car.z);
     const r = C.resolve({ x: car.x, z: car.z }, 1.2, car.y);
@@ -3513,13 +3520,16 @@ async function boot() {
     car.pitch += ((thr > 0 && !car.dead ? -0.015 : hand || thr < 0 ? 0.03 : 0) * Math.min(1, Math.abs(car.v) / 10) - Math.atan(slope) - car.pitch) * Math.min(1, dt * (car.air ? 3 : 10));
     const half = car.model.length / 2 - 0.95;
     let hit = false, side = 0;
+    const cLift = liftOf(car.model.root, car.x, car.z);
     for (const s of [half, -half]) {
       const p = { x: car.x + fx * s, z: car.z + fz * s };
       // little street signs don't stop a ride: rolling through, it knocks them flat and keeps going (a bit slower)
-      if (!boat && !tiny && Math.abs(car.v) > 2.5 && car.y < 1.5) for (const sp of C.smash(p.x, p.z, two ? 0.5 : 1.05)) knockProp(sp, car);
-      const r = boat ? { hit: false, nx: 0, nz: 0 } : C.resolve(p, two ? 0.5 : tiny ? 0.3 : 1.05, car.y);
+      if (!boat && !tiny && Math.abs(car.v) > 2.5 && car.y + cLift < 1.5) for (const sp of C.smash(p.x, p.z, two ? 0.5 : 1.05)) knockProp(sp, car);
+      const r = boat ? { hit: false, nx: 0, nz: 0 } : C.resolve(p, two ? 0.5 : tiny ? 0.3 : 1.05, car.y + cLift);
       if (r.hit) { car.x += p.x - (car.x + fx * s); car.z += p.z - (car.z + fz * s); hit = true; side = Math.max(side, 1 - Math.abs(r.nx * fx + r.nz * fz)); }
     }
+    // up on the I-40 bridge: the parapets, the median and the barricades at the Arkansas end
+    if (REAL && !boat && bridgeKeep(car, cLift, { x: ox, z: oz })) { hit = true; side = Math.max(side, 0.9); }
     // other cars: two circles each, front and back
     const circles = (x: number, z: number, yaw: number) => [[x + Math.sin(yaw) * 1.4, z + Math.cos(yaw) * 1.4], [x - Math.sin(yaw) * 1.4, z - Math.cos(yaw) * 1.4]];
     const mine = () => circles(car.x, car.z, car.yaw);
@@ -3557,7 +3567,7 @@ async function boot() {
     for (const c of traffic.cars) if (!plowed.has(c)) bump(c.x, c.z, c.yaw, () => { if (hard && c.bump <= 0) { addHeat(1); if (!c.aether) say('DRIVER', RAMMED[Math.floor(Math.random() * RAMMED.length)], () => new THREE.Vector3(c.x, 2.4, c.z), 1800); } c.bump = 0.5; c.speed = 0; c.hold = Math.max(c.hold, hard ? 2.5 : 0); });
     for (const u of heat.units) bump(u.x, u.z, u.yaw, () => { if (hard && !u.leave && performance.now() > rammed) { rammed = performance.now() + 1500; addHeat(3); say('OFFICER', 'THAT\'S A CITY VEHICLE!', () => new THREE.Vector3(u.x, 2.6, u.z), 1600); } u.v *= 0.3; });
     for (const v of vehicles) if (v !== car) bump(v.x, v.z, v.yaw, () => { v.roll = 0.04; });
-    car.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, car.x)); car.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, car.z));
+    clampMap(car);
     // boats stay in the pond (and off the dock); everything else stays out of it
     if (boat) {
       const q = { x: car.x, z: car.z };

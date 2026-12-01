@@ -119,7 +119,7 @@ export class Colliders {
           else { p.x += dx * (r - d); p.z += dz * (r - d); }
           hit = true; nx += dx; nz += dz;
         }
-        if (!walls) for (const s of c.c) {
+        if (!walls && y < 6) for (const s of c.c) {
           if (seenC.has(s)) continue; seenC.add(s);
           let dx = p.x - s.x, dz = p.z - s.z;
           const rr = r + s.r, d2 = dx * dx + dz * dz;

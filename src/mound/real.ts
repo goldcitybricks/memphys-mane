@@ -17,6 +17,7 @@ import { buildPeabody, peabodyIds, peabodyNoCollide } from './peabody';
 import { buildHandyPark, handyParkIds } from './handypark';
 import { buildForum, forumIds } from './fedexforum';
 import { buildPyramid, pyramidIds } from './pyramid';
+import { buildBridge } from './bridge';
 import { makeTreeKit, type Species } from './trees';
 import { buildControl, type Control } from './signals';
 import { parkAirwaysSigns } from './landmarks';
@@ -531,6 +532,10 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // the Pyramid on the river: the glass, the lattice apex and lookout, the podium and buttresses, the lodge entrance
   const pyramid = buildPyramid(D, C, lowSpec);
   root.add(pyramid.root);
+  // the I-40 bridge to Arkansas beside the Pyramid: the M arches, the deck, the piers, the barricades at the end, the lights
+  // (it sits at its own real heights, so it is not settled)
+  const bridge = buildBridge(lowSpec);
+  root.add(bridge.root);
   // the hand-built places sit on the real ground (pieces they add later are settled as the chunks stream)
   // Uptown / The Pinch and South Memphis: the landmark signs on the first two routes through the fill
   const southUptown = buildSouthUptown(D, C);
@@ -1245,7 +1250,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     runStart: { x: playerSpawn.x + 6, z: playerSpawn.z },
     pitCounter: { x: playerSpawn.x - 6, z: playerSpawn.z },
     smoke: { x: playerSpawn.x, y: -50, z: playerSpawn.z },
-    animate: () => {},
+    animate: () => bridge.tick(),
     minimap: drawRealMap(D),
     hydrants, parking,
     wetMats: [M.asphalt, M.lot, M.walk],
@@ -1265,6 +1270,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       handy.setNight(night);
       forum.setNight(night);
       pyramid.setNight(night);
+      bridge.setNight(night);
       southUptown.setNight(night);
       control?.setNight(night);
       for (const [m, c] of [[M.asphalt, '#b0b0b4'], [M.lot, '#c4c4c8'], [M.walk, '#d8d4cc']] as const) {
