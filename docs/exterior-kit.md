@@ -8,6 +8,7 @@ This is how ordinary buildings in the real-map open world are rebuilt from reusa
 |---|---|
 | `src/mound/kit.ts` | Shells, exterior pieces, shared materials, the opening and sign atlases, the 15 district presets, the block presets (`BLOCK_PRESETS`), the site pieces (`site`), and the building record type |
 | `src/mound/kitblocks.ts` | The surveyed blocks (`BLOCKS`), landmark slots (`SLOTS`), brand renames (`RENAME`), and the builder that turns a block into meshes, records and yard trees |
+| `src/mound/kitcity.ts` | The city-wide pass: every other ordinary house and low shop building gets a kit shell picked by its district and area |
 | `src/mound/real.ts` | Calls `buildKitBlocks` once at load. It skips the kit's buildings in the plain chunk builder and forwards night and distance updates |
 
 ## The kit
@@ -74,6 +75,17 @@ The Orange Mound houses near Park Ave are still built by `orangemound.ts`. Most 
 **Outside the map.** Harbor Town Square and the Greenlaw Addition are north of the map's edge, so Mud Island uses Island Drive and River Park, and Uptown uses North 6th. Extending the map is a change to `tools/mound/osm_build.py`.
 
 **Names.** The first three blocks show real local business names. The new blocks show only civic and historic names (and schools, hospitals and museums). Other businesses get a trade word (BBQ, BEAUTY, MARKET) until Jack approves game names.
+
+## City-wide pass
+
+Every ordinary house and low shop building that isn't on a surveyed block or a landmark gets a kit shell (`kitcity.ts`). The surveyed blocks stay hand-tuned and win where they exist.
+
+- **District and area.** A building's district is the nearest neighborhood name on the big map (`REAL_ZONES`), with Mud Island by its own box. Inside a district, an area preset applies: Central Gardens for Midtown's houses between Union and Central, Union Avenue's freestanding shops for Midtown's big streets, the Edge for most of the Medical District and the campus for its big buildings, Main or Front downtown, the Pinch and Uptown houses, Soulsville, Glenview and French Fort in South Memphis, and so on.
+- **Houses** (`r` 1, up to 320 m² and 10 m tall) face the nearest street, get a shell from the area's mix (narrow lots get the front gable, and neighbors don't share a shell), a walk to the sidewalk, a driveway where there is room, and yard trees. Bigger apartment blocks keep the plain box for now.
+- **Shops** (4.4 to 30 m tall, up to 6,000 m², not civic) get the area's commercial shell on their real outline, storefronts on the faces toward a street, a corner entrance where two streets meet, and service doors toward alleys. Signs show civic and historic names; other businesses get a trade word.
+- **Only near the player.** The chunks within one chunk of the player (a 600 m square) are built with the kit. Farther chunks keep the plain boxes, and a chunk is rebuilt when it changes between the two. Each building's plan is worked out once, so it looks the same every time, and yard trees stand in far chunks too.
+- **Cost.** On the low-spec setting, a street view draws about 100 more draw calls than before (roughly 430 to 570 instead of 340 to 480), with about the same triangle count. A near chunk takes about 20 ms longer to build than a plain one. Signs are drawn once per word and color into a shared 2048 px atlas.
+- **Approximations.** Everything in this pass is estimated from the footprint: roof form, stories (from the OSM height), the front door, and the materials. Survey a block into `BLOCKS` to correct it.
 
 ## Landmark slots
 
