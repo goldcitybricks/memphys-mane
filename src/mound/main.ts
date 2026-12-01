@@ -219,7 +219,21 @@ async function boot() {
   let mode: 'foot' | 'car' | 'board' = 'foot';
   // the ground: the skate plaza's ledges and the stunt ramps
   // the skate plaza's ledges are only built on the old map; on the real map that patch of ground is just ground
-  const groundAt = (x: number, z: number) => Math.max(REAL ? 0 : heightAt(x, z), rampY(x, z));
+  // raised floors: Handy Park's lawn, steps and stage (from the world), and the Mud Island launch's dock (below)
+  const floors: { p: number[]; h: number; x0: number; z0: number; x1: number; z1: number }[] = [];
+  const addFloor = (p: number[], h: number) => { const xs = p.filter((_, i) => i % 2 === 0), zs = p.filter((_, i) => i % 2 === 1); floors.push({ p, h, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) }); };
+  for (const f of world.floors ?? []) addFloor(f.p, f.h);
+  const floorAt = (x: number, z: number) => {
+    let h = 0;
+    for (const f of floors) {
+      if (x < f.x0 || x > f.x1 || z < f.z0 || z > f.z1 || f.h <= h) continue;
+      let ins = false; const q = f.p;
+      for (let i = 0, j = q.length - 2; i < q.length; j = i, i += 2) if ((q[i + 1] > z) !== (q[j + 1] > z) && x < q[j] + ((z - q[j + 1]) * (q[i] - q[j])) / (q[i + 1] - q[j + 1])) ins = !ins;
+      if (ins) h = f.h;
+    }
+    return h;
+  };
+  const groundAt = (x: number, z: number) => Math.max(REAL ? 0 : heightAt(x, z), rampY(x, z), floorAt(x, z));
   let maneMode = 0; // seconds of the gold glow (faster on foot and in the car)
 
   // car washes: drive through with the patrol on you to shake them (and get a fresh coat of paint)
@@ -280,9 +294,9 @@ async function boot() {
     mg.fillRect((POND.x0 - BOUNDS.x0) * MAP_SCALE, (POND.z0 - BOUNDS.z0) * MAP_SCALE, w * MAP_SCALE, d * MAP_SCALE);
   }
   // real water (the river, the harbor, the lakes) under a spot, and not a bridge deck over it
-  let splashSaid = 0, swimming = false, swimSaid = 0;
+  let splashSaid = 0, swimming = false, swimSaid = 0, swimStuck = 0;
   function inWater(x: number, z: number, obj?: THREE.Object3D) {
-    if (!REAL || !world.waterAt || !world.waterAt(x, z)) return false;
+    if (!REAL || !world.waterAt || !world.waterAt(x, z) || floorAt(x, z) > 0) return false;
     const sy = obj?.userData.standY as number | undefined;
     return sy === undefined || sy < surfaceY(x, z) + 1;
   }
@@ -650,7 +664,9 @@ async function boot() {
       P.vy -= 20 * dt; P.y += P.vy * dt;
       // the skate plaza's ledges and ramps are ground you can stand on
       let h = groundAt(P.x, P.z);
-      if (h > (P.grounded ? P.y + 0.45 : P.y + 0.1)) { P.x = ox; P.z = oz; h = groundAt(ox, oz); }
+      // a step up stops you; in the air you can still catch a ledge half a meter up (the Handy Park stage);
+      // swimming, the bank and a low dock are an easy climb out (the water line is the swimmer's 0)
+      if (h > (swimming ? 0.6 : P.grounded ? P.y + 0.45 : P.y + 0.5)) { P.x = ox; P.z = oz; h = groundAt(ox, oz); }
       if (P.y <= h) { if (!P.grounded && P.vy < -4) Sound.sfx('land', 0.3); P.y = h; P.vy = 0; P.grounded = true; }
       else if (P.grounded && P.y > h + 0.05 && P.vy <= 0) P.grounded = P.y - h < 0.5 ? (P.y = h, true) : false;
       const pLift = liftOf(mane.root, P.x, P.z);
@@ -662,7 +678,14 @@ async function boot() {
       if (swimming) {
         P.y = -0.95 + Math.sin(now / 420) * 0.05; P.vy = 0; P.grounded = true; hyd = Math.min(100, hyd + dt * 0.5);
         if (!wasSwim) { Sound.sfx('splash', 0.6); if (now > swimSaid) { swimSaid = now + 20000; toast('SWIMMING', 'SLOW GOING. HEAD FOR THE BANK, OR GRAB A BOAT AT THE LAUNCH.', 1800); } showWeapon(); }
-      } else if (wasSwim) { P.y = 0; showWeapon(); }
+        // still stuck after a second of swimming at the bank (a seawall, a steep cut): Mane hauls himself out onto it
+        if (mag > 0.3 && Math.hypot(P.x - ox, P.z - oz) < speed * dt * 0.25) swimStuck += dt; else swimStuck = 0;
+        if (swimStuck > 0.9) {
+          swimStuck = 0;
+          const out = riverExit(P.x, P.z);
+          if (out) { P.x = out.x; P.z = out.z; P.y = groundAt(out.x, out.z); swimming = false; Sound.sfx('splash', 0.5, 1.3); toast('CLIMBED OUT', '', 900); showWeapon(); }
+        }
+      } else if (wasSwim) { P.y = h; swimStuck = 0; showWeapon(); }
       for (const c of traffic.cars) pushOut(P, c.x, c.z, c.yaw, 0.42, c.model);
       for (const v of vehicles) if (v.model.root.visible) pushOut(P, v.x, v.z, v.yaw, 0.42, v.model);
       for (const u of heat.units) pushOut(P, u.x, u.z, u.yaw, 0.42, u.model);
@@ -1839,6 +1862,7 @@ async function boot() {
     if (world.waterAt(x, z)) {
       const wood = new THREE.MeshStandardMaterial({ color: '#8a6a44', roughness: 0.9 });
       const dock = new THREE.Mesh(new THREE.BoxGeometry(9, 0.25, 2.6), wood); dock.position.set(x + 0.5, 0.2, z); dock.castShadow = dock.receiveShadow = true; scene.add(dock);
+      addFloor([x - 4, z - 1.3, x + 5, z - 1.3, x + 5, z + 1.3, x - 4, z + 1.3], 0.33); // you walk out on it (and climb up onto it from the water)
       for (const dx of [-3.8, 0.5, 4.6]) for (const dz of [-1.2, 1.2]) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 1.4), wood); post.position.set(x + dx, 0.3, z + dz); scene.add(post); }
       const t = makeTag('MUD ISLAND LAUNCH · MUDLARK', '#bff4ff'); t.position.set(x + 4, 2.8, z); scene.add(t);
       rosterVeh('mudlark', x - 6, z + 3.2, -Math.PI / 2);

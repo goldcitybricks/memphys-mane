@@ -465,7 +465,7 @@ export class RealTraffic extends Traffic implements StreetNav {
         const ax = p.x + hx * 0.75, az = p.z + hz * 0.75;
         let car = false;
         for (const c of this.cars) if (!car && (c.x - ax) ** 2 + (c.z - az) ** 2 < 49 && inside(ax, az, c.x, c.z, c.yaw, ...carSize(c), PED_R)) car = true;
-        for (const o of this.solids) if (!car && (o.x - ax) ** 2 + (o.z - az) ** 2 < 49 && inside(ax, az, o.x, o.z, o.yaw, o.hl, o.hw, PED_R)) car = true;
+        for (const o of this.solids) if (!car && (o.x - ax) ** 2 + (o.z - az) ** 2 < (7 + o.hl) ** 2 && inside(ax, az, o.x, o.z, o.yaw, o.hl, o.hw, PED_R)) car = true;
         if (car) {
           go = 0; p.waitT = (p.waitT ?? 0) + dt;
           if (p.waitT > 1.6) { p.waitT = 0; p.dr = (-p.dr) as 1 | -1; p.s = Math.max(0, this.len[p.ri][this.len[p.ri].length - 1] - p.s); }
@@ -568,7 +568,7 @@ export class RealTraffic extends Traffic implements StreetNav {
     for (const p of this.peds) {
       if (!p.rig.root.visible) continue;
       for (const c of this.cars) if ((c.x - p.x) ** 2 + (c.z - p.z) ** 2 < 49) { const [hl, hw] = carSize(c); pushOutBox(p, c.x, c.z, c.yaw, hl, hw, PED_R); }
-      for (const o of this.solids) if ((o.x - p.x) ** 2 + (o.z - p.z) ** 2 < 49) pushOutBox(p, o.x, o.z, o.yaw, o.hl, o.hw, PED_R);
+      for (const o of this.solids) if ((o.x - p.x) ** 2 + (o.z - p.z) ** 2 < (7 + o.hl) ** 2) pushOutBox(p, o.x, o.z, o.yaw, o.hl, o.hw, PED_R);
       this.C?.resolve(p, PED_R, 0, true);
       p.rig.root.position.x = p.x; p.rig.root.position.z = p.z;
     }

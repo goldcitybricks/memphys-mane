@@ -494,7 +494,9 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
 
   // collision for every building, once
   // (not the skywalk the map drew as a building standing in B.B. King)
-  const noCollide = peabodyNoCollide(D);
+  // nor the Forum's and Handy Park's own map outlines: those places are rebuilt by hand with colliders that match
+  // what you see (the real arena outline left an invisible wall around the drum; the stage's kept you off the deck)
+  const noCollide = new Set([...peabodyNoCollide(D), ...forumIds(D), ...handyParkIds(D)]);
   D.buildings.forEach((b, i) => { if (!noCollide.has(i)) C.addPoly(b.p, b.h); });
   // the bridges' decks, carried across from end to end over the real ground (terrain.ts)
   setupDecks(D);
@@ -1244,7 +1246,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   stream(playerSpawn.x, playerSpawn.z);
 
   return {
-    waterAt,
+    waterAt, floors: handy.floors,
     root, colliders: C, deliveries, canSpots: canSpots.slice(0, 100), shops: [],
     playerSpawn, carSpawn,
     runStart: { x: playerSpawn.x + 6, z: playerSpawn.z },
