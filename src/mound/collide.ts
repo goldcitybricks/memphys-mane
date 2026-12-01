@@ -133,6 +133,46 @@ export class Colliders {
     const l = Math.hypot(nx, nz) || 1;
     return { hit, nx: nx / l, nz: nz / l };
   }
+  // the first building or box in the way along a segment from (x0, y0, z0) to (x1, y1, z1), padded by `pad`:
+  // the fraction along it where it hits, 1 if it's clear. One the line passes over (lower than the line there) is
+  // no block. Poles and trees are thin enough to see past. For the camera.
+  ray(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, pad = 0): number {
+    const dx = x1 - x0, dz = z1 - z0;
+    let best = 1;
+    const seenB = new Set<Box>(), seenP = new Set<Poly>();
+    this.cells(Math.min(x0, x1) - pad, Math.min(z0, z1) - pad, Math.max(x0, x1) + pad, Math.max(z0, z1) + pad, (k) => {
+      const c = this.grid.get(k); if (!c) return;
+      for (const b of c.b) {
+        if (seenB.has(b)) continue; seenB.add(b);
+        // slab test against the padded box
+        let t0 = 0, t1 = best;
+        const ax = b.x0 - pad, bx = b.x1 + pad, az = b.z0 - pad, bz = b.z1 + pad;
+        if (Math.abs(dx) < 1e-9) { if (x0 < ax || x0 > bx) continue; } else { let u = (ax - x0) / dx, v = (bx - x0) / dx; if (u > v) [u, v] = [v, u]; t0 = Math.max(t0, u); t1 = Math.min(t1, v); }
+        if (Math.abs(dz) < 1e-9) { if (z0 < az || z0 > bz) continue; } else { let u = (az - z0) / dz, v = (bz - z0) / dz; if (u > v) [u, v] = [v, u]; t0 = Math.max(t0, u); t1 = Math.min(t1, v); }
+        if (t0 > t1 || t0 >= best) continue;
+        if (y0 + (y1 - y0) * t0 > b.h) continue;
+        best = t0;
+      }
+      if (c.p) for (const q of c.p) {
+        if (seenP.has(q)) continue; seenP.add(q);
+        if (Math.max(x0, x1) < q.x0 - pad || Math.min(x0, x1) > q.x1 + pad || Math.max(z0, z1) < q.z0 - pad || Math.min(z0, z1) > q.z1 + pad) continue;
+        const P = q.p, n = P.length;
+        for (let i = 0, j = n - 2; i < n; j = i, i += 2) {
+          // segment against each edge, the edge pushed out by `pad` along its normal (either side works for a camera)
+          const ax = P[j], az = P[j + 1], ex = P[i] - ax, ez = P[i + 1] - az, el = Math.hypot(ex, ez) || 1;
+          for (const sd of pad ? [-1, 1] : [0]) {
+            const ox = ax - (ez / el) * pad * sd, oz = az + (ex / el) * pad * sd;
+            const den = dx * ez - dz * ex; if (Math.abs(den) < 1e-9) continue;
+            const t = ((ox - x0) * ez - (oz - z0) * ex) / den, u = ((ox - x0) * dz - (oz - z0) * dx) / den;
+            if (t < 0 || t >= best || u < -pad / el || u > 1 + pad / el) continue;
+            if (y0 + (y1 - y0) * t > q.h) continue;
+            best = t;
+          }
+        }
+      }
+    });
+    return best;
+  }
   // does a circle here touch a building or box (not the poles and trees)
   inWall(x: number, z: number, r: number) { return this.resolve({ x, z }, r, 0, true).hit; }
 }

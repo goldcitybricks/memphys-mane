@@ -7,7 +7,7 @@ import { ROADS } from './layout';
 import { animateWalk, type CarModel, type Rig } from './models';
 import { addRider, isTwo, makeVehicle } from './vehicles';
 import { rng } from './textures';
-import { pickStyle, rideBoard, skateRide, Traffic, type Car, type Ped, type PedKind } from './traffic';
+import { kickStep, pickStyle, rideBoard, skateRide, Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { REAL_ZONES, type RealData } from './real';
 import { nearestZone } from './roster';
 import type { Pt, StreetNav } from './nav';
@@ -417,10 +417,13 @@ export class RealTraffic extends Traffic implements StreetNav {
           if (this.C.resolve(t, hw, 0, true).hit) { px += t.x - ox; pz += t.z - oz; }
         }
       }
-      const k = 1 - Math.exp(-dt * 5);
-      c.x += (px - c.x) * k; c.z += (pz - c.z) * k;
-      let dy = pyaw - c.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
-      c.yaw += dy * (1 - Math.exp(-dt * 6));
+      if (!kickStep(c, dt, this.C ? (p) => { const r = this.C!.resolve(p, 1.0, 0, true); return r.hit ? r : null; } : undefined)) {
+        const k = 1 - Math.exp(-dt * (c.rejoin ? 1.4 : 5));
+        c.x += (px - c.x) * k; c.z += (pz - c.z) * k;
+        let dy = pyaw - c.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+        c.yaw += dy * (1 - Math.exp(-dt * (c.rejoin ? 1.6 : 6)));
+        if (c.rejoin && Math.hypot(px - c.x, pz - c.z) < 0.3 && Math.abs(dy) < 0.05) c.rejoin = undefined;
+      }
       c.bump = Math.max(0, c.bump - dt);
       c.model.root.position.set(c.x, 0, c.z);
       if ((c.spill ?? 0) > 0) { c.spill = Math.max(0, c.spill! - dt); const kk = Math.min(1, c.spill! * 2, (6 - c.spill!) * 4); c.model.root.rotation.set(0, c.yaw, 1.3 * kk); c.model.root.position.y = -0.05 * kk; }

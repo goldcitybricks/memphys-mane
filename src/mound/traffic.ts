@@ -21,6 +21,18 @@ export interface Car {
   hold: number; // seconds left stopped (a fender bender)
   pull: number; // seconds left pulled over for a siren
   spill?: number; // a two-wheeler whose rider got soaked off: seconds left lying in the road
+  kick?: { vx: number; vz: number; w: number; t: number }; // knocked by Mane's ride: sliding and spinning off its lane
+  rejoin?: number; // after a knock: easing back into the lane, slowly
+}
+// a knocked car slides and spins on its own for a beat (true while it's off its lane); then it eases back in
+export function kickStep(c: Car, dt: number, solid?: (p: { x: number; z: number }) => { nx: number; nz: number } | null): boolean {
+  const k = c.kick; if (!k) return false;
+  c.x += k.vx * dt; c.z += k.vz * dt; c.yaw -= k.w * dt;
+  if (solid) { const p = { x: c.x, z: c.z }, n = solid(p); if (n) { c.x = p.x; c.z = p.z; const vn = k.vx * n.nx + k.vz * n.nz; if (vn < 0) { k.vx -= 1.3 * vn * n.nx; k.vz -= 1.3 * vn * n.nz; } } }
+  const f = Math.exp(-dt * 2.6); k.vx *= f; k.vz *= f; k.w *= Math.exp(-dt * 3);
+  k.t -= dt; c.speed = 0;
+  if (k.t <= 0 && c.hold <= 0.3) { c.kick = undefined; c.rejoin = 1; }
+  return true;
 }
 
 export type PedKind = 'resident' | 'skater' | 'fan';
@@ -248,10 +260,13 @@ export class Traffic {
       if (c.t < c.road.a + 3 || c.t > c.road.b - 3) { c.dir = (c.dir * -1) as 1 | -1; c.t = Math.max(c.road.a + 3.5, Math.min(c.road.b - 3.5, c.t)); }
       const p = lanePos(c.road, c.t, c.dir, c.lane);
       // smooth toward the lane spot so corner turns look like turns
-      const k = 1 - Math.exp(-dt * 5);
-      c.x += (p.x - c.x) * k; c.z += (p.z - c.z) * k;
-      let dy = p.yaw - c.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
-      c.yaw += dy * (1 - Math.exp(-dt * 6));
+      if (!kickStep(c, dt)) {
+        const k = 1 - Math.exp(-dt * (c.rejoin ? 1.4 : 5));
+        c.x += (p.x - c.x) * k; c.z += (p.z - c.z) * k;
+        let dy = p.yaw - c.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+        c.yaw += dy * (1 - Math.exp(-dt * (c.rejoin ? 1.6 : 6)));
+        if (c.rejoin && Math.hypot(p.x - c.x, p.z - c.z) < 0.3 && Math.abs(dy) < 0.05) c.rejoin = undefined;
+      }
       c.bump = Math.max(0, c.bump - dt);
       c.model.root.position.set(c.x, 0, c.z);
       // a soaked rider wobbles the bike; a spilled bike lies on its side and slides to a stop

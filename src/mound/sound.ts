@@ -11,6 +11,7 @@ const buffers = new Map<string, Promise<AudioBuffer | null>>();
 let musicSrc: AudioBufferSourceNode | null = null;
 let musicKey = '';
 let engine: { osc: OscillatorNode; osc2: OscillatorNode; gain: GainNode; filter: BiquadFilterNode } | null = null;
+let squealN: { osc: OscillatorNode; lfo: OscillatorNode; noise: AudioBufferSourceNode; gain: GainNode; bp: BiquadFilterNode } | null = null;
 let siren: { osc: OscillatorNode; lfo: OscillatorNode; gain: GainNode } | null = null;
 let rainN: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
 let muted = (() => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } })();
@@ -93,6 +94,30 @@ export const Sound = {
     if (vol <= 0.001) { siren.gain.gain.setTargetAtTime(0, t, 0.2); const s = siren; siren = null; setTimeout(() => { try { s.osc.stop(); s.lfo.stop(); } catch { /* done */ } }, 900); return; }
     siren.lfo.frequency.setTargetAtTime(fast ? 2.6 : 0.35, t, 0.3);
     siren.gain.gain.setTargetAtTime(Math.min(0.06, vol * 0.06), t, 0.2);
+  },
+  // tires letting go: a screech (a wobbling tone plus a narrow band of noise), louder and higher the harder they
+  // slide. 0 lets it die away
+  squeal(vol: number, pitch = 1) {
+    if (!ctx) return;
+    if (vol > 0.01 && !squealN) {
+      const len = ctx.sampleRate, b = ctx.createBuffer(1, len, ctx.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      const noise = ctx.createBufferSource(); noise.buffer = b; noise.loop = true;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1700; bp.Q.value = 9;
+      const osc = ctx.createOscillator(); osc.type = 'triangle'; osc.frequency.value = 1150;
+      const lfo = ctx.createOscillator(), depth = ctx.createGain(); lfo.frequency.value = 11; depth.gain.value = 45; lfo.connect(depth); depth.connect(osc.frequency);
+      const og = ctx.createGain(); og.gain.value = 0.35;
+      const gain = ctx.createGain(); gain.gain.value = 0;
+      noise.connect(bp); bp.connect(gain); osc.connect(og); og.connect(gain); gain.connect(master);
+      noise.start(); osc.start(); lfo.start();
+      squealN = { osc, lfo, noise, gain, bp };
+    }
+    if (!squealN) return;
+    const t = ctx.currentTime;
+    if (vol <= 0.01) { squealN.gain.gain.setTargetAtTime(0, t, 0.08); const q = squealN; squealN = null; setTimeout(() => { try { q.osc.stop(); q.lfo.stop(); q.noise.stop(); } catch { /* done */ } }, 600); return; }
+    squealN.gain.gain.setTargetAtTime(Math.min(0.16, vol * 0.16), t, 0.05);
+    squealN.osc.frequency.setTargetAtTime(1000 * pitch + vol * 250, t, 0.08);
+    squealN.bp.frequency.setTargetAtTime(1500 * pitch + vol * 500, t, 0.08);
   },
   // Big Blue's engine: two detuned saws through a low-pass, pitch follows speed
   engine(on: boolean, speed01 = 0, throttle = 0) {
