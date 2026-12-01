@@ -314,16 +314,23 @@ export const WALL_SCALE: Record<string, number> = { brick: 1.4, buff: 1.4, paint
 
 // sign bands and house numbers, painted into one shared texture on shelves 64 px tall (made as they're asked for)
 export class SignAtlas {
-  c: HTMLCanvasElement; g: CanvasRenderingContext2D; tex: THREE.CanvasTexture; x = 0; y = 0; static S = 1024; static H = 64;
+  c: HTMLCanvasElement; g: CanvasRenderingContext2D; tex: THREE.CanvasTexture; x = 0; y = 0; static S = 2048; static H = 64; private cache = new Map<string, { u0: number; u1: number; v0: number; v1: number }>();
   constructor() { [this.c, this.g] = canvas(SignAtlas.S, SignAtlas.S); this.g.fillStyle = '#000'; this.g.fillRect(0, 0, SignAtlas.S, SignAtlas.S); this.tex = tex(this.c, false, 4); }
   private alloc(w: number) {
     w = Math.min(SignAtlas.S, Math.ceil(w));
     if (this.x + w > SignAtlas.S) { this.x = 0; this.y += SignAtlas.H; }
-    if (this.y + SignAtlas.H > SignAtlas.S) { this.x = 0; this.y = 0; } // full: reuse from the top (only ever a few blocks)
+    if (this.y + SignAtlas.H > SignAtlas.S) { this.x = 0; this.y = 0; this.cache.clear(); } // full: start again from the top
     const r = { x: this.x, y: this.y, w }; this.x += w; return r;
   }
   private uv(r: { x: number; y: number; w: number }) { const S = SignAtlas.S; return { u0: r.x / S, u1: (r.x + r.w) / S, v0: 1 - (r.y + SignAtlas.H) / S, v1: 1 - r.y / S }; }
   band(text: string, bg: string, fg: string, aspect: number) {
+    // the same sign is drawn once and shared (the city streams in thousands of shops that reuse a few words); the
+    // width snaps to a few steps so near-matches share too
+    aspect = [2, 3, 4, 5, 6, 8, 10, 14].reduce((a, b) => (Math.abs(b - aspect) < Math.abs(a - aspect) ? b : a));
+    const key = `${text}|${bg}|${fg}|${aspect}`, hit = this.cache.get(key); if (hit) return hit;
+    const uv = this.draw(text, bg, fg, aspect); this.cache.set(key, uv); return uv;
+  }
+  private draw(text: string, bg: string, fg: string, aspect: number) {
     const r = this.alloc(SignAtlas.H * Math.max(2, aspect)), g = this.g, H = SignAtlas.H;
     g.fillStyle = bg; g.fillRect(r.x, r.y, r.w, H);
     g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(r.x, r.y, r.w, 3); g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(r.x, r.y + H - 4, r.w, 4);

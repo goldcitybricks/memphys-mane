@@ -26,6 +26,8 @@ import { buildControl, type Control } from './signals';
 import { parkAirwaysSigns } from './landmarks';
 import { buildMoonStudio } from './moonstudio';
 import { buildSouthUptown } from './southuptown';
+import { makeKitCity } from './kitcity';
+import { Tiles } from './kit';
 import { buildKitBlocks } from './kitblocks';
 import { BOUNDS } from './layout';
 import { roofed, setCurb, groundY, nodeDeck, railDeck, roadDeck, settle, setupDecks, surfaceY } from './terrain';
@@ -556,6 +558,11 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // St in Orange Mound, Cooper & Young, South Main at G.E. Patterson. Hero landmarks and dressed facades are left alone.
   const kitBlocks = buildKitBlocks(D, C, lowSpec, A, new Set([...moon.replaced, ...mound.skip, ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...downtown.dressed, ...noCollide]));
   root.add(kitBlocks.root);
+  // the rest of the city's ordinary houses and shops from the same kit, by district and area (kitcity.ts); only the
+  // chunks around the player get them, the rest keep the plain boxes
+  const kitTaken = new Set([...moon.replaced, ...mound.skip, ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...noCollide, ...kitBlocks.skip]);
+  const kitCity = makeKitCity(D, lowSpec, A, REAL_ZONES, (bi) => kitTaken.has(bi), downtown.dressed, (x, z, r) => C.free(x - r, z - r, x + r, z + r));
+  root.userData.kitCity = kitCity.stats;
   // the view off the bridge: the skyline and the ground past the streamed city, and the Arkansas side
   const vista = buildVista(D.buildings, new Set([...mound.skip, ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip]), lowSpec);
   root.add(vista.root);
@@ -597,7 +604,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   }
 
   // ---------- building one chunk
-  const chunks = new Map<number, { g: THREE.Group; i: number; j: number }>();
+  const chunks = new Map<number, { g: THREE.Group; i: number; j: number; near: boolean; parts: THREE.Mesh[] }>();
   const offsetLine = (p: number[], off: number) => {
     // a polyline pushed sideways by off (left of travel is +), mitered at the bends
     const n = p.length / 2, out: number[] = [];
@@ -627,8 +634,10 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     for (let i = 0; i + 3 < l.length; i += 2) g.quad([l[i], y, l[i + 1]], [r[i], y, r[i + 1]], [r[i + 2], y, r[i + 3]], [l[i + 2], y, l[i + 3]], [l[i] / s, l[i + 1] / s], [r[i] / s, r[i + 1] / s], [r[i + 2] / s, r[i + 3] / s], [l[i + 2] / s, l[i + 3] / s], UP, k);
   };
 
-  function buildChunk(i: number, j: number) {
+  function buildChunk(i: number, j: number, near: boolean) {
     const g = new THREE.Group();
+    const KT = near ? new Tiles() : null; // the kit buildings of a near chunk
+    let parts: THREE.Mesh[] = [];
     const b = buckets.get(key(i, j));
     // bridges are built at their true height (terrain.ts carries the decks across); everything else is bent onto the ground
     const GA = { deck: new Geo(), rail: new Geo(), side: new Geo() };
@@ -869,6 +878,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       for (const bi of b.bld) {
         if (moon.replaced.has(bi)) continue;
         if (mound.skip.has(bi) || court.skip.has(bi) || ballpark.skip.has(bi) || sterick.skip.has(bi) || peabody.skip.has(bi) || handy.skip.has(bi) || forum.skip.has(bi) || pyramid.skip.has(bi) || civil.skip.has(bi) || kitBlocks.skip.has(bi)) continue; // remodeled by orangemound.ts / courtsquare.ts
+        if (KT && kitCity.take(KT, bi)) continue; // a kit house or shop (kitcity.ts)
         const bd = D.buildings[bi];
         const R = T.rng(bi * 7 + 3);
         if (bd.r === 1 || bd.r === 2) {
@@ -1088,11 +1098,12 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     add(G.gravel, M.gravel); add(G.rail, M.rail); add(G.roof, M.roof, true); add(G.flatRoof, M.flatRoof); add(G.parapet, M.parapet); add(G.clutter, M.clutter, true); add(G.store, storeMat); add(G.decal, decalMat);
     for (const k of Object.keys(W) as (keyof typeof FAC)[]) add(W[k], wallMat[k], true);
     for (const [geo, m, cast] of [[GA.deck, M.asphalt, false], [GA.rail, M.rail, false], [GA.side, M.walk, true]] as const) if (!geo.empty) { const me = geo.build(m, cast && shadow); me.userData.abs = true; g.add(me); }
+    if (KT) parts = kitCity.finish(KT, g);
     // trees: along the neighborhood streets and in the parks
     if (b) addTrees(g, b, i, j);
     // everything lies on the real ground (terrain.ts); the bridges were built at their own height
     settle(g);
-    return g;
+    return { g, parts };
   }
 
   // ---------- trees with real foliage (see trees.ts): along the neighborhood streets and through the parks
@@ -1147,6 +1158,8 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
         }
       }
     }
+    // the kit's yard trees, front and back (planned the same whether this chunk is near or far)
+    for (const t of kitCity.yardTrees(b.bld)) if (cx(t.x) === i && cx(t.z) === j && C.free(t.x - 1, t.z - 1, t.x + 1, t.z + 1) && !onRoad(t.x, t.z) && !roofed(t.x, t.z)) spots.push([t.x, t.z, t.kind === 'oak' ? 0.1 + R() * 0.3 : 0.95]);
     const before = spots.length;
     for (const [x, z, r] of parkTrees.get(key(i, j)) ?? []) if (C.free(x - 1.5, z - 1.5, x + 1.5, z + 1.5) && !onRoad(x, z) && !roofed(x, z)) spots.push([x, z, r]);
     treeSpots.set(key(i, j), Object.assign([...spots], { before }));
@@ -1170,6 +1183,8 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
 
   // ---------- streaming: keep the chunks near you built
   const RAD = lowSpec ? 2 : 3; // chunks each way (3 = 600 m)
+  const NEAR = 1; // chunks each way built with the kit's buildings (the rest keep the plain boxes)
+  const isNear = (i: number, j: number) => Math.max(Math.abs(i - lastI), Math.abs(j - lastJ)) <= NEAR;
   let lastI = NaN, lastJ = NaN;
   const queue: number[] = [];
   function stream(x: number, z: number) {
@@ -1189,7 +1204,11 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       // queue the near ones, closest first
       queue.length = 0;
       const want: [number, number, number][] = [];
-      for (let i = ci - RAD; i <= ci + RAD; i++) for (let j = cj - RAD; j <= cj + RAD; j++) if (!chunks.has(key(i, j))) want.push([i, j, (i - ci) ** 2 + (j - cj) ** 2]);
+      for (let i = ci - RAD; i <= ci + RAD; i++) for (let j = cj - RAD; j <= cj + RAD; j++) {
+        const ch = chunks.get(key(i, j)), d2 = (i - ci) ** 2 + (j - cj) ** 2;
+        if (!ch) want.push([i, j, d2]);
+        else if (ch.near !== isNear(i, j)) want.push([i, j, ch.near ? 100 + d2 : d2]); // rebuilt with or without the kit (going plain can wait)
+      }
       want.sort((a, b) => a[2] - b[2]);
       for (const [i, j] of want) queue.push(i, j);
     }
@@ -1198,9 +1217,13 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     while (queue.length && n-- > 0) {
       built = true;
       const i = queue.shift()!, j = queue.shift()!;
-      if (chunks.has(key(i, j))) continue;
-      const gr = buildChunk(i, j); chunks.set(key(i, j), { g: gr, i, j }); root.add(gr);
+      const old = chunks.get(key(i, j)), near = isNear(i, j);
+      if (old && old.near === near) continue;
+      const { g: gr, parts } = buildChunk(i, j, near); chunks.set(key(i, j), { g: gr, i, j, near, parts }); root.add(gr);
+      if (old) { root.remove(old.g); old.g.traverse((o) => { const me = o as THREE.Mesh; if (me.isMesh || (o as THREE.LineSegments).isLineSegments) me.geometry.dispose(); }); }
     }
+    // the kit's small pieces (walks, awnings, lamps, trim paint) only close up
+    for (const ch of chunks.values()) if (ch.parts.length) { const d = Math.hypot((ch.i + 0.5) * CH - x, (ch.j + 0.5) * CH - z) - CH * 0.71; for (const me of ch.parts) if (me.userData.detail) me.visible = d < 180; }
     // anything added to the city since (a landmark, a prop) gets set on the ground too; what's already settled is skipped
     if (built) settle(root);
   }
