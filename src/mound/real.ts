@@ -18,6 +18,8 @@ import { buildHandyPark, handyParkIds } from './handypark';
 import { buildForum, forumIds } from './fedexforum';
 import { buildPyramid, pyramidIds } from './pyramid';
 import { buildBridge } from './bridge';
+import { buildBridgeTraffic } from './bridgetraffic';
+import { buildVista } from './vista';
 import { makeTreeKit, type Species } from './trees';
 import { buildControl, type Control } from './signals';
 import { parkAirwaysSigns } from './landmarks';
@@ -538,10 +540,16 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // (it sits at its own real heights, so it is not settled)
   const bridge = buildBridge(lowSpec);
   root.add(bridge.root);
+  // its traffic: 18-wheelers, box trucks, vans and cars looping both ways (main.ts drives them), and the cones
+  const bridgeTraffic = buildBridgeTraffic(lowSpec);
+  root.add(bridgeTraffic.root);
   // the hand-built places sit on the real ground (pieces they add later are settled as the chunks stream)
   // Uptown / The Pinch and South Memphis: the landmark signs on the first two routes through the fill
   const southUptown = buildSouthUptown(D, C);
   root.add(southUptown.root);
+  // the view off the bridge: the skyline and the ground past the streamed city, and the Arkansas side
+  const vista = buildVista(D.buildings, new Set([...mound.skip, ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip]), lowSpec);
+  root.add(vista.root);
   const placed = [downtown.root, fairgrounds.root, moon.root, mound.root, southUptown.root, ballpark.root, sterick.root, peabody.root, handy.root, forum.root, pyramid.root];
   for (const r of placed) settle(r);
 
@@ -1246,7 +1254,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   stream(playerSpawn.x, playerSpawn.z);
 
   return {
-    waterAt, floors: handy.floors,
+    waterAt, bridgeTraffic, setVista: vista.set, floors: handy.floors,
     root, colliders: C, deliveries, canSpots: canSpots.slice(0, 100), shops: [],
     playerSpawn, carSpawn,
     runStart: { x: playerSpawn.x + 6, z: playerSpawn.z },
@@ -1273,6 +1281,8 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       forum.setNight(night);
       pyramid.setNight(night);
       bridge.setNight(night);
+      bridgeTraffic.setNight(night);
+      vista.setNight(night);
       southUptown.setNight(night);
       control?.setNight(night);
       for (const [m, c] of [[M.asphalt, '#b0b0b4'], [M.lot, '#c4c4c8'], [M.walk, '#d8d4cc']] as const) {

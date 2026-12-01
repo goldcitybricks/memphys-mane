@@ -671,6 +671,7 @@ async function boot() {
       else if (P.grounded && P.y > h + 0.05 && P.vy <= 0) P.grounded = P.y - h < 0.5 ? (P.y = h, true) : false;
       const pLift = liftOf(mane.root, P.x, P.z);
       C.resolve(P, 0.42, P.y + pLift); pondPush(P, 0.42);
+      if (world.bridgeTraffic && pLift > 2) { const ay = ((mane.root.userData.standY as number | undefined) ?? 0) + P.y; world.bridgeTraffic.push(P, 0.42, ay); world.bridgeTraffic.kick(P.x, P.z, 0.42, (P.x - ox) / Math.max(dt, 1e-3), (P.z - oz) / Math.max(dt, 1e-3), ay); }
       if (REAL) bridgeKeep(P, pLift, { x: ox, z: oz });
       // in the river or a lake (not on a bridge over it): Mane swims, down in the water to the shoulders
       const wasSwim = swimming;
@@ -921,6 +922,11 @@ async function boot() {
     carHits(now);
     streetStep(dt, now);
     world.animate(now / 1000);
+    // the I-40 bridge's traffic rolls on, and stops short for you if you're in its lane
+    if (world.bridgeTraffic) {
+      const o = mode === 'car' ? cur.model.root : mane.root, wx = mode === 'car' ? cur.x : P.x, wz = mode === 'car' ? cur.z : P.z;
+      world.bridgeTraffic.step(dt, { x: wx, z: wz, y: ((o.userData.standY as number | undefined) ?? 0) + (mode === 'car' ? cur.y : P.y) });
+    }
     crews.update(dt, crewState());
     potholes.update(dt, mode === 'car' && !cur.dead ? cur : null);
 
@@ -1069,7 +1075,7 @@ async function boot() {
   }
   // ---------- day, night and weather: one real second is one minute on the clock
   type Weather = 'clear' | 'cloudy' | 'rain';
-  let weather: Weather = 'clear', weatherT = 150 + Math.random() * 120, rainK = 0, cloudK = 0, wet = 0, nightK = 0, lookKey = '';
+  let weather: Weather = 'clear', weatherT = 150 + Math.random() * 120, rainK = 0, cloudK = 0, wet = 0, nightK = 0, lookKey = '', vistaK = 0;
   const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const C_SUN = new THREE.Color('#fff2dc'), C_DUSK = new THREE.Color('#ff8a48'), C_MOON = new THREE.Color('#7f98d8');
   const F_DAY = new THREE.Color('#c6d3e0'), F_DUSK = new THREE.Color('#e89470'), F_NIGHT = new THREE.Color('#121828'), F_RAIN = new THREE.Color('#7c858f');
@@ -1134,6 +1140,19 @@ async function boot() {
     tmpC.lerp(F_RAIN.clone().multiplyScalar(0.2 + 0.8 * day), rainK * 0.7);
     fog.color.copy(tmpC);
     fog.far = FOG * (1 - rainK * 0.45); fog.near = FOG * 0.3 * (1 - rainK * 0.6);
+    // up on the I-40 bridge the haze pulls back: the Pyramid, the skyline and Arkansas across the river
+    if (REAL && world.setVista) {
+      const vo = mode === 'car' ? cur.model.root : mane.root, vx = mode === 'car' ? cur.x : P.x, vz = mode === 'car' ? cur.z : P.z;
+      const on = bridgeOpen(vx, vz) && liftOf(vo, vx, vz) > 4 ? 1 : 0;
+      vistaK += (on - vistaK) * Math.min(1, dt * 0.8);
+      if (vistaK > 0.01) {
+        const VF = (lowSpec ? 1800 : 2600) * (1 - rainK * 0.5);
+        fog.far += (VF - fog.far) * vistaK; fog.near += (VF * 0.25 - fog.near) * vistaK;
+      }
+      const cf = Math.max(FOG + 60, fog.far + 100);
+      if (Math.abs(camera.far - cf) > 20) { camera.far = cf; camera.updateProjectionMatrix(); }
+      world.setVista(vistaK);
+    }
     // lamps, windows and wet streets (only when they change enough to matter)
     const key = `${Math.round(nightK * 40)}|${Math.round(wet * 20)}|${nightK > 0.2 ? Math.floor(performance.now() / 3000) : 0}`; // after dark, every 3 s so new cars get their lights
     if (key !== lookKey) {
@@ -3551,6 +3570,17 @@ async function boot() {
       if (!boat && !tiny && Math.abs(car.v) > 2.5 && car.y + cLift < 1.5) for (const sp of C.smash(p.x, p.z, two ? 0.5 : 1.05)) knockProp(sp, car);
       const r = boat ? { hit: false, nx: 0, nz: 0 } : C.resolve(p, two ? 0.5 : tiny ? 0.3 : 1.05, car.y + cLift);
       if (r.hit) { car.x += p.x - (car.x + fx * s); car.z += p.z - (car.z + fz * s); hit = true; side = Math.max(side, 1 - Math.abs(r.nx * fx + r.nz * fz)); }
+      // up on the I-40 bridge: its trucks and cars are solid, and the work zone's cones go flying
+      if (world.bridgeTraffic && !boat && cLift > 2) {
+        const ay = ((car.model.root.userData.standY as number | undefined) ?? 0) + car.y;
+        const q = { x: car.x + fx * s, z: car.z + fz * s }, rad = two ? 0.5 : tiny ? 0.3 : 1.05;
+        const bh = world.bridgeTraffic.push(q, rad, ay);
+        if (bh) { car.x += q.x - (car.x + fx * s); car.z += q.z - (car.z + fz * s); hit = true; side = Math.max(side, 1 - Math.abs(bh.nx * fx + bh.nz * fz)); }
+        if (s > 0) {
+          const n = world.bridgeTraffic.kick(q.x, q.z, rad + 0.6, fx * car.v, fz * car.v, ay);
+          if (n) { car.v *= Math.pow(0.97, n); shake = Math.max(shake, 0.12); Sound.sfx('clang', 0.4, 0.8 + Math.random() * 0.3); }
+        }
+      }
     }
     // up on the I-40 bridge: the parapets, the median and the barricades at the Arkansas end
     if (REAL && !boat && bridgeKeep(car, cLift, { x: ox, z: oz })) { hit = true; side = Math.max(side, 0.9); }
