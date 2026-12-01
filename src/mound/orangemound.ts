@@ -415,11 +415,11 @@ function signTreeTex() {
 }
 
 // ---------- the build
-export interface OrangeMound { root: THREE.Group; skip: Set<number>; setNight(n: number): void; update(x: number, z: number): void; spots: Record<string, { x: number; z: number; yaw: number }>; keepClear: number[][] }
+export interface OrangeMound { root: THREE.Group; skip: Set<number>; solid: Set<number>; setNight(n: number): void; update(x: number, z: number): void; spots: Record<string, { x: number; z: number; yaw: number }>; keepClear: number[][] }
 
 export function buildOrangeMound(D: RealData, C: Colliders, lowSpec: boolean, A: Assets | null): OrangeMound {
   const root = new THREE.Group(); root.name = 'orange-mound';
-  const skip = new Set<number>();
+  const skip = new Set<number>(), solid = new Set<number>(); // solid: houses with their own colliders
   const spots: OrangeMound['spots'] = {};
   const keepClear: number[][] = []; // outlines where the park trees must not grow (the football field)
   const nightMats: [THREE.MeshStandardMaterial, number, number][] = [];
@@ -792,7 +792,7 @@ export function buildOrangeMound(D: RealData, C: Colliders, lowSpec: boolean, A:
       else kind = 'lace';
       // the cross street side (for the corner porch)
       const sideSign = nearestOn(others, ...W(F, Wf, 0)).d < nearestOn(others, ...W(F, -Wf, 0)).d ? 1 : -1;
-      skip.add(bi); count++;
+      skip.add(bi); solid.add(bi); count++;
       const t = at(cx, cz);
       house(t, F, Wf, Dp, kind, R, sideSign, { reds, tans, shingles, sidings });
       // the yard out front: a walk to the sidewalk, then a chain-link fence or a hedge
@@ -837,6 +837,8 @@ export function buildOrangeMound(D: RealData, C: Colliders, lowSpec: boolean, A:
       const c = [W(F, a0, b0), W(F, a1, b0), W(F, a1, b1), W(F, a0, b1)], ns: P2[] = [Wd(F, 0, -1), Wd(F, 1, 0), Wd(F, 0, 1), Wd(F, -1, 0)], ls = [Wf, b1 - b0, Wf, b1 - b0];
       for (let e = 0; e < 4; e++) geo(t, m).wall(c[e], c[(e + 1) % 4], y0, y1, ns[e], 0, ls[e] / s, y0 / s, y1 / s, k);
     };
+    // what's solid is what's drawn: the rooms as a box (roof and all), the porch slab low enough to hop up on
+    C.addPoly([W(F, a0, body.b0), W(F, a1, body.b0), W(F, a1, body.b1), W(F, a0, body.b1)].flat(), (kind === 'four' ? 6.4 : 3.3) + 3.5);
     // foundation band, walls
     box4(body.b0, body.b1, 0, sill, 'paint', col('#9a948a'));
     if (kind === 'four') { box4(body.b0, body.b1, sill, sill + 3.1, 'brick', wallK); box4(body.b0, body.b1, sill + 3.1, eave, 'siding', sidK, 3.2); }
@@ -883,12 +885,14 @@ export function buildOrangeMound(D: RealData, C: Colliders, lowSpec: boolean, A:
     const pa0 = kind === 'ranch' ? (side > 0 ? a1 - Math.min(5, Wf * 0.42) : a0) : a0, pa1 = kind === 'ranch' ? (side > 0 ? a1 : a0 + Math.min(5, Wf * 0.42)) : a1;
     const pm = (pa0 + pa1) / 2, pw = pa1 - pa0;
     geo(t, kind === 'gable' ? 'paint' : wallMat).box(F, pm, (pb0 + pb1) / 2, 0, pw, sill, pb1 - pb0, slab, 1.4);
+    C.addPoly([W(F, pa0, pb0), W(F, pa1, pb0), W(F, pa1, pb1), W(F, pa0, pb1)].flat(), sill);
     // steps down to the walk
     for (let s = 0; s < 3; s++) geo(t, 'paint').box(F, kind === 'ranch' ? pm : doorA, pb1 + 0.25 + s * 0.3, 0, 1.6, sill - s * (sill / 3), 0.3, col('#b4aea2'));
     const postH = 2.6, py = sill;
     const nPost = kind === 'ranch' ? 3 : Math.max(3, Math.round(pw / 2.6) + 1);
     for (let k = 0; k < nPost; k++) {
       const a = pa0 + 0.25 + ((pw - 0.5) * k) / (nPost - 1);
+      { const [x, z] = W(F, a, pb1 - 0.3); C.addCircle(x, z, kind === 'four' ? 0.35 : 0.15); }
       if (kind === 'lace' || kind === 'gable') {
         // ornamental iron: a pair of lace panels crossed, so it reads from any side
         const k2 = kind === 'gable' ? col('#202020') : WHITE;
@@ -967,7 +971,7 @@ export function buildOrangeMound(D: RealData, C: Colliders, lowSpec: boolean, A:
   }
 
   return {
-    root, skip, spots, keepClear,
+    root, skip, solid, spots, keepClear,
     setNight(n: number) {
       for (const [m, d, nn] of nightMats) m.emissiveIntensity = d + (nn - d) * n;
       if (stadium.pool) { (stadium.pool.material as THREE.MeshBasicMaterial).opacity = n * 0.35; stadium.pool.visible = n > 0.02; }
