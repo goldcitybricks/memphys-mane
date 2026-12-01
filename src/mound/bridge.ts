@@ -23,18 +23,21 @@ import { addDeck, groundY } from './terrain';
 // the line: from the ramp's foot west toward the arches. s runs along it (meters), u across (u > 0 is the north side,
 // where the westbound lanes are)
 const A: P2 = [-4782, -2651];
-const DL = Math.hypot(-1023, 142), DX = -1023 / DL, DZ = 142 / DL, QX = -DZ, QZ = DX;
-const PW = (s: number, u: number): P2 => [A[0] + DX * s + QX * u, A[1] + DZ * s + QZ * u];
-const toSU = (x: number, z: number): P2 => { const dx = x - A[0], dz = z - A[1]; return [dx * DX + dz * DZ, dx * QX + dz * QZ]; };
+export const DL = Math.hypot(-1023, 142), DX = -1023 / DL, DZ = 142 / DL, QX = -DZ, QZ = DX;
+export const PW = (s: number, u: number): P2 => [A[0] + DX * s + QX * u, A[1] + DZ * s + QZ * u];
+export const toSU = (x: number, z: number): P2 => { const dx = x - A[0], dz = z - A[1]; return [dx * DX + dz * DZ, dx * QX + dz * QZ]; };
 
 const WATER = -18.6, BED = -24, YD = WATER + 33; // the river's top, its bed, and the deck over the channel
 const SE = 680, SC = 955, SW = 1230; // the Tennessee pier, the middle pier, the west pier
-const STOP = 1500, END = 1565; // the barricades, and where the deck runs out
+export const STOP = 1500, END = 1565;
+// the crossover in the median where the traffic turns back for Memphis, short of the work zone
+export const GAP0 = STOP - 130, GAP1 = STOP - 90, TURN = STOP - 120;
+const inGap = (s: number) => s > GAP0 && s < GAP1; // the barricades, and where the deck runs out
 const HW = 13.5, PAR = 12.6, TRUSS = 14.6, KEEP = 11.6, MED = 1.5; // deck edge, parapet face, truss planes, how far a car may go, median
 const RISE = 60; // the lower chord's rise over the deck at the crown
 
 let g0 = -11.7;
-const deckY = (s: number) => {
+export const deckY = (s: number) => {
   if (s <= 0) return g0;
   if (s < SE) { const t = s / SE; return g0 + (YD - g0) * t * t * (3 - 2 * t); }
   if (s < SW) { const t = (s - SC) / (SW - SC); return YD + 1.2 * (1 - t * t); }
@@ -50,7 +53,7 @@ export function bridgeKeep(p: { x: number; z: number }, lift: number, prev: { x:
   if (s < 60 || s > END + 5 || Math.abs(u) > HW + 3 || lift < 2.5) return false;
   let ns = s, nu = u, hit = false;
   if (Math.abs(nu) > KEEP) { nu = Math.sign(nu) * KEEP; hit = true; }
-  if (s > 120 && Math.abs(nu) < MED) { const pu = toSU(prev.x, prev.z)[1]; nu = (Math.sign(pu) || 1) * MED; hit = true; }
+  if (s > 120 && !inGap(s) && Math.abs(nu) < MED) { const pu = toSU(prev.x, prev.z)[1]; nu = (Math.sign(pu) || 1) * MED; hit = true; }
   if (ns > STOP - 2.5) { ns = STOP - 2.5; hit = true; }
   if (hit) { const [x, z] = PW(ns, nu); p.x = x; p.z = z; }
   return hit;
@@ -161,7 +164,7 @@ export function buildBridge(lowSpec: boolean): Bridge {
       }
       Gr.quad(V(s, -HW + 0.6, y - 4.0), V(s2, -HW + 0.6, y2 - 4.0), V(s2, HW - 0.6, y2 - 4.0), V(s, HW - 0.6, y - 4.0), [0, 0], [1, 0], [1, 1], [0, 1], [0, -1, 0], dkGreen);
       // the median barrier out on the elevated part
-      if (s >= 120 && s < STOP + 20) {
+      if (s >= 120 && s < STOP + 20 && (s < GAP0 || s >= GAP1)) {
         for (const sd of [-1, 1]) Cn.quad(V(s, sd * 0.5, y), V(s2, sd * 0.5, y2), V(s2, sd * 0.25, y2 + 0.9), V(s, sd * 0.25, y + 0.9), [0, 0], [1, 0], [1, 1], [0, 1], [QX * sd, 0.5, QZ * sd], conc);
         Cn.quad(V(s, -0.25, y + 0.9), V(s2, -0.25, y2 + 0.9), V(s2, 0.25, y2 + 0.9), V(s, 0.25, y + 0.9), [0, 0], [1, 0], [1, 1], [0, 1], [0, 1, 0], conc);
       }
@@ -270,13 +273,7 @@ export function buildBridge(lowSpec: boolean): Bridge {
       for (const du of [-1.9, 1.9]) { const [x, z] = PW(STOP - 1.2, u0 + du); P.cyl(x, y, z, 0.07, 0.07, 1.6, 4, col('#e8e4dc')); }
       const f = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), flashM); const [x, z] = PW(STOP - 1.2, u0 - 1.9); f.position.set(x, y + 1.85, z); f.userData.abs = true; root.add(f); flashers.push(f);
     }
-    // cones, tapering the lanes in over the last stretch
-    const coneM = new THREE.MeshStandardMaterial({ color: '#f26a18', roughness: 0.6 });
-    const cg = new THREE.ConeGeometry(0.28, 0.8, 10); cg.translate(0, 0.4, 0);
-    const cones: P2[] = [];
-    for (const sd of [-1, 1]) for (let k = 0; k < 14; k++) cones.push([STOP - 8 - k * 6, sd * (1.8 + k * 0.7)]);
-    const ci = new THREE.InstancedMesh(cg, coneM, cones.length), mx = new THREE.Matrix4();
-    cones.forEach(([s, u], i) => { const [x, z] = PW(s, u); mx.makeTranslation(x, deckY(s), z); ci.setMatrixAt(i, mx); }); ci.userData.abs = true; root.add(ci);
+    // (the cones are in bridgetraffic.ts: they can be knocked flying)
     // the big sign on its posts behind the barrier
     const [c, g] = canvas(1024, 512);
     g.fillStyle = '#f2701c'; g.fillRect(0, 0, 1024, 512); g.strokeStyle = '#141414'; g.lineWidth = 16; g.strokeRect(14, 14, 996, 484);

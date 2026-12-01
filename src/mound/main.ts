@@ -671,6 +671,7 @@ async function boot() {
       else if (P.grounded && P.y > h + 0.05 && P.vy <= 0) P.grounded = P.y - h < 0.5 ? (P.y = h, true) : false;
       const pLift = liftOf(mane.root, P.x, P.z);
       C.resolve(P, 0.42, P.y + pLift); pondPush(P, 0.42);
+      if (world.bridgeTraffic && pLift > 2) { const ay = ((mane.root.userData.standY as number | undefined) ?? 0) + P.y; world.bridgeTraffic.push(P, 0.42, ay); world.bridgeTraffic.kick(P.x, P.z, 0.42, (P.x - ox) / Math.max(dt, 1e-3), (P.z - oz) / Math.max(dt, 1e-3), ay); }
       if (REAL) bridgeKeep(P, pLift, { x: ox, z: oz });
       // in the river or a lake (not on a bridge over it): Mane swims, down in the water to the shoulders
       const wasSwim = swimming;
@@ -921,6 +922,11 @@ async function boot() {
     carHits(now);
     streetStep(dt, now);
     world.animate(now / 1000);
+    // the I-40 bridge's traffic rolls on, and stops short for you if you're in its lane
+    if (world.bridgeTraffic) {
+      const o = mode === 'car' ? cur.model.root : mane.root, wx = mode === 'car' ? cur.x : P.x, wz = mode === 'car' ? cur.z : P.z;
+      world.bridgeTraffic.step(dt, { x: wx, z: wz, y: ((o.userData.standY as number | undefined) ?? 0) + (mode === 'car' ? cur.y : P.y) });
+    }
     crews.update(dt, crewState());
     potholes.update(dt, mode === 'car' && !cur.dead ? cur : null);
 
@@ -3551,6 +3557,17 @@ async function boot() {
       if (!boat && !tiny && Math.abs(car.v) > 2.5 && car.y + cLift < 1.5) for (const sp of C.smash(p.x, p.z, two ? 0.5 : 1.05)) knockProp(sp, car);
       const r = boat ? { hit: false, nx: 0, nz: 0 } : C.resolve(p, two ? 0.5 : tiny ? 0.3 : 1.05, car.y + cLift);
       if (r.hit) { car.x += p.x - (car.x + fx * s); car.z += p.z - (car.z + fz * s); hit = true; side = Math.max(side, 1 - Math.abs(r.nx * fx + r.nz * fz)); }
+      // up on the I-40 bridge: its trucks and cars are solid, and the work zone's cones go flying
+      if (world.bridgeTraffic && !boat && cLift > 2) {
+        const ay = ((car.model.root.userData.standY as number | undefined) ?? 0) + car.y;
+        const q = { x: car.x + fx * s, z: car.z + fz * s }, rad = two ? 0.5 : tiny ? 0.3 : 1.05;
+        const bh = world.bridgeTraffic.push(q, rad, ay);
+        if (bh) { car.x += q.x - (car.x + fx * s); car.z += q.z - (car.z + fz * s); hit = true; side = Math.max(side, 1 - Math.abs(bh.nx * fx + bh.nz * fz)); }
+        if (s > 0) {
+          const n = world.bridgeTraffic.kick(q.x, q.z, rad + 0.6, fx * car.v, fz * car.v, ay);
+          if (n) { car.v *= Math.pow(0.97, n); shake = Math.max(shake, 0.12); Sound.sfx('clang', 0.4, 0.8 + Math.random() * 0.3); }
+        }
+      }
     }
     // up on the I-40 bridge: the parapets, the median and the barricades at the Arkansas end
     if (REAL && !boat && bridgeKeep(car, cLift, { x: ox, z: oz })) { hit = true; side = Math.max(side, 0.9); }

@@ -18,6 +18,7 @@ import { buildHandyPark, handyParkIds } from './handypark';
 import { buildForum, forumIds } from './fedexforum';
 import { buildPyramid, pyramidIds } from './pyramid';
 import { buildBridge } from './bridge';
+import { buildBridgeTraffic } from './bridgetraffic';
 import { makeTreeKit, type Species } from './trees';
 import { buildControl, type Control } from './signals';
 import { parkAirwaysSigns } from './landmarks';
@@ -538,6 +539,9 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // (it sits at its own real heights, so it is not settled)
   const bridge = buildBridge(lowSpec);
   root.add(bridge.root);
+  // its traffic: 18-wheelers, box trucks, vans and cars looping both ways (main.ts drives them), and the cones
+  const bridgeTraffic = buildBridgeTraffic(lowSpec);
+  root.add(bridgeTraffic.root);
   // the hand-built places sit on the real ground (pieces they add later are settled as the chunks stream)
   // Uptown / The Pinch and South Memphis: the landmark signs on the first two routes through the fill
   const southUptown = buildSouthUptown(D, C);
@@ -1246,7 +1250,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   stream(playerSpawn.x, playerSpawn.z);
 
   return {
-    waterAt, floors: handy.floors,
+    waterAt, bridgeTraffic, floors: handy.floors,
     root, colliders: C, deliveries, canSpots: canSpots.slice(0, 100), shops: [],
     playerSpawn, carSpawn,
     runStart: { x: playerSpawn.x + 6, z: playerSpawn.z },
@@ -1273,6 +1277,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       forum.setNight(night);
       pyramid.setNight(night);
       bridge.setNight(night);
+      bridgeTraffic.setNight(night);
       southUptown.setNight(night);
       control?.setNight(night);
       for (const [m, c] of [[M.asphalt, '#b0b0b4'], [M.lot, '#c4c4c8'], [M.walk, '#d8d4cc']] as const) {

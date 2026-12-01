@@ -1,0 +1,243 @@
+// Traffic on the I-40 bridge: 18-wheelers, box trucks, vans and cars running both ways. With Arkansas closed, every
+// lane loops: west up the bridge, round through the crossover in the median short of the work zone, back east on the
+// other side, and round again at the Memphis foot of the ramp. Trucks keep right, everyone keeps their distance and
+// stops for you if you're in the way. Also the work zone's cones, which go flying when you drive through them.
+import * as THREE from 'three';
+import { DX, DZ, PW, QX, QZ, STOP, TURN, deckY, toSU } from './bridge';
+import { makeVehicle } from './vehicles';
+
+const S0 = 40; // the east turnaround, at the foot of the ramp
+// a lane loop at half-width L: one point along it (d meters from the start) as s, u
+function loopAt(L: number, d: number): [number, number] {
+  const run = TURN - S0, arc = Math.PI * L, tot = 2 * run + 2 * arc;
+  d = ((d % tot) + tot) % tot;
+  if (d < run) return [S0 + d, L]; // westbound (north side)
+  d -= run;
+  if (d < arc) { const a = d / L; return [TURN + L * Math.sin(a), L * Math.cos(a)]; }
+  d -= arc;
+  if (d < run) return [TURN - d, -L]; // eastbound
+  d -= run;
+  const a = d / L; return [S0 - L * Math.sin(a), -L * Math.cos(a)];
+}
+const loopLen = (L: number) => 2 * (TURN - S0) + 2 * Math.PI * L;
+
+// one rigid piece of a vehicle (a car, a tractor, a trailer): where it is and its half length and width
+interface Body { x: number; z: number; y: number; yaw: number; hl: number; hw: number }
+interface Veh {
+  L: number; d: number; v: number; max: number; len: number;
+  parts: { o: THREE.Object3D; back: number; front: number; hl: number; hw: number }[]; // each piece spans path d-back .. d+front
+  bodies: Body[];
+}
+
+// ---------- an 18-wheeler: a long-nose tractor and a 53-foot trailer, built here (original livery)
+const lam = (c: string, o: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, ...o });
+const LIVERIES = [
+  { cab: '#b8202a', box: '#f2f2ee', band: '#b8202a', word: 'DELTA FREIGHT' },
+  { cab: '#1c3f7a', box: '#e8e8e4', band: '#1c3f7a', word: 'BLUFF CITY LINES' },
+  { cab: '#f2f2ee', box: '#f2f2ee', band: '#2a8a4a', word: 'RIVERLINE' },
+  { cab: '#2a2a30', box: '#c8ccd0', band: '#e07030', word: 'MIDSOUTH HAUL' },
+  { cab: '#e8b41c', box: '#f2f2ee', band: '#141418', word: 'BIG RIVER TRUCKING' },
+];
+const tireG = new THREE.CylinderGeometry(0.52, 0.52, 0.32, 14).rotateZ(Math.PI / 2), tireM = lam('#18181a', { roughness: 0.9 });
+const hubM = lam('#c8ccd0', { metalness: 0.7, roughness: 0.3 });
+function axle(g: THREE.Group, z: number, dual: boolean) {
+  for (const sd of [-1, 1]) for (const k of dual ? [0, 1] : [0]) {
+    const t = new THREE.Mesh(tireG, tireM); t.position.set(sd * (1.05 - k * 0.34), 0.52, z); g.add(t);
+    if (k === 0) { const h = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.34, 10).rotateZ(Math.PI / 2), hubM); h.position.copy(t.position); h.position.x += sd * 0.01; g.add(h); }
+  }
+}
+function trailerTex(word: string, band: string, box: string) {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 128; const g = c.getContext('2d')!;
+  g.fillStyle = box; g.fillRect(0, 0, 1024, 128);
+  g.fillStyle = band; g.fillRect(0, 98, 1024, 16);
+  g.font = '900 64px Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(word, 512, 52, 960);
+  g.fillStyle = 'rgba(0,0,0,0.08)'; for (let x = 0; x < 1024; x += 20) g.fillRect(x, 0, 2, 128); // the box's ribs
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+}
+// the tractor: origin at the fifth wheel, nose toward +z
+function makeTractor(cab: string, lit: THREE.MeshStandardMaterial[]) {
+  const g = new THREE.Group(), cm = lam(cab, { metalness: 0.3, roughness: 0.35 }), dk = lam('#1a1a1e', { roughness: 0.8 }), chrome = lam('#e0e0e8', { metalness: 1, roughness: 0.2 });
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = true; g.add(b); return b; };
+  box(1.0, 0.25, 7.0, 0, 0.95, 1.6, dk); // the frame
+  box(2.45, 1.25, 2.1, 0, 1.75, 4.55, cm); // the hood
+  box(2.5, 2.2, 2.3, 0, 2.55, 2.45, cm); // the cab
+  box(2.5, 2.5, 1.6, 0, 2.7, 0.65, cm); // the sleeper
+  box(2.3, 0.85, 0.12, 0, 3.05, 3.6, lam('#1c2a36', { metalness: 0.6, roughness: 0.15 })); // the windshield
+  box(2.1, 0.95, 0.1, 0, 1.75, 5.62, chrome); // the grille
+  box(2.6, 0.35, 0.3, 0, 0.85, 5.7, chrome); // the bumper
+  for (const sd of [-1, 1]) {
+    const st = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 2.6, 8), chrome); st.position.set(sd * 1.22, 3.6, 1.45); g.add(st); // the stacks
+    box(0.5, 0.5, 1.3, sd * 1.05, 1.0, 2.2, chrome); // the fuel tanks
+    const hl = lam('#fff8e0', { emissive: '#fff4d0', emissiveIntensity: 0 }); lit.push(hl); box(0.42, 0.22, 0.06, sd * 0.95, 1.55, 5.62, hl);
+  }
+  box(2.2, 0.12, 0.25, 0, 3.92, 2.3, lam('#ffb020', { emissive: '#ffb020', emissiveIntensity: 0.4 })); // the cab marker lights
+  axle(g, 4.3, false); axle(g, 0.4, true); axle(g, -0.95, true);
+  return g;
+}
+// the trailer: origin at the kingpin, running back toward -z
+function makeTrailer(L: (typeof LIVERIES)[number], lit: THREE.MeshStandardMaterial[]) {
+  const g = new THREE.Group(), side = lam(L.box), word = new THREE.MeshStandardMaterial({ map: trailerTex(L.word, L.band, L.box), roughness: 0.55 });
+  const b = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.0, 16.0), [word, word, side, side, side, side]); b.position.set(0, 2.75, -7.0); b.castShadow = true; g.add(b);
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.3, 15.6), lam('#2a2a30')); rail.position.set(0, 1.1, -7.0); g.add(rail);
+  axle(g, -12.6, true); axle(g, -13.9, true);
+  const tl = lam('#ff2a20', { emissive: '#ff2a20', emissiveIntensity: 0.2 }); lit.push(tl);
+  for (const sd of [-1, 1]) { const t = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.06), tl); t.position.set(sd * 1.0, 1.25, -15.03); g.add(t); }
+  return g;
+}
+
+const CONE_N = 28;
+export interface BridgeTraffic {
+  root: THREE.Group;
+  /** one frame: drive the loop. `who` is the player's ride or Mane up on the deck (null when off the bridge) */
+  step(dt: number, who: { x: number; z: number; y: number } | null): void;
+  /** push a circle (at deck height y) out of the bridge traffic; returns the push normal, or null */
+  push(p: { x: number; z: number }, r: number, y: number): { nx: number; nz: number } | null;
+  /** something moving through the work zone at (x, z), speed (vx, vz): any cone it touches goes flying. Returns how many */
+  kick(x: number, z: number, r: number, vx: number, vz: number, y: number): number;
+  setNight(n: number): void;
+}
+
+export function buildBridgeTraffic(lowSpec: boolean): BridgeTraffic {
+  const root = new THREE.Group(); root.userData.abs = true;
+  const lit: THREE.MeshStandardMaterial[] = [];
+  const vs: Veh[] = [];
+  // the mix: trucks in the outside (right) lanes, box trucks and vans in the middle, cars in the inside lanes
+  const LANES = [10.2, 6.6, 3.0];
+  const plan: [number, string, number][] = lowSpec
+    ? [[10.2, 'semi', 5], [6.6, 'box', 4], [3.0, 'car', 5]]
+    : [[10.2, 'semi', 9], [6.6, 'box', 8], [3.0, 'car', 10]];
+  void LANES;
+  let li = 0, ci = 0, bi = 0;
+  const CARS = ['sedan', 'suv', 'coupe', 'pickup', 'boxy', 'sedan', 'suv'] as const, CARC = ['#6a6a72', '#1a1a22', '#b8b8c0', '#8e2430', '#2e4a6e', '#d8d8dc', '#22365c'];
+  for (const [L, kind, n] of plan) {
+    const tot = loopLen(L);
+    for (let k = 0; k < n; k++) {
+      const d = (tot * (k + Math.random() * 0.4)) / n;
+      if (kind === 'semi') {
+        const liv = LIVERIES[li++ % LIVERIES.length];
+        const tr = makeTractor(liv.cab, lit), tl = makeTrailer(liv, lit);
+        root.add(tr, tl);
+        vs.push({ L, d, v: 18, max: 20 + Math.random() * 2, len: 22, bodies: [], parts: [
+          { o: tr, back: 1.2, front: 5.8, hl: 3.5, hw: 1.3 }, // the tractor: rear axle behind the hitch, nose ahead
+          { o: tl, back: 13.2, front: 0, hl: 8.0, hw: 1.35 }, // the trailer: the hitch, back to its axles
+        ] });
+      } else if (kind === 'box') {
+        const st = bi++ % 2 === 0
+          ? { kind: 'truck' as const, body: ['#e8e8ee', '#f2e6b8', '#d8f0ff'][bi % 3], roof: ['#2a5bb8', '#8a4a2a', '#5ce1ff'][bi % 3] }
+          : { kind: 'van' as const, body: ['#e8e8ee', '#d8d8dc', '#2a2a30'][bi % 3] };
+        const m = makeVehicle(st); root.add(m.root);
+        vs.push({ L, d, v: 20, max: 22 + Math.random() * 2, len: m.length, bodies: [], parts: [{ o: m.root, back: m.length / 2, front: m.length / 2, hl: m.length / 2, hw: m.width / 2 }] });
+      } else {
+        const m = makeVehicle({ kind: CARS[ci % CARS.length], body: CARC[ci++ % CARC.length] }); root.add(m.root);
+        vs.push({ L, d, v: 24, max: 25 + Math.random() * 4, len: m.length, bodies: [], parts: [{ o: m.root, back: m.length / 2, front: m.length / 2, hl: m.length / 2, hw: m.width / 2 }] });
+      }
+    }
+  }
+  const at = (L: number, d: number) => { const [s, u] = loopAt(L, d); const [x, z] = PW(s, u); return [x, deckY(s), z]; };
+  // place every piece from its two path points (rear, front): a trailer swings in behind its tractor through the turns
+  const place = (v: Veh) => {
+    v.bodies.length = 0;
+    for (const p of v.parts) {
+      const a = at(v.L, v.d - p.back), b = at(v.L, v.d + p.front);
+      const yaw = Math.atan2(b[0] - a[0], b[2] - a[2]), h = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1;
+      const pitch = -Math.atan2(b[1] - a[1], h);
+      // the piece's origin: the center for a plain car, the hitch for the tractor and the trailer
+      const o = p.back === p.front ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2] : p.front === 0 ? b : at(v.L, v.d);
+      p.o.position.set(o[0], o[1], o[2]); p.o.rotation.set(pitch, yaw, 0, 'YXZ');
+      const mid = (p.front - p.back) / 2; // the piece's middle, along the path from the origin
+      v.bodies.push({ x: o[0] + Math.sin(yaw) * (p.back === p.front ? 0 : mid), z: o[2] + Math.cos(yaw) * (p.back === p.front ? 0 : mid), y: o[1], yaw, hl: p.hl, hw: p.hw });
+    }
+  };
+  vs.forEach(place);
+
+  // ---------- the cones: tapering the lanes in toward the barricades, each one free to go flying
+  const coneM = new THREE.MeshStandardMaterial({ color: '#f26a18', roughness: 0.6 });
+  const cg = new THREE.ConeGeometry(0.28, 0.8, 10); cg.translate(0, 0.4, 0);
+  { const band = new THREE.CylinderGeometry(0.17, 0.21, 0.12, 10); band.translate(0, 0.5, 0); void band; }
+  const cones: { x: number; y: number; z: number; vx: number; vy: number; vz: number; rx: number; rz: number; sx: number; sz: number; live: boolean; rest: boolean }[] = [];
+  for (const sd of [-1, 1]) for (let k = 0; k < CONE_N / 2; k++) {
+    const s = STOP - 8 - k * 6, [x, z] = PW(s, sd * (1.8 + k * 0.7));
+    cones.push({ x, y: deckY(s), z, vx: 0, vy: 0, vz: 0, rx: 0, rz: 0, sx: 0, sz: 0, live: false, rest: true });
+  }
+  const ci2 = new THREE.InstancedMesh(cg, coneM, cones.length), mx = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1), pos = new THREE.Vector3();
+  const drawCone = (i: number) => { const c = cones[i]; e.set(c.rx, 0, c.rz); q.setFromEuler(e); mx.compose(pos.set(c.x, c.y, c.z), q, one); ci2.setMatrixAt(i, mx); };
+  cones.forEach((_, i) => drawCone(i)); ci2.frustumCulled = false; root.add(ci2);
+  let flying = 0;
+
+  return {
+    root,
+    step(dt, who) {
+      dt = Math.min(dt, 0.1);
+      // keep your distance: each lane in order, the one behind slows for the one ahead
+      for (const v of vs) {
+        let gap = Infinity;
+        const tot = loopLen(v.L);
+        for (const w of vs) if (w !== v && w.L === v.L) { const g = (((w.d - v.d) % tot) + tot) % tot - (w.parts[w.parts.length - 1].back + v.parts[0].front); if (g < gap) gap = g; }
+        let want = v.max;
+        if (gap < 30) want = Math.min(want, Math.max(0, (gap - 4) * 0.9));
+        // you, in the way: it stops short (and leans on the horn in spirit)
+        if (who) {
+          const b = v.bodies[0], fx = Math.sin(b.yaw), fz = Math.cos(b.yaw), dx = who.x - b.x, dz = who.z - b.z;
+          const ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx);
+          if (Math.abs(who.y - b.y) < 3 && ahead > 0 && ahead < b.hl + 16 && side < b.hw + 1.6) want = Math.min(want, Math.max(0, (ahead - b.hl - 3) * 0.8));
+        }
+        v.v += Math.max(-9 * dt, Math.min(3 * dt, want - v.v));
+        // slow through the turnarounds
+        const [s] = loopAt(v.L, v.d); if ((s > TURN - 25 || s < S0 + 25) && v.v > 9) v.v -= 6 * dt;
+        v.d += v.v * dt;
+        place(v);
+      }
+      // the cones in the air
+      if (flying) {
+        flying = 0;
+        cones.forEach((c, i) => {
+          if (!c.live) return;
+          c.vy -= 18 * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.z += c.vz * dt; c.rx += c.sx * dt; c.rz += c.sz * dt;
+          const [s, u] = toSU(c.x, c.z), floor = Math.abs(u) < 13.5 ? deckY(s) : -40;
+          if (c.y < floor) {
+            c.y = floor; c.vy *= -0.3; c.vx *= 0.55; c.vz *= 0.55; c.sx *= 0.5; c.sz *= 0.5;
+            if (Math.abs(c.vy) < 0.8 && Math.hypot(c.vx, c.vz) < 0.8) { c.live = false; c.rx = Math.PI / 2; c.rz = 0; c.y = floor + 0.28; } // down on its side
+          }
+          if (c.live) flying++;
+          drawCone(i);
+        });
+        ci2.instanceMatrix.needsUpdate = true;
+      }
+    },
+    push(p, r, y) {
+      let hit: { nx: number; nz: number } | null = null;
+      for (const v of vs) for (const b of v.bodies) {
+        if (Math.abs(y - b.y) > 3) continue;
+        const dx = p.x - b.x, dz = p.z - b.z; if (dx * dx + dz * dz > (b.hl + r + 1) ** 2) continue;
+        const fx = Math.sin(b.yaw), fz = Math.cos(b.yaw);
+        const a = dx * fx + dz * fz, c = dx * fz - dz * fx; // along, across
+        const ca = Math.max(-b.hl, Math.min(b.hl, a)), cc = Math.max(-b.hw, Math.min(b.hw, c));
+        let ea = a - ca, ec = c - cc, d = Math.hypot(ea, ec);
+        if (d >= r) continue;
+        if (d < 1e-4) { // inside: out the nearer side
+          if (b.hw - Math.abs(c) < b.hl - Math.abs(a)) { ec = Math.sign(c) || 1; ea = 0; d = 0; p.x += fz * ec * (b.hw - Math.abs(c) + r); p.z -= fx * ec * (b.hw - Math.abs(c) + r); }
+          else { ea = Math.sign(a) || 1; ec = 0; d = 0; p.x += fx * ea * (b.hl - Math.abs(a) + r); p.z += fz * ea * (b.hl - Math.abs(a) + r); }
+        } else { ea /= d; ec /= d; const k = r - d; p.x += (fx * ea + fz * ec) * k; p.z += (fz * ea - fx * ec) * k; }
+        hit = { nx: fx * ea + fz * ec, nz: fz * ea - fx * ec };
+      }
+      return hit;
+    },
+    kick(x, z, r, vx, vz, y) {
+      const [s] = toSU(x, z); if (s < STOP - 100 || s > STOP + 5) return 0;
+      let n = 0;
+      cones.forEach((c) => {
+        if (Math.abs(c.y - y) > 2 || Math.hypot(c.x - x, c.z - z) > r + 0.35) return;
+        const sp = Math.hypot(vx, vz); if (sp < 1.5) return;
+        // off it goes: ahead of the bumper, up, and a bit to the side, tumbling
+        const sd = (Math.random() - 0.5) * 2;
+        c.vx = vx * (1.1 + Math.random() * 0.4) + vz * sd * 0.25; c.vz = vz * (1.1 + Math.random() * 0.4) - vx * sd * 0.25;
+        c.vy = 4 + sp * (0.25 + Math.random() * 0.2); c.sx = (Math.random() - 0.5) * 18; c.sz = (Math.random() - 0.5) * 18;
+        c.live = true; c.rest = false; n++;
+      });
+      if (n) flying = 1;
+      return n;
+    },
+    setNight(n) { for (const m of lit) m.emissiveIntensity = Math.max(m.color.r > 0.9 && m.color.g < 0.3 ? 0.2 : 0, n * 2.5); },
+  };
+}
+void DX; void DZ; void QX; void QZ;
