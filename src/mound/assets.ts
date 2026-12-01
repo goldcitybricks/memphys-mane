@@ -21,7 +21,10 @@ function img(url: string) {
   return new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
 }
 
-export async function loadAssets(renderer: THREE.WebGLRenderer, onProgress: (f: number) => void): Promise<Assets> {
+// lo: phones get the small set (512 color, 256 bumps and roughness, made by downscaling the 1k ones): iPhones close the
+// tab when the page uses too much memory, and the full set alone is about 170 MB on the GPU
+export async function loadAssets(renderer: THREE.WebGLRenderer, onProgress: (f: number) => void, lo = false): Promise<Assets> {
+  const L = lo ? '_lo' : '';
   const tl = new THREE.TextureLoader();
   let done = 0; const total = SURFACES.length * 3 + 4;
   const tick = <T>(p: Promise<T>) => p.then((x) => { onProgress(++done / total); return x; });
@@ -31,7 +34,7 @@ export async function loadAssets(renderer: THREE.WebGLRenderer, onProgress: (f: 
     return t;
   }));
   const entries = await Promise.all(SURFACES.map(async (s) => {
-    const [color, normal, rough] = await Promise.all([tick(img(`${BASE}${s}_diff.jpg${v()}`)), tex(`${BASE}${s}_nor.jpg${v()}`), tex(`${BASE}${s}_arm.jpg${v()}`)]);
+    const [color, normal, rough] = await Promise.all([tick(img(`${BASE}${s}_diff${L}.jpg${v()}`)), tex(`${BASE}${s}_nor${L}.jpg${v()}`), tex(`${BASE}${s}_arm${L}.jpg${v()}`)]);
     return [s, { color, normal, rough }] as const;
   }));
   // the MEMPHYS can label and billboard art (from Jack's brand images)

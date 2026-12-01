@@ -24,6 +24,8 @@ import { Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { signTex as signTexture } from './textures';
 import { animateWalk, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, makeMane, makeOfficer, makePerson, makeTag, optimizeCar, setCarQuality, type CarModel, type CarStyle, type Rig } from './models';
 import { loadAssets, SUN_DIR } from './assets';
+import { setLean } from './lean';
+import { setPaintScale } from './orangemound';
 import { attachHand, loadPeople, setPose, updatePeople } from './people';
 import { makeClassic, ARCHES } from './classic';
 import { CAST, CAST_BY_ID, castLine, districtAt, fits as castFits, pickCast, speedOf, temperArch, type Cast } from './cast';
@@ -70,6 +72,24 @@ function unlocked() { return true; }
 const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const lowSpec = isTouch || Math.min(screen.width, screen.height) < 700 || new URLSearchParams(location.search).has('low');
 if (isTouch) document.body.classList.add('touch');
+
+// Phones: once a painted canvas is on the GPU, the canvas's own pixels aren't needed, so they're let go (the canvas
+// shrinks to 1 px). The city paints several hundred canvases (signs, facades, people), about 300 MB that iPhones
+// count against the tab twice. A texture that is drawn into again later (the sign atlas) sets userData.keep.
+// Three.js sets texture.onUpdate in its constructor, so a setter on the prototype catches every texture.
+function releaseCanvasesAfterUpload() {
+  const release = function (this: THREE.Texture, t: THREE.Texture) {
+    const c = t.image as (HTMLCanvasElement & { freed?: boolean }) | undefined;
+    if (!(c instanceof HTMLCanvasElement) || t.userData.keep || c.isConnected || c.freed || c.width * c.height < 64 * 64) return;
+    c.width = c.height = 1; c.freed = true;
+  };
+  const own = new WeakMap<THREE.Texture, ((t: THREE.Texture) => void) | null>();
+  Object.defineProperty(THREE.Texture.prototype, 'onUpdate', {
+    configurable: true,
+    get(this: THREE.Texture) { return own.get(this) ?? release; },
+    set(this: THREE.Texture, f: ((t: THREE.Texture) => void) | null) { own.set(this, f); },
+  });
+}
 
 if (!unlocked()) { $('loading').style.display = 'none'; $('locked').style.display = 'flex'; }
 else void boot();
@@ -127,6 +147,7 @@ async function boot() {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
   $('view').appendChild(renderer.domElement);
+  if (lowSpec) { releaseCanvasesAfterUpload(); setLean(true); setPaintScale(0.5); }
 
   let A: Awaited<ReturnType<typeof loadAssets>>;
   // the rigged people load alongside; if they can't, the simple ones fill in
@@ -139,13 +160,13 @@ async function boot() {
   let realData: RealData | null = null;
   // the real ground under it (the bluff, the river bottoms, the hills of Midtown); flat if it can't load
   const realP = REAL ? Promise.all([loadReal().then((d) => { realData = d; }), loadTerrain()]) : Promise.resolve();
-  try { A = await loadAssets(renderer, (f) => { $('loadP').textContent = `LOADING THE NEIGHBORHOOD... ${Math.round(f * 100)}%`; }); await peopleP; $('loadP').textContent = REAL ? 'LOADING MEMPHIS...' : $('loadP').textContent; await realP; }
+  try { A = await loadAssets(renderer, (f) => { $('loadP').textContent = `LOADING THE NEIGHBORHOOD... ${Math.round(f * 100)}%`; }, lowSpec); await peopleP; $('loadP').textContent = REAL ? 'LOADING MEMPHIS...' : $('loadP').textContent; await realP; }
   catch { $('loadP').textContent = "COULDN'T LOAD THE NEIGHBORHOOD. CHECK YOUR CONNECTION AND RELOAD."; return; }
   $('loadP').textContent = 'BUILDING THE BLOCK...';
   await new Promise((r) => setTimeout(r, 20));
 
   const scene = new THREE.Scene();
-  const FOG = lowSpec ? 300 : 420;
+  const FOG = lowSpec ? 220 : 420; // phones see less far: they stream only the ring of chunks around Mane (real.ts RAD)
   scene.environment = A.env;
   scene.environmentIntensity = 0.5;
   scene.background = A.sky;

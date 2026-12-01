@@ -1,6 +1,7 @@
 // A tiny mesh builder: the whole town is built from quads into a few big meshes (one per material), so a phone
 // draws the neighborhood in a handful of draw calls.
 import * as THREE from 'three';
+import { lean } from './lean';
 
 export type V3 = [number, number, number];
 export interface UVRect { u0: number; v0: number; u1: number; v1: number }
@@ -99,7 +100,7 @@ export class Mesher {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    g.computeBoundingSphere();
+    g.computeBoundingSphere(); lean(g);
     const m = new THREE.Mesh(g, mat);
     m.castShadow = shadows; m.receiveShadow = true;
     m.matrixAutoUpdate = false; m.updateMatrix();

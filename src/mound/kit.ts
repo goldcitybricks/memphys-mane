@@ -317,7 +317,7 @@ export const WALL_SCALE: Record<string, number> = { brick: 1.4, buff: 1.4, paint
 const SIGN_ATLAS = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? 1024 : 2048;
 export class SignAtlas {
   c: HTMLCanvasElement; g: CanvasRenderingContext2D; tex: THREE.CanvasTexture; x = 0; y = 0; static S = SIGN_ATLAS; static H = 64; private cache = new Map<string, { u0: number; u1: number; v0: number; v1: number }>();
-  constructor() { [this.c, this.g] = canvas(SignAtlas.S, SignAtlas.S); this.g.fillStyle = '#000'; this.g.fillRect(0, 0, SignAtlas.S, SignAtlas.S); this.tex = tex(this.c, false, 4); }
+  constructor() { [this.c, this.g] = canvas(SignAtlas.S, SignAtlas.S, true); this.g.fillStyle = '#000'; this.g.fillRect(0, 0, SignAtlas.S, SignAtlas.S); this.tex = tex(this.c, false, 4); this.tex.userData.keep = true; } // drawn into as signs are asked for
   private alloc(w: number) {
     w = Math.min(SignAtlas.S, Math.ceil(w));
     if (this.x + w > SignAtlas.S) { this.x = 0; this.y += SignAtlas.H; }

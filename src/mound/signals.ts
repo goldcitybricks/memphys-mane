@@ -233,16 +233,17 @@ export function buildControl(D: RealData, C: Colliders, lowSpec: boolean): Contr
   keep(ones, inst(plate(1.1, 0.4), signM(oneTex), ones));
   for (const [v, ms] of limits) keep(ms, inst(plate(0.6, 0.8), signM(limitFor(v)), ms));
   if (blades.length) {
-    // one atlas of every street name, 8 across; each blade picks its cell through a per-instance offset
-    const COLS = 8, CW = 256, CHh = 36, rows = Math.ceil(names.length / COLS);
-    const H = Math.min(4096, THREE.MathUtils.ceilPowerOfTwo(rows * CHh));
+    // one atlas of every street name, 8 across; each blade picks its cell through a per-instance offset. Phones get it at
+    // half size (a quarter of the memory; the full one is 2048 x 4096)
+    const k = lowSpec ? 0.5 : 1, COLS = 8, CW = 256 * k, CHh = 36 * k, rows = Math.ceil(names.length / COLS);
+    const H = Math.min(4096 * k, THREE.MathUtils.ceilPowerOfTwo(rows * CHh));
     const atlas = canvasTex(COLS * CW, H, (g) => {
       g.fillStyle = '#1f6b3a'; g.fillRect(0, 0, COLS * CW, H); g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
       names.forEach((nm, i) => {
         const x = (i % COLS) * CW, y = Math.floor(i / COLS) * CHh;
-        g.strokeStyle = '#ffffff'; g.lineWidth = 2; g.strokeRect(x + 3, y + 3, CW - 6, CHh - 6);
-        let fs = 24; g.font = `bold ${fs}px Arial, sans-serif`; while (g.measureText(nm).width > CW - 18 && fs > 12) g.font = `bold ${--fs}px Arial, sans-serif`;
-        g.fillText(nm, x + CW / 2, y + CHh / 2 + 1);
+        g.strokeStyle = '#ffffff'; g.lineWidth = 2 * k; g.strokeRect(x + 3 * k, y + 3 * k, CW - 6 * k, CHh - 6 * k);
+        let fs = 24 * k; g.font = `bold ${fs}px Arial, sans-serif`; while (g.measureText(nm).width > CW - 18 * k && fs > 12 * k) g.font = `bold ${--fs}px Arial, sans-serif`;
+        g.fillText(nm, x + CW / 2, y + CHh / 2 + k);
       });
     });
     // a thin blade with the name on both faces (each reads the right way round from its own side); the edges are plain green
