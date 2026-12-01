@@ -17,6 +17,7 @@ import { buildPeabody, peabodyIds, peabodyNoCollide } from './peabody';
 import { buildHandyPark, handyParkIds } from './handypark';
 import { buildForum, forumIds } from './fedexforum';
 import { buildPyramid, pyramidIds } from './pyramid';
+import { buildCivilRights, civilRightsIds } from './civilrights';
 import { buildBridge } from './bridge';
 import { buildBridgeTraffic } from './bridgetraffic';
 import { buildVista } from './vista';
@@ -504,7 +505,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   setupDecks(D);
   // Beale, the Main Street Mall and South Main dressed as they really look (storefronts, signs, arches, lamp posts)
   let control!: Control;
-  const downtown = buildDowntown(D, C, lowSpec, new Set([...courtSquareIds(D), ...ballparkIds(D), ...sterickIds(D), ...peabodyIds(D), ...handyParkIds(D), ...forumIds(D), ...pyramidIds(D)]));
+  const downtown = buildDowntown(D, C, lowSpec, new Set([...courtSquareIds(D), ...ballparkIds(D), ...sterickIds(D), ...peabodyIds(D), ...handyParkIds(D), ...forumIds(D), ...pyramidIds(D), ...civilRightsIds(D)]));
   root.add(downtown.root);
   // Tiger Lane and the stadium at the Fairgrounds (Liberty Park): the lawn mall, flags, lamps, parking rows, the monument
   const fairgrounds = buildFairgrounds(D, C, lowSpec);
@@ -536,6 +537,9 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // the Pyramid on the river: the glass, the lattice apex and lookout, the podium and buttresses, the lodge entrance
   const pyramid = buildPyramid(D, C, lowSpec);
   root.add(pyramid.root);
+  // the National Civil Rights Museum at the Lorraine Motel on Mulberry: the motel, the museum, the courtyard and the sign
+  const civil = buildCivilRights(D, C, lowSpec);
+  root.add(civil.root);
   // the I-40 bridge to Arkansas beside the Pyramid: the M arches, the deck, the piers, the barricades at the end, the lights
   // (it sits at its own real heights, so it is not settled)
   const bridge = buildBridge(lowSpec);
@@ -548,9 +552,9 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   const southUptown = buildSouthUptown(D, C);
   root.add(southUptown.root);
   // the view off the bridge: the skyline and the ground past the streamed city, and the Arkansas side
-  const vista = buildVista(D.buildings, new Set([...mound.skip, ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip]), lowSpec);
+  const vista = buildVista(D.buildings, new Set([...mound.skip, ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip]), lowSpec);
   root.add(vista.root);
-  const placed = [downtown.root, fairgrounds.root, moon.root, mound.root, southUptown.root, ballpark.root, sterick.root, peabody.root, handy.root, forum.root, pyramid.root];
+  const placed = [downtown.root, fairgrounds.root, moon.root, mound.root, southUptown.root, ballpark.root, sterick.root, peabody.root, handy.root, forum.root, pyramid.root, civil.root];
   for (const r of placed) settle(r);
 
   // ---------- the parts that stay: water (flat, at its own level), and the parks and lots, which are cut up by chunk
@@ -859,7 +863,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       // buildings
       for (const bi of b.bld) {
         if (moon.replaced.has(bi)) continue;
-        if (mound.skip.has(bi) || court.skip.has(bi) || ballpark.skip.has(bi) || sterick.skip.has(bi) || peabody.skip.has(bi) || handy.skip.has(bi) || forum.skip.has(bi) || pyramid.skip.has(bi)) continue; // remodeled by orangemound.ts / courtsquare.ts
+        if (mound.skip.has(bi) || court.skip.has(bi) || ballpark.skip.has(bi) || sterick.skip.has(bi) || peabody.skip.has(bi) || handy.skip.has(bi) || forum.skip.has(bi) || pyramid.skip.has(bi) || civil.skip.has(bi)) continue; // remodeled by orangemound.ts / courtsquare.ts
         const bd = D.buildings[bi];
         const R = T.rng(bi * 7 + 3);
         if (bd.r === 1 || bd.r === 2) {
@@ -1280,6 +1284,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       handy.setNight(night);
       forum.setNight(night);
       pyramid.setNight(night);
+      civil.setNight(night);
       bridge.setNight(night);
       bridgeTraffic.setNight(night);
       vista.setNight(night);
