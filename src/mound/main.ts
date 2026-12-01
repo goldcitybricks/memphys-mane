@@ -1366,10 +1366,16 @@ async function boot() {
   const stickerTex = new THREE.TextureLoader().load(`assets/mound/memphys_cooler_sticker.jpg?v=${__BUILD__}`);
   stickerTex.colorSpace = THREE.SRGBColorSpace; stickerTex.anisotropy = 4;
   const stickerM = new THREE.MeshStandardMaterial({ map: stickerTex, emissive: '#ffffff', emissiveMap: stickerTex, emissiveIntensity: 0.2, roughness: 0.35 });
+  // the front: the MEMPHYS can-label wrap with the bill, coin and selection column (Jack's art, 1 Dec 2026)
+  const vendTex = new THREE.TextureLoader().load(`assets/mound/memphys_vending_front.jpg?v=${__BUILD__}`);
+  vendTex.colorSpace = THREE.SRGBColorSpace; vendTex.anisotropy = 4;
+  const vendFrontM = new THREE.MeshStandardMaterial({ map: vendTex, emissive: '#ffffff', emissiveMap: vendTex, emissiveIntensity: 0.25, roughness: 0.3 });
+  const vendBlackM = new THREE.MeshStandardMaterial({ color: '#141416', roughness: 0.55, metalness: 0.2 });
   for (const [x, z, yaw, shop] of STANDS) {
     const g = new THREE.Group();
-    // a cooler as deep as it is wide at the sides, so Jack's fridge-cooler sticker (2:3) fits each side panel whole
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.3, 2.1, 1.4), [stickerM, stickerM, new THREE.MeshStandardMaterial({ color: '#f5c542' }), new THREE.MeshStandardMaterial({ color: '#1c3f84' }), new THREE.MeshStandardMaterial({ map: A.label, emissive: '#ffffff', emissiveMap: A.label, emissiveIntensity: 0.25, roughness: 0.3 }), new THREE.MeshStandardMaterial({ color: '#1c3f84' })]);
+    // shaped to Jack's art: the front is as wide as his vending-machine face (about 1:2), the sides as deep as his
+    // fridge-cooler sticker (2:3) so it fits each side panel whole; the back is plain black
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.07, 2.1, 1.4), [stickerM, stickerM, vendBlackM, vendBlackM, vendFrontM, vendBlackM]);
     body.position.y = 1.05; body.castShadow = true; g.add(body); g.rotation.y = yaw;
     C.addBox(x - 0.7, z - 0.7, x + 0.7, z + 0.7, 2.1);
     addPick({ kind: 'stand', x, z, shop }, g, false);
