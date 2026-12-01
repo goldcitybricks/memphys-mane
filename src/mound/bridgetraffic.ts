@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { DX, DZ, PW, QX, QZ, STOP, TURN, deckY, toSU } from './bridge';
 import { makeVehicle } from './vehicles';
+import type { CarModel } from './models';
 
 const S0 = 40; // the east turnaround, at the foot of the ramp
 // a lane loop at half-width L: one point along it (d meters from the start) as s, u
@@ -25,6 +26,7 @@ const loopLen = (L: number) => 2 * (TURN - S0) + 2 * Math.PI * L;
 interface Body { x: number; z: number; y: number; yaw: number; hl: number; hw: number }
 interface Veh {
   L: number; d: number; v: number; max: number; len: number;
+  model?: CarModel; liv?: (typeof LIVERIES)[number]; // a car or a box truck (a ride as it is), or an 18-wheeler's livery
   parts: { o: THREE.Object3D; back: number; front: number; hl: number; hw: number }[]; // each piece spans path d-back .. d+front
   bodies: Body[];
 }
@@ -39,11 +41,11 @@ const LIVERIES = [
   { cab: '#e8b41c', box: '#f2f2ee', band: '#141418', word: 'BIG RIVER TRUCKING' },
 ];
 const tireG = new THREE.CylinderGeometry(0.52, 0.52, 0.32, 14).rotateZ(Math.PI / 2), tireM = lam('#18181a', { roughness: 0.9 });
-const hubM = lam('#c8ccd0', { metalness: 0.7, roughness: 0.3 });
+const hubM = lam('#c8ccd0', { metalness: 0.7, roughness: 0.3 }), hubG = new THREE.CylinderGeometry(0.24, 0.24, 0.34, 10).rotateZ(Math.PI / 2);
 function axle(g: THREE.Group, z: number, dual: boolean) {
   for (const sd of [-1, 1]) for (const k of dual ? [0, 1] : [0]) {
     const t = new THREE.Mesh(tireG, tireM); t.position.set(sd * (1.05 - k * 0.34), 0.52, z); g.add(t);
-    if (k === 0) { const h = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.34, 10).rotateZ(Math.PI / 2), hubM); h.position.copy(t.position); h.position.x += sd * 0.01; g.add(h); }
+    if (k === 0) { const h = new THREE.Mesh(hubG, hubM); h.position.x = sd * 0.01; t.add(h); }
   }
 }
 function trailerTex(word: string, band: string, box: string) {
@@ -68,7 +70,7 @@ function makeTractor(cab: string, lit: THREE.MeshStandardMaterial[]) {
   for (const sd of [-1, 1]) {
     const st = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 2.6, 8), chrome); st.position.set(sd * 1.22, 3.6, 1.45); g.add(st); // the stacks
     box(0.5, 0.5, 1.3, sd * 1.05, 1.0, 2.2, chrome); // the fuel tanks
-    const hl = lam('#fff8e0', { emissive: '#fff4d0', emissiveIntensity: 0 }); lit.push(hl); box(0.42, 0.22, 0.06, sd * 0.95, 1.55, 5.62, hl);
+    const hl = lam('#fff8e0', { emissive: '#fff4d0', emissiveIntensity: 0 }); lit.push(hl); box(0.42, 0.22, 0.06, sd * 0.95, 1.55, 5.62, hl).userData.head = true;
   }
   box(2.2, 0.12, 0.25, 0, 3.92, 2.3, lam('#ffb020', { emissive: '#ffb020', emissiveIntensity: 0.4 })); // the cab marker lights
   axle(g, 4.3, false); axle(g, 0.4, true); axle(g, -0.95, true);
@@ -82,14 +84,40 @@ function makeTrailer(L: (typeof LIVERIES)[number], lit: THREE.MeshStandardMateri
   axle(g, -12.6, true); axle(g, -13.9, true);
   const tl = lam('#ff2a20', { emissive: '#ff2a20', emissiveIntensity: 0.2 }); lit.push(tl);
   for (const sd of [-1, 1]) { const t = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.06), tl); t.position.set(sd * 1.0, 1.25, -15.03); g.add(t); }
+  g.userData.tail = tl;
   return g;
+}
+// an 18-wheeler pulled off the bridge to drive: tractor and trailer bolted straight into one ride, centered (the nose
+// sits 5.8 m ahead of the hitch, the trailer's tail 15 m behind it). Only the steer axle and the trailer's tires go
+// in the wheel list: the ride code steers every wheel ahead of the middle
+const RIG_MID = 4.6, RIG_L = 21.0;
+function rigModel(tr: THREE.Object3D, tl: THREE.Object3D, L: (typeof LIVERIES)[number]): CarModel {
+  const root = new THREE.Group(), wheels: THREE.Object3D[] = [], front: THREE.Object3D[] = [];
+  const brake = tl.userData.tail as THREE.MeshStandardMaterial;
+  for (const g of [tr, tl]) for (const c of [...g.children]) {
+    c.position.z += RIG_MID; root.add(c);
+    const m = c as THREE.Mesh;
+    if (m.geometry === tireG && (c.position.z > 8 || c.position.z < 0)) wheels.push(c);
+    if (c.userData.head) front.push(c);
+  }
+  wheels.sort((a, b) => b.position.z - a.position.z); // the front ones first
+  root.userData.seat = 2.3; root.userData.doorZ = 7.0; // the cab, up front
+  return { root, wheels, front, brake, length: RIG_L, width: 2.6, style: { kind: 'truck', body: L.cab, name: `18-WHEELER · ${L.word}` }, top: 22, accel: 4.2 };
 }
 
 const CONE_N = 28;
+export interface BridgeRide { semi: boolean; d: number }
 export interface BridgeTraffic {
   root: THREE.Group;
-  /** one frame: drive the loop. `who` is the player's ride or Mane up on the deck (null when off the bridge) */
-  step(dt: number, who: { x: number; z: number; y: number } | null): void;
+  /** one frame: drive the loop. `who` is the player's ride or Mane up on the deck (null when off the bridge); `stop`:
+   * the traffic stops short for it (your ride, or Mane down on the deck). Mane on his feet gets no such courtesy */
+  step(dt: number, who: { x: number; z: number; y: number; stop: boolean } | null, parked?: { x: number; z: number; y: number; yaw: number; hl: number; hw: number }[]): void;
+  /** the nearest truck or car with its side within `reach` of (x, z) at deck height y */
+  near(x: number, z: number, y: number, reach: number): BridgeRide | null;
+  /** pull that one out of the traffic to drive: its model (now loose, for the scene), where it sits and the deck height */
+  take(r: BridgeRide): { model: CarModel; x: number; z: number; yaw: number; y: number };
+  /** a truck or car rolling at speed into a circle at (x, z), deck height y: its velocity, or null */
+  strike(x: number, z: number, r: number, y: number): { vx: number; vz: number; sp: number } | null;
   /** push a circle (at deck height y) out of the bridge traffic; returns the push normal, or null */
   push(p: { x: number; z: number }, r: number, y: number): { nx: number; nz: number } | null;
   /** something moving through the work zone at (x, z), speed (vx, vz): any cone it touches goes flying. Returns how many */
@@ -97,6 +125,12 @@ export interface BridgeTraffic {
   setNight(n: number): void;
 }
 
+// how far a spot is from the sides of a body (0 inside it)
+function boxGap(b: Body, x: number, z: number) {
+  const dx = x - b.x, dz = z - b.z; if (dx * dx + dz * dz > (b.hl + 8) ** 2) return Infinity;
+  const fx = Math.sin(b.yaw), fz = Math.cos(b.yaw), a = dx * fx + dz * fz, c = dx * fz - dz * fx;
+  return Math.hypot(Math.max(0, Math.abs(a) - b.hl), Math.max(0, Math.abs(c) - b.hw));
+}
 export function buildBridgeTraffic(lowSpec: boolean): BridgeTraffic {
   const root = new THREE.Group(); root.userData.abs = true;
   const lit: THREE.MeshStandardMaterial[] = [];
@@ -117,7 +151,7 @@ export function buildBridgeTraffic(lowSpec: boolean): BridgeTraffic {
         const liv = LIVERIES[li++ % LIVERIES.length];
         const tr = makeTractor(liv.cab, lit), tl = makeTrailer(liv, lit);
         root.add(tr, tl);
-        vs.push({ L, d, v: 18, max: 20 + Math.random() * 2, len: 22, bodies: [], parts: [
+        vs.push({ L, d, v: 18, max: 20 + Math.random() * 2, len: 22, liv, bodies: [], parts: [
           { o: tr, back: 1.2, front: 5.8, hl: 3.5, hw: 1.3 }, // the tractor: rear axle behind the hitch, nose ahead
           { o: tl, back: 13.2, front: 0, hl: 8.0, hw: 1.35 }, // the trailer: the hitch, back to its axles
         ] });
@@ -126,10 +160,10 @@ export function buildBridgeTraffic(lowSpec: boolean): BridgeTraffic {
           ? { kind: 'truck' as const, body: ['#e8e8ee', '#f2e6b8', '#d8f0ff'][bi % 3], roof: ['#2a5bb8', '#8a4a2a', '#5ce1ff'][bi % 3] }
           : { kind: 'van' as const, body: ['#e8e8ee', '#d8d8dc', '#2a2a30'][bi % 3] };
         const m = makeVehicle(st); root.add(m.root);
-        vs.push({ L, d, v: 20, max: 22 + Math.random() * 2, len: m.length, bodies: [], parts: [{ o: m.root, back: m.length / 2, front: m.length / 2, hl: m.length / 2, hw: m.width / 2 }] });
+        vs.push({ L, d, v: 20, max: 22 + Math.random() * 2, len: m.length, model: m, bodies: [], parts: [{ o: m.root, back: m.length / 2, front: m.length / 2, hl: m.length / 2, hw: m.width / 2 }] });
       } else {
         const m = makeVehicle({ kind: CARS[ci % CARS.length], body: CARC[ci++ % CARC.length] }); root.add(m.root);
-        vs.push({ L, d, v: 24, max: 25 + Math.random() * 4, len: m.length, bodies: [], parts: [{ o: m.root, back: m.length / 2, front: m.length / 2, hl: m.length / 2, hw: m.width / 2 }] });
+        vs.push({ L, d, v: 24, max: 25 + Math.random() * 4, len: m.length, model: m, bodies: [], parts: [{ o: m.root, back: m.length / 2, front: m.length / 2, hl: m.length / 2, hw: m.width / 2 }] });
       }
     }
   }
@@ -166,7 +200,7 @@ export function buildBridgeTraffic(lowSpec: boolean): BridgeTraffic {
 
   return {
     root,
-    step(dt, who) {
+    step(dt, who, parked = []) {
       dt = Math.min(dt, 0.1);
       // keep your distance: each lane in order, the one behind slows for the one ahead
       for (const v of vs) {
@@ -176,10 +210,19 @@ export function buildBridgeTraffic(lowSpec: boolean): BridgeTraffic {
         let want = v.max;
         if (gap < 30) want = Math.min(want, Math.max(0, (gap - 4) * 0.9));
         // you, in the way: it stops short (and leans on the horn in spirit)
-        if (who) {
+        if (who && who.stop) {
           const b = v.bodies[0], fx = Math.sin(b.yaw), fz = Math.cos(b.yaw), dx = who.x - b.x, dz = who.z - b.z;
           const ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx);
           if (Math.abs(who.y - b.y) < 3 && ahead > 0 && ahead < b.hl + 16 && side < b.hw + 1.6) want = Math.min(want, Math.max(0, (ahead - b.hl - 3) * 0.8));
+        }
+        // a ride left standing on the deck (one you took out of this traffic, or just got out of): it waits behind it
+        for (const o of parked) {
+          const b = v.bodies[0], fx = Math.sin(b.yaw), fz = Math.cos(b.yaw), dx = o.x - b.x, dz = o.z - b.z;
+          if (Math.abs(o.y - b.y) > 3 || dx * dx + dz * dz > 50 * 50) continue;
+          const ca = Math.abs(Math.sin(o.yaw) * fx + Math.cos(o.yaw) * fz), sa = Math.sqrt(Math.max(0, 1 - ca * ca));
+          const along = o.hl * ca + o.hw * sa, across = o.hl * sa + o.hw * ca;
+          const ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx);
+          if (ahead > 0 && ahead - along < b.hl + 20 && side < b.hw + across + 0.4) want = Math.min(want, Math.max(0, (ahead - along - b.hl - 2.5) * 0.8));
         }
         v.v += Math.max(-9 * dt, Math.min(3 * dt, want - v.v));
         // slow through the turnarounds
@@ -203,6 +246,44 @@ export function buildBridgeTraffic(lowSpec: boolean): BridgeTraffic {
         });
         ci2.instanceMatrix.needsUpdate = true;
       }
+    },
+    near(x, z, y, reach) {
+      let best: (BridgeRide & { v: Veh }) | null = null;
+      for (const v of vs) for (const b of v.bodies) {
+        if (Math.abs(y - b.y) > 3) continue;
+        const d = boxGap(b, x, z);
+        if (d < reach && (!best || d < best.d)) best = { semi: !!v.liv, d, v };
+      }
+      return best;
+    },
+    take(r) {
+      const v = (r as BridgeRide & { v: Veh }).v, b = v.bodies[0];
+      vs.splice(vs.indexOf(v), 1);
+      const y = b.y, yaw = b.yaw;
+      // its lights are yours now: the bridge's dusk switch lets go of them
+      v.parts.forEach((p) => p.o.traverse((o) => { const m = (o as THREE.Mesh).material; const i = lit.indexOf(m as THREE.MeshStandardMaterial); if (i >= 0) lit.splice(i, 1); }));
+      let model: CarModel, x: number, z: number;
+      if (v.model) { model = v.model; x = b.x; z = b.z; }
+      else {
+        const [tr, tl] = [v.parts[0].o, v.parts[1].o];
+        model = rigModel(tr, tl, v.liv!);
+        x = tr.position.x - Math.sin(yaw) * RIG_MID; z = tr.position.z - Math.cos(yaw) * RIG_MID;
+        tr.removeFromParent(); tl.removeFromParent();
+      }
+      model.root.removeFromParent();
+      model.root.rotation.set(0, yaw, 0, 'XYZ'); model.root.position.set(x, 0, z);
+      model.root.userData.standY = y;
+      return { model, x, z, yaw, y };
+    },
+    strike(x, z, r, y) {
+      for (const v of vs) {
+        if (v.v < 3) continue;
+        for (const b of v.bodies) {
+          if (Math.abs(y - b.y) > 2.5 || boxGap(b, x, z) > r) continue;
+          return { vx: Math.sin(b.yaw) * v.v, vz: Math.cos(b.yaw) * v.v, sp: v.v };
+        }
+      }
+      return null;
     },
     push(p, r, y) {
       let hit: { nx: number; nz: number } | null = null;

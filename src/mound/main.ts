@@ -11,6 +11,7 @@ import { footprint, RealTraffic } from './realtraffic';
 import { WetLook } from './wetlook';
 import { dropFrame, liftFrame, slopeAt, loadTerrain, surfaceY } from './terrain';
 import { bridgeKeep, bridgeOpen } from './bridge';
+import type { BridgeRide } from './bridgetraffic';
 import { Trains } from './trains';
 import { buildRealWorld, loadReal, realMode, realStreetLabels, REAL_MAP_SCALE, REAL_WIDE, REAL_ZONES, type RealData } from './real';
 import { SOUTH_UPTOWN_PLACES } from './southuptown';
@@ -522,6 +523,9 @@ async function boot() {
   const SOAKED = ['AYE! I JUST GOT MY HAIR DID!', 'IT\'S A HUNDRED DEGREES. THANK YOU!', 'NOT THE NEW SHOES, MANE!', 'OK... THAT FELT GOOD.', 'I\'M TELLING YOUR UNCLE!', 'STAY HYDRATED, I GUESS!', 'COLD! COLD! COLD!', 'YOU GOT JOKES, HUH?'];
   const RIDE = ['Take it, Mane! Just bring it back with gas in it.', 'You need it more than me. Go \'head!', 'Long as you don\'t touch my radio presets.', 'Mane on a mission? Say less.', 'Keys in it. I was walkin\' to get wings anyway.', 'Drive it like it\'s yours. It\'s not, but still.'];
   const AETHER_RIDE = ['PASSENGER DETECTED. MANUAL MODE UNLOCKED.', 'WELCOME, VALUED MANE. PLEASE HYDRATE RESPONSIBLY.'];
+  const BRIDGE_TRUCKER = ['Arkansas is closed anyway! Take her!', 'Ten forward gears, Mane. Good luck.', 'That load is due in Little Rock... someday.', 'Mind the trailer on the turns!', 'Breaker breaker, I just got jacked by a lion.'];
+  const RUN_OVER = ['OOF!', 'MY MANE!', 'I HAD THE LIGHT!', 'WHO TAUGHT YOU TO DRIVE?!', 'OKAY. OKAY. I\'M GOOD.'];
+  const HIT_DRIVER = ['Get out the street, Mane!', 'You saw me coming!', 'My bad! ...Kinda.', 'Crosswalk is RIGHT THERE!'];
   let tIdx = 0, mIdx = 0, rIdx = 0, ringLatch = false, hydrantLatch = -1;
 
   // ---------- controls
@@ -622,7 +626,7 @@ async function boot() {
     const near = (x: number, z: number, r: number) => Math.hypot(P.x - x, P.z - z) < r;
     let prompt = '';
 
-    if (Input.consume('board')) { if (mode === 'foot' && !jack) boardOn(); else if (mode === 'board') boardOff(); }
+    if (Input.consume('board')) { if (mode === 'foot' && !jack && downT <= 0) boardOn(); else if (mode === 'board') boardOff(); }
     if (mode !== 'foot' && wheelOpen) closeWheel(false);
     if (mode === 'board') hyd -= dt * 0.12 * (maneMode > 0 ? 0 : 1);
     gameMin = (gameMin + dt) % 1440;
@@ -641,7 +645,7 @@ async function boot() {
       if (wheelOpen && !Input.touch && Math.hypot(Input.x, Input.y) > 0.5) wheelPick(Input.x, -Input.y);
       if (Input.consume('nextW')) cycleWeapon(1);
       if (Input.consume('prevW')) cycleWeapon(-1);
-      const ix = wheelOpen || jack ? 0 : Input.x, iy = wheelOpen || jack ? 0 : Input.y;
+      const ix = wheelOpen || jack || downT > 0 ? 0 : Input.x, iy = wheelOpen || jack || downT > 0 ? 0 : Input.y;
       const { fx, fz } = camForward();
       const rx = -fz, rz = fx;
       let mx = fx * iy + rx * ix, mz = fz * iy + rz * ix;
@@ -651,6 +655,8 @@ async function boot() {
       const speed = (run_ ? 8.5 : 5) * (maneMode > 0 ? 1.5 : 1) * mag * (swimming ? 0.42 : 1);
       const ox = P.x, oz = P.z;
       P.x += mx * speed * dt; P.z += mz * speed * dt; save.walked += speed * dt;
+      // run over: thrown along the way the car was going, sliding to a stop once he's down
+      if (downT > 0) { P.x += downV.x * dt; P.z += downV.z * dt; const k = Math.exp(-dt * (P.grounded && downT < DOWN - 0.2 ? 5 : 0.3)); downV.x *= k; downV.z *= k; }
       const aiming = aimT > 0;
       if (aiming) { let d = Math.atan2(fx, fz) - P.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; P.yaw += d * Math.min(1, dt * 16); }
       else if (mag > 0.05) {
@@ -659,7 +665,7 @@ async function boot() {
         P.yaw += d * Math.min(1, dt * 12);
       }
       if (mag > 0.05) P.phase += dt * speed * 1.9;
-      if (Input.consume('jump') && P.grounded && !wheelOpen && !swimming) { P.vy = 6.5; P.grounded = false; Sound.sfx('jump', 0.4); }
+      if (Input.consume('jump') && P.grounded && !wheelOpen && !swimming && downT <= 0) { P.vy = 6.5; P.grounded = false; Sound.sfx('jump', 0.4); }
       hyd -= dt * (run_ && mag > 0.1 ? 0.3 : 0.1) * (maneMode > 0 ? 0 : 1);
       P.vy -= 20 * dt; P.y += P.vy * dt;
       // the skate plaza's ledges and ramps are ground you can stand on
@@ -721,7 +727,8 @@ async function boot() {
         mane.armL.rotation.x = 0;
       }
       if (!P.grounded) { mane.legL.rotation.x = -0.6; mane.legR.rotation.x = 0.4; mane.armL.rotation.x = -2.4; mane.armR.rotation.x = -2.4; }
-      if (jack) jackStep(dt);
+      if (downT > 0) downStep(dt);
+      else if (jack) jackStep(dt);
       else if (!swimming) blasters(dt, now);
 
       // what can I do here?
@@ -741,7 +748,11 @@ async function boot() {
       if (vend) prompt = `${vend.what} $${vend.price}`;
       if (near(uncleT.root.position.x, uncleT.root.position.z, 3.2)) prompt = 'TALK TO UNCLE T';
       else if (near(malik.root.position.x, malik.root.position.z, 3.2)) prompt = 'TALK TO MALIK';
-      if (Input.consume('action') && !jack) {
+      // up on the I-40 bridge: any of its trucks and cars, 18-wheelers too
+      const brg = !car && !unit && world.bridgeTraffic && liftOf(mane.root, P.x, P.z) > 2 ? world.bridgeTraffic.near(P.x, P.z, ((mane.root.userData.standY as number | undefined) ?? 0) + P.y, 1.6) : null;
+      if (brg && !prompt) prompt = brg.semi ? 'TAKE THE 18-WHEELER' : 'GET IN';
+      if (downT > 0) prompt = '';
+      if (Input.consume('action') && !jack && downT <= 0) {
         if (prompt === 'TALK TO UNCLE T') say('UNCLE T', UNCLE_T[tIdx++ % UNCLE_T.length], () => headPos(uncleT.root, 2.4));
         else if (prompt === 'TALK TO MALIK') say('MALIK', MALIK[mIdx++ % MALIK.length], () => headPos(malik.root, 2.1));
         else if (patient && prompt === 'GIVE A COLD ONE') services.help(patient);
@@ -751,6 +762,7 @@ async function boot() {
         else if (unit && prompt === 'TAKE THE CRUISER') takeCruiser(unit);
         else if (car && 'home' in car.c) enterCar(car.c as Veh);
         else if (car) takeRide(car.c as Car);
+        else if (brg) takeBridge(brg);
       }
       // hydrants refill every tank
       world.hydrants.forEach((h2, i) => {
@@ -901,7 +913,8 @@ async function boot() {
     // traffic and people
     const threat = mode === 'car' ? { x: cur.x, z: cur.z, vx: Math.sin(cur.yaw) * cur.v, vz: Math.cos(cur.yaw) * cur.v } : mode === 'board' ? { x: sk.x, z: sk.z, vx: Math.sin(sk.yaw) * sk.v, vz: Math.cos(sk.yaw) * sk.v } : null;
     const others = vehicles.map((v) => ({ x: v.x, z: v.z, r: v === cur && mode === 'car' ? 1.2 : -0.5 }));
-    if (mode !== 'car') others.push({ x: P.x, z: P.z, r: 0.5 });
+    // Mane on foot is fair game: traffic doesn't stop for him (carHitsMane), only once he's down in the road
+    if (mode === 'board' || (mode === 'foot' && downT > 0)) others.push({ x: P.x, z: P.z, r: 0.5 });
     for (const u of heat.units) others.push({ x: u.x, z: u.z, r: 1 });
     updateSpills(dt);
     wetLook.update(dt);
@@ -920,12 +933,17 @@ async function boot() {
       (p) => { if (Math.random() < 0.6) say('', DODGE[Math.floor(Math.random() * DODGE.length)], () => new THREE.Vector3(p.x, 2.4, p.z), 1400); }, threat,
       [...services.sirens, ...(mode === 'car' && cur.sirenOn ? [{ x: cur.x, z: cur.z, yaw: cur.yaw }] : [])]);
     carHits(now);
+    carHitsMane(now);
     streetStep(dt, now);
     world.animate(now / 1000);
     // the I-40 bridge's traffic rolls on, and stops short for you if you're in its lane
     if (world.bridgeTraffic) {
       const o = mode === 'car' ? cur.model.root : mane.root, wx = mode === 'car' ? cur.x : P.x, wz = mode === 'car' ? cur.z : P.z;
-      world.bridgeTraffic.step(dt, { x: wx, z: wz, y: ((o.userData.standY as number | undefined) ?? 0) + (mode === 'car' ? cur.y : P.y) });
+      const wy = ((o.userData.standY as number | undefined) ?? 0) + (mode === 'car' ? cur.y : P.y);
+      const parked: { x: number; z: number; y: number; yaw: number; hl: number; hw: number }[] = [];
+      for (const v of vehicles) if (v.model.root.visible && !(mode === 'car' && v === cur) && bridgeOpen(v.x, v.z) && liftOf(v.model.root, v.x, v.z) > 2) { const [hl, hw] = footprint(v.model); parked.push({ x: v.x, z: v.z, y: (v.model.root.userData.standY as number) + v.y, yaw: v.yaw, hl, hw }); }
+      world.bridgeTraffic.step(dt, { x: wx, z: wz, y: wy, stop: mode !== 'foot' || downT > 0 }, parked);
+      if (mode === 'foot' && downT <= 0 && liftOf(mane.root, P.x, P.z) > 2) { const h = world.bridgeTraffic.strike(P.x, P.z, 0.45, wy); if (h) runOver(h.vx, h.vz, h.sp, now); }
     }
     crews.update(dt, crewState());
     potholes.update(dt, mode === 'car' && !cur.dead ? cur : null);
@@ -3373,6 +3391,76 @@ async function boot() {
     pruneBorrowed(v);
     enterCar(v);
   }
+  // the I-40 bridge's trucks and cars: same deal as anybody's, the driver comes out the door and the ride is yours
+  function takeBridge(h: BridgeRide) {
+    const t = world.bridgeTraffic!.take(h);
+    const v = addVeh(t.model, t.x, t.z, t.yaw, t.model.style.name ?? FAMILY_NAMES[t.model.style.kind]); save.rides++;
+    v.taken = performance.now();
+    if (h.semi) { v.door.position.set(t.model.width / 2 - 0.02, 2.0, 7.9); v.door.scale.set(1, 1.6, 1.2); } // the cab door, way up front
+    const fx = Math.sin(t.yaw), fz = Math.cos(t.yaw);
+    const rig = makePerson(Math.floor(Math.random() * 9999));
+    const dp = doorPos(v), ox = dp.x - v.x, oz = dp.z - v.z, ol = Math.hypot(ox, oz) || 1, f = (t.model.root.userData.doorZ as number | undefined) ?? 0;
+    const dx = v.x + (ox / ol) * (t.model.width / 2 + 2.4) + fx * (f - 0.9), dz = v.z + (oz / ol) * (t.model.width / 2 + 2.4) + fz * (f - 0.9);
+    rig.root.position.set(dp.x - (ox / ol) * 1.1, 0.25, dp.z - (oz / ol) * 1.1); rig.root.userData.standY = t.y; scene.add(rig.root);
+    Sound.sfx('select', 0.4);
+    pruneBorrowed(v);
+    startJack(v, rig, dx, dz, null, () => {
+      say(h.semi ? 'TRUCKER' : 'DRIVER', (h.semi ? BRIDGE_TRUCKER : RIDE)[rIdx++ % (h.semi ? BRIDGE_TRUCKER : RIDE).length], () => new THREE.Vector3(rig.root.position.x, 2.4, rig.root.position.z), 3000);
+      setTimeout(() => rig.root.removeFromParent(), 9000);
+    });
+  }
+  // ---------- run over: traffic doesn't stop for Mane on foot. A car at speed sends him over the hood, he lands on
+  // his back, lies there a second and gets up (shaken, a bit thirstier)
+  const DOWN = 2.1;
+  let downT = 0, downSpin = 0, downLanded = false, downSafe = 0;
+  const downV = { x: 0, z: 0 };
+  function runOver(vx: number, vz: number, sp: number, now: number) {
+    if (mode !== 'foot' || downT > 0 || now < downSafe || swimming || bust.on || jack) return; // mid-carjack he's at the door, out of the lane
+    if (wheelOpen) closeWheel(false);
+    const l = Math.hypot(vx, vz) || 1, s = Math.max(4, sp), push = 2.5 + s * 0.4;
+    downT = DOWN; downSpin = 0; downLanded = false; downSafe = now + DOWN * 1000 + 1500;
+    downV.x = (vx / l) * push; downV.z = (vz / l) * push;
+    P.yaw = Math.atan2(-vx, -vz); // facing the bumper: over backward
+    P.vy = 3.5 + Math.min(6, s * 0.25); P.grounded = false;
+    hurt(Math.round(5 + s * 0.6)); shake = Math.max(shake, Math.min(0.8, 0.25 + s / 40));
+    Sound.sfx('tonk', 0.9, 0.45); Sound.sfx('crash', 0.35, 1.3);
+    say('MANE', RUN_OVER[Math.floor(Math.random() * RUN_OVER.length)], () => headPos(mane.root, 2), 1300);
+    if (now > runOverSaid) { runOverSaid = now + 30000; toast('RUN OVER!', 'TRAFFIC DOESN\'T STOP FOR YOU. LOOK BOTH WAYS, MANE.', 1800); }
+  }
+  let runOverSaid = 0;
+  function downStep(dt: number) {
+    downT -= dt;
+    const e = DOWN - downT;
+    if (!P.grounded) downSpin += dt * 9; // tumbling backward through the air
+    else if (!downLanded && e > 0.1) { downLanded = true; Sound.sfx('land', 0.6, 0.7); shake = Math.max(shake, 0.2); }
+    let tilt: number;
+    if (!downLanded) tilt = -Math.min(1.45, e * 7) - downSpin;
+    else if (downT > 0.55) tilt = -1.45;
+    else { const k = 1 - Math.max(0, downT) / 0.55; tilt = -1.45 * (1 - k) * (1 - k); }
+    // a full somersault in the air lands him on his back: keep the angle in one turn
+    if (downLanded) downSpin = 0;
+    mane.body.rotation.x = tilt;
+    mane.body.position.y = downLanded ? 0.14 * (-tilt / 1.45) : 0.3;
+    const sprawl = downLanded && downT > 0.55;
+    mane.armL.rotation.x = sprawl ? -2.7 + Math.sin(e * 9) * 0.2 : -2.4; mane.armR.rotation.x = sprawl ? -2.7 - Math.sin(e * 9) * 0.2 : -2.4;
+    mane.legL.rotation.x = sprawl ? -0.25 : -0.6; mane.legR.rotation.x = sprawl ? 0.1 : 0.4;
+    guns.forEach((g) => (g.visible = false));
+    if (downT <= 0) { downT = 0; mane.body.rotation.x = 0; mane.body.position.y = 0; showWeapon(); }
+  }
+  // city traffic at speed into Mane on foot (the same street level, not a road under the bridge he's standing on)
+  function carHitsMane(now: number) {
+    if (mode !== 'foot' || downT > 0 || now < downSafe || swimming) return;
+    const my = ((mane.root.userData.standY as number | undefined) ?? 0) + P.y;
+    for (const c of traffic.cars) {
+      if (c.speed < 3 || (c.x - P.x) ** 2 + (c.z - P.z) ** 2 > 100) continue;
+      if (Math.abs(((c.model.root.userData.standY as number | undefined) ?? 0) - my) > 2) continue;
+      const [hl, hw] = footprint(c.model), fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), dx = P.x - c.x, dz = P.z - c.z;
+      if (Math.abs(dx * fx + dz * fz) > hl + 0.42 || Math.abs(dx * fz - dz * fx) > hw + 0.42) continue;
+      runOver(fx * c.speed, fz * c.speed, c.speed, now);
+      if (Math.hypot(c.x - P.x, c.z - P.z) < 30) setTimeout(() => say('DRIVER', HIT_DRIVER[Math.floor(Math.random() * HIT_DRIVER.length)], () => new THREE.Vector3(c.x, 2.4, c.z), 1600), 500);
+      return;
+    }
+  }
   function pruneBorrowed(v: Veh) {
     const borrowed = vehicles.filter((o) => !o.home && o.taken > 0).sort((a, b) => a.taken - b.taken);
     while (borrowed.length > 5) { const o = borrowed.shift()!; if (o === v) continue; scene.remove(o.model.root); vehicles.splice(vehicles.indexOf(o), 1); }
@@ -3564,7 +3652,7 @@ async function boot() {
     const half = car.model.length / 2 - 0.95;
     let hit = false, side = 0;
     const cLift = liftOf(car.model.root, car.x, car.z);
-    for (const s of [half, -half]) {
+    for (const s of car.model.length > 9 ? [half, 0, -half] : [half, -half]) {
       const p = { x: car.x + fx * s, z: car.z + fz * s };
       // little street signs don't stop a ride: rolling through, it knocks them flat and keeps going (a bit slower)
       if (!boat && !tiny && Math.abs(car.v) > 2.5 && car.y + cLift < 1.5) for (const sp of C.smash(p.x, p.z, two ? 0.5 : 1.05)) knockProp(sp, car);
@@ -3808,8 +3896,8 @@ async function boot() {
     if (mode === 'car') { ($('carHp').firstElementChild as HTMLElement).style.width = (100 - cur.dmg) + '%'; }
   }
   function doorPos(v: Veh) {
-    const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
-    return { x: v.x + fz * 1.5 + fx * 0.3, z: v.z - fx * 1.5 + fz * 0.3 };
+    const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), f = (v.model.root.userData.doorZ as number | undefined) ?? 0.3, sd = Math.max(1.5, v.model.width / 2 + 0.2);
+    return { x: v.x + fz * sd + fx * f, z: v.z - fx * sd + fz * f };
   }
   function enterCar(v: Veh) {
     hyOf(v);
@@ -3842,6 +3930,9 @@ async function boot() {
     }
     else d = exitSpot(v, d);
     mode = 'foot'; mane.root.visible = true; P.x = d.x; P.z = d.z; P.yaw = v.yaw - Math.PI / 2; P.y = groundAt(d.x, d.z);
+    // he steps out onto whatever the car was on: up on a bridge deck he's on the deck, not the river under it
+    const vy = v.model.root.userData.standY as number | undefined;
+    if (vy !== undefined) mane.root.userData.standY = vy;
     C.resolve(P, 0.42);
     $('speedo').style.display = 'none';
     Sound.engine(false);
@@ -3852,8 +3943,8 @@ async function boot() {
   // where Mane steps out: the driver's door if it's clear, else the other side, else out the back; never into a
   // wall, another car or somebody on the sidewalk
   function exitSpot(v: Veh, d: { x: number; z: number }) {
-    const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), [hl, hw] = footprint(v.model), o = hw + 0.6;
-    const tries = [{ x: v.x + fz * o + fx * 0.3, z: v.z - fx * o + fz * 0.3 }, { x: v.x - fz * o + fx * 0.3, z: v.z + fx * o + fz * 0.3 }, { x: v.x - fx * (hl + 0.7), z: v.z - fz * (hl + 0.7) }, { x: v.x + fx * (hl + 0.7), z: v.z + fz * (hl + 0.7) }];
+    const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), [hl, hw] = footprint(v.model), o = hw + 0.6, f = (v.model.root.userData.doorZ as number | undefined) ?? 0.3;
+    const tries = [{ x: v.x + fz * o + fx * f, z: v.z - fx * o + fz * f }, { x: v.x - fz * o + fx * f, z: v.z + fx * o + fz * f }, { x: v.x - fx * (hl + 0.7), z: v.z - fz * (hl + 0.7) }, { x: v.x + fx * (hl + 0.7), z: v.z + fz * (hl + 0.7) }];
     const clear = (p: { x: number; z: number }) => {
       if (C.inWall(p.x, p.z, 0.42)) return false;
       const near = (x: number, z: number, yaw: number, m: CarModel) => { const [a, b] = footprint(m), dx = p.x - x, dz = p.z - z, f = Math.sin(yaw), g = Math.cos(yaw); return Math.abs(dx * f + dz * g) < a + 0.42 && Math.abs(dx * g - dz * f) < b + 0.42; };
@@ -3889,8 +3980,8 @@ async function boot() {
     const sh = scope * 0.75;
     const tx = a.x + Math.cos(camYaw) * sh, tz = a.z - Math.sin(camYaw) * sh;
     const rcCam = mode === 'car' && cur === rc.car;
-    const ty = rcCam ? 0.4 : mode === 'car' ? 1.4 + cur.y * (flying.has(cur) ? 1 : 0.8) : 1.1 + P.y * (mode === 'board' ? 0.8 : 0.6) + scope * 0.35;
-    const dist = (rcCam ? 3.2 : mode === 'car' ? 7.5 + cur.model.length * 0.3 + Math.abs(cur.v) * 0.08 : mode === 'board' ? 6.2 : 5.5) * (1 - scope * 0.6) * CAM_VIEWS[camView].d;
+    const ty = rcCam ? 0.4 : mode === 'car' ? (cur.model.length > 9 ? 3 : 1.4) + cur.y * (flying.has(cur) ? 1 : 0.8) : 1.1 + P.y * (mode === 'board' ? 0.8 : 0.6) + scope * 0.35;
+    const dist = (rcCam ? 3.2 : mode === 'car' ? 7.5 + cur.model.length * 0.3 + Math.max(0, cur.model.length - 8) * 0.6 + Math.abs(cur.v) * 0.08 : mode === 'board' ? 6.2 : 5.5) * (1 - scope * 0.6) * CAM_VIEWS[camView].d;
     const yaw = mode === 'car' ? cur.yaw : mode === 'board' ? sk.yaw : P.yaw;
     const vel = mode === 'car' ? cur.v : mode === 'board' ? sk.v : 1;
     const behind = mode === 'car' && driveLook ? yaw + Math.PI + driveLook * Math.PI * 0.5 * -1 + driveLook * 0.25 : vel < -1 ? yaw : yaw + Math.PI;
@@ -4008,6 +4099,7 @@ async function boot() {
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },
     heat, addHeat, washes, fits, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; },
     get idleT() { return idleT; }, set idleT(v: number) { idleT = v; },
+    mane, takeBridge, runOver, get downT() { return downT; }, liftOf, get jack() { return jack; },
     get trains() { return trains; }, startBust, takeCruiser: (u: Unit) => takeCruiser(u), get bust() { return bust; }, get swimming() { return swimming; },
     makeClassic, ARCHES, wetHit: (h: WetHit) => wetHit(h), get spills() { return spills.length; }, ffSpills: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { updateSpills(0.05); for (const c of traffic.cars) if (c.spill) c.spill = Math.max(0, c.spill - 0.05); } },
     surfaceY, crews, potholes, ffCrews: (sec: number) => { for (let t = 0; t < sec; t += 0.05) crews.update(0.05, crewState()); }, damage, flatTire, repair, blue, gates, gateStep, blastStep, smokeStep, writtenUp, thirsty, get burnt() { return burnt.size; }, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, fare, rc, tro, get trolley() { return trolley; }, flying, rideHorn, startFare, chime, launchRC, ff3c: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { stage3cStep(0.05); loopStep(0.05); } }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
