@@ -26,6 +26,7 @@ import { animateWalk, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, make
 import { loadAssets, SUN_DIR } from './assets';
 import { attachHand, loadPeople, setPose, updatePeople } from './people';
 import { makeClassic, ARCHES } from './classic';
+import { CAST, CAST_BY_ID, castLine, districtAt, fits as castFits, pickCast, speedOf, temperArch, type Cast } from './cast';
 import { useClassicPeople } from './models';
 import { setupGraphics } from './graphics';
 import { AMMO, BLASTERS, CARRY, Water, blasterIcons, makeAmmoCan, makeBlaster, makePack, type AmmoType, type WetHit } from './blasters';
@@ -151,7 +152,43 @@ async function boot() {
     const g = makeBlaster(BLASTERS[b].kind); g.rotation.x = Math.PI / 2; g.scale.setScalar(BLASTERS[b].kind === 'slugger' ? 1.1 : 1.3);
     attachHand(rig, g); rig.root.userData.carry = b; rig.root.userData.carryObj = g;
   };
+  // a skater's board under their feet, a bit bigger and brighter than Mane's so it reads from the street
+  const addBoard = (rig: Rig, i: number) => {
+    const b = makeBoard(); b.root.scale.setScalar(1.3);
+    const deck = ['#e03a2a', '#f5c542', '#2a9ad8', '#3ac86a', '#e85ab0'][i % 5];
+    b.root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.color && m.color.getHexString() === '1c3f84') { (o as THREE.Mesh).material = m.clone(); ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).color.set(deck); } });
+    rig.root.add(b.root); rig.root.userData.board = b.root; rig.root.userData.lift = 0.17; rig.body.position.y = 0.17;
+  };
+  // the district cast (cast.ts): on the real map most of the sidewalk crowd comes from Jack's NPC guide, picked for the
+  // district and the hour. One in five stays one of the everyday Memphis types (fans, church ladies, kids). ?nocast turns it off
+  const CAST_ON = REAL && !!realData && !oldPeople && !new URLSearchParams(location.search).has('nocast');
+  const onStreet = new Map<string, number>();
+  const castPool = new Map<string, Rig[]>();
+  let pooled = 0, castN = 0, lastBuild = 0;
+  const POOL_MAX = lowSpec ? 12 : 32;
+  const handsFree = (c: Cast) => !c.look.extras.some((e) => ['roller', 'box', 'case', 'tool', 'board', 'guitar', 'can', 'ball'].includes(e)) && c.move !== 'skate';
+  const castRig = (c: Cast): Rig => {
+    const free = castPool.get(c.id);
+    if (free?.length) { pooled--; return free.pop()!; }
+    const n = castN++;
+    const rig = makeClassic(temperArch(c), 5000 + n * 7919, undefined, { outfit: c.look, ride: c.move === 'skate' });
+    if (c.move === 'skate') addBoard(rig, n);
+    else if (n % 6 === 2 && handsFree(c)) armRig(rig, PED_ARMS[Math.floor(n / 6) % PED_ARMS.length]);
+    rig.root.userData.cast = c.id;
+    lastBuild = performance.now();
+    return rig;
+  };
+  const tally = (id: string | undefined, k: number) => { if (id) onStreet.set(id, (onStreet.get(id) ?? 0) + k); };
+  const districtHere = (x: number, z: number) => districtAt(nearestZone(REAL_ZONES, x, z), x, z);
+  const dropRig = (r: Rig) => r.root.traverse((o) => {
+    const m = o as THREE.SkinnedMesh; if (!m.isSkinnedMesh) return;
+    m.geometry.dispose(); const mat = m.material as THREE.MeshStandardMaterial; mat.map?.dispose(); mat.dispose();
+  });
   const dress = (i: number): { kind: PedKind; rig: Rig } => {
+    if (CAST_ON && i % 5 !== 4) {
+      const sp = world.playerSpawn, c = pickCast(districtHere(sp.x, sp.z), streetClock.hour, Math.random, onStreet);
+      if (c) { tally(c.id, 1); return { kind: c.move === 'skate' ? 'skater' : 'resident', rig: castRig(c) }; }
+    }
     const kind: PedKind = i % 8 === 3 ? 'skater' : i % 7 === 5 ? 'fan' : 'resident';
     if (kind === 'fan') {
       const rig = makePerson(i * 37 + 11, { top: i % 2 ? '#f5c542' : '#1a1020', cap: i % 2 ? '#1a1020' : '#f5c542' });
@@ -161,12 +198,7 @@ async function boot() {
     // only the skater kids skate (beanie, tee, shorts): the board they'd carry goes under their feet, a bit bigger
     // and brighter than Mane's so it reads from the street
     const rig = makePerson(i * 37 + 11, kind === 'skater' ? { arch: 'skater', ride: true } : {});
-    if (kind === 'skater') {
-      const b = makeBoard(); b.root.scale.setScalar(1.3);
-      const deck = ['#e03a2a', '#f5c542', '#2a9ad8', '#3ac86a', '#e85ab0'][i % 5];
-      b.root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined; if (m && m.color && m.color.getHexString() === '1c3f84') { (o as THREE.Mesh).material = m.clone(); ((o as THREE.Mesh).material as THREE.MeshStandardMaterial).color.set(deck); } });
-      rig.root.add(b.root); rig.root.userData.board = b.root; rig.root.userData.lift = 0.17; rig.body.position.y = 0.17;
-    }
+    if (kind === 'skater') addBoard(rig, i);
     // about one in six folks on the street carries something: knock them over (or soak them good) and it's yours
     else if (i % 6 === 2) armRig(rig, PED_ARMS[Math.floor(i / 6) % PED_ARMS.length]);
     return { kind, rig };
@@ -174,6 +206,30 @@ async function boot() {
   // on the real map, a crowd of cars and walkers is kept busy around Mane on the real streets
   const realTraffic = REAL && realData ? new RealTraffic(scene, realData, lowSpec ? 32 : 64, lowSpec ? 40 : 76, dress, lowSpec, world.playerSpawn, C) : null;
   const traffic: Traffic = realTraffic ?? new Traffic(scene, lowSpec ? 12 : 20, lowSpec ? 24 : 40, dress);
+  // each cast member walks at the pace of how they get around (a runner runs, a cart goes slow)
+  for (const p of traffic.peds) { const c = CAST_BY_ID.get(p.rig.root.userData.cast); if (c) p.speed = speedOf(c.move, Math.random); }
+  // recast someone for where they are now and the hour, unless who they are already fits (then they stay the same
+  // person, so circling the block shows the same faces). New people are built at most every 120 ms; reused ones any time
+  // walk-ins wait here for their turn (several can walk in on one frame after Mane jumps across town)
+  const recastQ = new Set<Ped>();
+  function recast(p: Ped): boolean {
+    if (!CAST_ON || p === litter?.ped || p.down > 0 || p.wet > 0 || p.hop > 0) return true;
+    const d = districtHere(p.x, p.z); if (!d) return true;
+    const was = p.rig.root.userData.cast as string | undefined, cur = was ? CAST_BY_ID.get(was) : undefined;
+    if (cur ? castFits(cur, d, streetClock.hour) : Math.random() < 0.2) return true;
+    const c = pickCast(d, streetClock.hour, Math.random, onStreet); if (!c) return true;
+    if (!castPool.get(c.id)?.length && performance.now() - lastBuild < 120) return false;
+    const old = p.rig, rig = castRig(c);
+    scene.remove(old.root);
+    tally(was, -1);
+    if (was && pooled < POOL_MAX) { (castPool.get(was) ?? castPool.set(was, []).get(was)!).push(old); pooled++; } else dropRig(old);
+    rig.root.position.set(p.x, 0, p.z); rig.root.rotation.set(0, p.yaw, 0); rig.root.visible = old.root.visible;
+    scene.add(rig.root);
+    p.rig = rig; p.kind = c.move === 'skate' ? 'skater' : 'resident'; p.speed = speedOf(c.move, Math.random); p.rx = undefined;
+    tally(c.id, 1);
+    return true;
+  }
+  if (realTraffic) realTraffic.onWalkIn = (p) => { recastQ.add(p); };
   const control = (world as { control?: { update(dt: number): void; light(n: number, fx: number, fz: number): 'g' | 'y' | 'r' | null; stopAt(ri: number, e: 'a' | 'b'): boolean } }).control ?? null;
   if (realTraffic && control) realTraffic.ctl = control;
   const water = new Water(scene, lowSpec);
@@ -2655,10 +2711,28 @@ async function boot() {
       }
     }
   }
+  let castSaid = 0, castTick = 0;
   function streetStep(dt: number, now: number) {
     const a = actorPos();
     billStep(dt, now, a);
     services.update(dt, a.x, a.z, [...traffic.cars, ...vehicles.filter((v) => v !== cur || mode !== 'car')].map((o) => ({ x: o.x, z: o.z })), now, heat.level > 0 || run.on || jam.on);
+    // the district cast: someone in the guide says a word when Mane walks right up (one at a time), and every few
+    // seconds one far-off walker is recast for where Mane is standing now and the hour
+    if (CAST_ON) {
+      if (mode === 'foot' && now > castSaid) for (const p of traffic.peds) {
+        const id = p.rig.root.userData.cast as string | undefined;
+        if (!id || !p.rig.root.visible || p.down > 0 || p.wet > 0 || p.hop > 0 || now < (p.rig.root.userData.said ?? 0) || Math.hypot(p.x - a.x, p.z - a.z) > 3.2) continue;
+        const c = CAST_BY_ID.get(id)!; p.rig.root.userData.said = now + 45000; castSaid = now + 5000;
+        say(c.name.toUpperCase(), castLine(c, Math.random), () => headPos(p.rig.root, 2.3), 2600);
+        break;
+      }
+      for (const p of recastQ) { if (!recast(p)) break; recastQ.delete(p); }
+      if (now > castTick) {
+        castTick = now + 3000;
+        const far = traffic.peds.filter((p) => Math.hypot(p.x - a.x, p.z - a.z) > 55);
+        if (far.length) recastQ.add(far[Math.floor(Math.random() * far.length)]);
+      }
+    }
     // say hi when you pass
     for (const k of locals) {
       const p = k.rig.root.getWorldPosition(new THREE.Vector3());
@@ -4101,7 +4175,7 @@ async function boot() {
     get idleT() { return idleT; }, set idleT(v: number) { idleT = v; },
     mane, takeBridge, runOver, get downT() { return downT; }, liftOf, get jack() { return jack; },
     get trains() { return trains; }, startBust, takeCruiser: (u: Unit) => takeCruiser(u), get bust() { return bust; }, get swimming() { return swimming; },
-    makeClassic, ARCHES, wetHit: (h: WetHit) => wetHit(h), get spills() { return spills.length; }, ffSpills: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { updateSpills(0.05); for (const c of traffic.cars) if (c.spill) c.spill = Math.max(0, c.spill - 0.05); } },
+    makeClassic, ARCHES, cast: { all: CAST, temperArch, onStreet, recast: (p: Ped) => recast(p), get queued() { return recastQ.size; }, get pooled() { return pooled; } }, wetHit: (h: WetHit) => wetHit(h), get spills() { return spills.length; }, ffSpills: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { updateSpills(0.05); for (const c of traffic.cars) if (c.spill) c.spill = Math.max(0, c.spill - 0.05); } },
     surfaceY, crews, potholes, ffCrews: (sec: number) => { for (let t = 0; t < sec; t += 0.05) crews.update(0.05, crewState()); }, damage, flatTire, repair, blue, gates, gateStep, blastStep, smokeStep, writtenUp, thirsty, get burnt() { return burnt.size; }, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, fare, rc, tro, get trolley() { return trolley; }, flying, rideHorn, startFare, chime, launchRC, ff3c: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { stage3cStep(0.05); loopStep(0.05); } }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
     setTime: (h: number) => { gameMin = h * 60; }, setWeather: (w: Weather) => { weather = w; weatherT = 9999; }, get wet() { return wet; }, set wet(v: number) { wet = v; }, get rainK() { return rainK; }, set rainK(v: number) { rainK = v; cloudK = v; },
     simDrive: (n: number, thr: number, steer: number, hand = false) => { if (hand) Input.press('brake'); for (let i = 0; i < n; i++) { Input.y = thr; Input.x = steer; driveCar(1 / 60); } if (hand) Input.release('brake'); Input.x = 0; Input.y = 0; const c = cur; return { x: +c.x.toFixed(1), z: +c.z.toFixed(1), v: +c.v.toFixed(1), lat: +c.lat.toFixed(2), yaw: +c.yaw.toFixed(2), dmg: Math.round(c.dmg), flat: c.flat, door: +c.doorOpen.toFixed(2), dead: c.dead }; },

@@ -16,12 +16,18 @@ export type Arch =
 export const ARCHES: Arch[] = ['churchLady', 'deacon', 'bluesFan', 'tigersFan', 'bealePlayer', 'pitmaster', 'porchElder', 'jookin', 'mechanic', 'utility', 'nurse', 'student', 'skater', 'cruiser', 'jogger', 'office',
   'barber', 'mailCarrier', 'busDriver', 'gardener', 'fisher', 'choir', 'bandMember', 'guard', 'tourist', 'artist', 'courier', 'hooper', 'producer', 'auntie', 'uncle', 'kid'];
 
-type Top = 'bandcoat' | 'tee' | 'hoodie' | 'jersey' | 'button' | 'coverall' | 'scrubs' | 'dress' | 'tank' | 'cardigan' | 'suit' | 'vest' | 'blouse';
-type Bottom = 'jeans' | 'slacks' | 'shorts' | 'sweats' | 'scrubs' | 'leggings' | 'skirt' | 'none';
-type Hair = 'fade' | 'afro' | 'braids' | 'bun' | 'bald' | 'locs' | 'waves' | 'puff' | 'short';
-type Hat = 'straw' | 'bucket' | 'shako' | 'bonnet' | 'sunday' | 'fedora' | 'cap' | 'flatcap' | 'hard' | 'beanie' | 'durag' | 'band' | null;
-type Extra = 'satchel' | 'rod' | 'camera' | 'box' | 'ball' | 'stole' | 'paint' | 'smock' | 'badge' | 'apron' | 'backpack' | 'guitar' | 'cane' | 'glasses' | 'shades' | 'beard' | 'mustache' | 'goatee' | 'board' | 'chain' | 'hivis' | 'purse' | 'gray';
-interface Spec {
+// jacket (zip front), coat (long, with a skirt to mid-thigh) and gilet (a sleeveless outer layer over a shirt) came with
+// the district cast (cast.ts)
+export type Top = 'bandcoat' | 'tee' | 'hoodie' | 'jersey' | 'button' | 'coverall' | 'scrubs' | 'dress' | 'tank' | 'cardigan' | 'suit' | 'vest' | 'blouse' | 'jacket' | 'coat' | 'gilet';
+export type Bottom = 'jeans' | 'slacks' | 'shorts' | 'sweats' | 'scrubs' | 'leggings' | 'skirt' | 'none';
+export type Hair = 'fade' | 'afro' | 'braids' | 'bun' | 'bald' | 'locs' | 'waves' | 'puff' | 'short';
+export type Hat = 'straw' | 'bucket' | 'shako' | 'bonnet' | 'sunday' | 'fedora' | 'cap' | 'flatcap' | 'hard' | 'beanie' | 'durag' | 'band' | 'helmet' | 'visor' | null;
+export type Extra = 'satchel' | 'rod' | 'camera' | 'box' | 'ball' | 'stole' | 'paint' | 'smock' | 'badge' | 'apron' | 'backpack' | 'guitar' | 'cane' | 'glasses' | 'shades' | 'beard' | 'mustache' | 'goatee' | 'board' | 'chain' | 'hivis' | 'purse' | 'gray'
+  // the district cast's props: a bag on the arm, a case in the hand, a long-handled tool, papers, a cup, something
+  // pushed on wheels (cart, stroller, bin, wheelchair), a folding chair, a watering can, a whistle, a headset, a scarf
+  | 'tote' | 'case' | 'tool' | 'clipboard' | 'cup' | 'roller' | 'chair' | 'can' | 'whistle' | 'headset' | 'scarf';
+export interface Spec {
+  sleeveC?: string; apronC?: string;
   fem: boolean; build: 'thin' | 'avg' | 'heavy'; age: 'kid' | 'young' | 'adult' | 'elder';
   top: Top; topC: string; print?: string; printC?: string; bottom: Bottom; botC: string; shoeC: string;
   hair: Hair; hairC?: string; hat: Hat; hatC?: string; extras: Extra[];
@@ -122,6 +128,14 @@ function paintTop(s: Spec, skin: string, r: () => number) {
       if (s.top === 'coverall') { g.fillStyle = '#f0f0f0'; g.fillRect(cx + 16, 24, 26, 12); g.fillStyle = '#c03020'; g.font = 'bold 9px sans-serif'; g.fillText(pick(r, ['RAY', 'DEE', 'JUNE', 'BOOK', 'T.J.']), cx + 18, 34); }
       if (s.top === 'cardigan') { g.fillStyle = '#e8e2d0'; g.beginPath(); g.moveTo(cx - 14, 0); g.lineTo(cx, 36); g.lineTo(cx + 14, 0); g.fill(); }
     }
+  } else if (s.top === 'jacket' || s.top === 'coat' || s.top === 'gilet') {
+    // a zip or button front, a turned collar, two pockets; a coat gets lapels and a belt line
+    g.fillStyle = shadeHex(s.topC, 0.7); g.beginPath(); g.moveTo(cx - 24, 0); g.lineTo(cx - 6, 18); g.lineTo(cx, 6); g.lineTo(cx + 6, 18); g.lineTo(cx + 24, 0); g.fill();
+    if (s.top === 'gilet') { g.fillStyle = s.sleeveC ?? '#e8e2d0'; g.beginPath(); g.ellipse(cx, 0, 12, 8, 0, 0, Math.PI * 2); g.fill(); }
+    g.strokeStyle = s.top === 'coat' ? 'rgba(0,0,0,0.4)' : '#c8c8cc'; g.lineWidth = 2; g.beginPath(); g.moveTo(cx, 8); g.lineTo(cx, H); g.stroke();
+    if (s.top === 'coat') { g.strokeStyle = 'rgba(0,0,0,0.45)'; g.lineWidth = 3; g.beginPath(); g.moveTo(cx - 24, 0); g.lineTo(cx - 3, 54); g.moveTo(cx + 24, 0); g.lineTo(cx + 3, 54); g.stroke(); g.fillStyle = shadeHex(s.topC, 0.6); g.fillRect(0, 96, W, 6); }
+    else { g.strokeStyle = 'rgba(0,0,0,0.3)'; g.lineWidth = 2; g.strokeRect(cx - 44, 74, 26, 22); g.strokeRect(cx + 18, 74, 26, 22); }
+    if (s.top === 'gilet') { g.strokeStyle = 'rgba(0,0,0,0.18)'; g.lineWidth = 1.5; for (let y = 20; y < H; y += 16) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); } }
   } else if (s.top === 'hoodie') {
     g.fillStyle = shadeHex(s.topC, 0.7); g.beginPath(); g.ellipse(cx, 0, 30, 14, 0, 0, Math.PI * 2); g.fill();
     g.fillStyle = shadeHex(s.topC, 0.82); g.fillRect(cx - 30, 78, 60, 26); // the pocket
@@ -161,10 +175,12 @@ function paintTop(s: Spec, skin: string, r: () => number) {
     g.fillStyle = '#c8c8c8'; g.fillRect(cx - 50, 58, 100, 6); g.fillRect(cx - 50, 70, 100, 6); g.fillRect(0, 58, 40, 6); g.fillRect(W - 40, 58, 40, 6); g.fillRect(0, 70, 40, 6); g.fillRect(W - 40, 70, 40, 6);
   }
   if (s.extras.includes('apron')) {
-    g.fillStyle = '#e8e0d0'; g.fillRect(cx - 34, 30, 68, H - 30);
+    g.fillStyle = s.apronC ?? '#e8e0d0'; g.fillRect(cx - 34, 30, 68, H - 30);
     g.fillStyle = 'rgba(120,50,20,0.35)'; for (let i = 0; i < 10; i++) { g.beginPath(); g.ellipse(cx - 30 + r() * 60, 50 + r() * 70, 2 + r() * 5, 1 + r() * 3, r(), 0, Math.PI * 2); g.fill(); }
-    g.strokeStyle = '#e8e0d0'; g.lineWidth = 4; g.beginPath(); g.moveTo(cx - 30, 30); g.lineTo(cx - 20, 0); g.moveTo(cx + 30, 30); g.lineTo(cx + 20, 0); g.stroke();
+    g.strokeStyle = s.apronC ?? '#e8e0d0'; g.lineWidth = 4; g.beginPath(); g.moveTo(cx - 30, 30); g.lineTo(cx - 20, 0); g.moveTo(cx + 30, 30); g.lineTo(cx + 20, 0); g.stroke();
   }
+  if (s.extras.includes('scarf')) { g.fillStyle = pick(r, ['#e04080', '#f5c542', '#30b0e0', '#c83a3a', '#e8e2d0']); g.fillRect(0, 0, W, 12); g.fillRect(cx + 4, 0, 14, 58); }
+  if (s.extras.includes('whistle')) { g.strokeStyle = '#d43a3a'; g.lineWidth = 2; g.beginPath(); g.moveTo(cx - 18, 0); g.lineTo(cx - 2, 40); g.lineTo(cx + 18, 0); g.stroke(); g.fillStyle = '#c8c8d0'; g.fillRect(cx - 5, 38, 9, 7); }
   if (s.extras.includes('chain')) { g.strokeStyle = '#e8c040'; g.lineWidth = 2.5; g.beginPath(); g.arc(cx, 2, 20, 0.2, Math.PI - 0.2); g.stroke(); }
   folds(g, W, H, r, 14);
   sideShade(g, W, H, 0.16);
@@ -315,11 +331,25 @@ function autoElbow(o: THREE.Object3D) {
   o.updateMatrix = () => { const t = o.parent!.rotation.x; o.rotation.x = o.userData.f ?? (t < -0.45 ? -0.4 : (o.userData.e ?? -0.12)); up(); }; // f: a bend a reaction holds
 }
 
-export function makeClassic(arch: Arch, seed: number, skinOverride?: string, ov: { top?: string; pants?: string; cap?: string | null; apron?: boolean; ride?: boolean } = {}): Rig {
+// a district cast member's look (cast.ts): the clothes and props are set, the person wearing them varies with the seed
+export type Look = Pick<Spec, 'top' | 'topC' | 'bottom' | 'botC' | 'shoeC' | 'extras'> & Partial<Pick<Spec, 'hat' | 'hatC' | 'sleeveC' | 'apronC' | 'age' | 'build' | 'fem' | 'print' | 'printC'>>;
+function wearer(L: Look, r: () => number): Spec {
+  const v = <T>(...xs: T[]) => pick(r, xs);
+  const fem = L.fem ?? r() < 0.5, age = L.age ?? v<Spec['age']>('young', 'adult', 'adult', 'adult', 'elder');
+  const extras = [...L.extras];
+  if (!fem && age !== 'young' && r() < 0.4) extras.push(v<Extra>('mustache', 'goatee', 'beard'));
+  if (age === 'elder' && r() < 0.7) extras.push('gray');
+  return {
+    ...L, fem, age, build: L.build ?? v<Spec['build']>('thin', 'avg', 'avg', 'heavy'), hat: L.hat ?? null, extras,
+    hair: fem ? v<Hair>('braids', 'bun', 'puff', 'short', 'locs', 'afro') : v<Hair>('fade', 'short', 'waves', 'locs', 'bald', 'afro'),
+  };
+}
+
+export function makeClassic(arch: Arch | string, seed: number, skinOverride?: string, ov: { top?: string; pants?: string; cap?: string | null; apron?: boolean; ride?: boolean; outfit?: Look } = {}): Rig {
   let st = (seed * 2654435761) >>> 0 || 1;
   const r = () => { st ^= st << 13; st >>>= 0; st ^= st >> 17; st ^= st << 5; st >>>= 0; return st / 4294967296; };
   for (let i = 0; i < 6; i++) r(); // nearby seeds start out alike: stir first
-  const s = spec(arch, r);
+  const s = ov.outfit ? wearer(ov.outfit, r) : spec(arch as Arch, r);
   // colors asked for by the game (a vendor's cap, a fan's shirt, an officer's uniform) win over the type's own
   if (ov.top) { s.topC = ov.top; if (s.top === 'dress') { s.top = 'tee'; s.bottom = 'jeans'; s.botC = '#2f4a7a'; } }
   if (ov.pants) { s.botC = ov.pants; if (s.bottom === 'none' && s.top !== 'coverall') s.bottom = 'slacks'; }
@@ -349,7 +379,7 @@ export function makeClassic(arch: Arch, seed: number, skinOverride?: string, ov:
   const shortSleeve = ['tee', 'jersey', 'scrubs', 'blouse', 'dress', 'vest'].includes(s.top), bare = s.top === 'tank' || s.top === 'jersey';
   {
     // sleeves: the upper arm is the top half, the forearm the bottom half
-    const c = paintCloth(s.top === 'vest' ? '#e8e2d0' : s.topC, r, 'sleeve');
+    const c = paintCloth(s.top === 'vest' || s.top === 'gilet' ? s.sleeveC ?? '#e8e2d0' : s.topC, r, 'sleeve');
     A.drawImage(c, R_SLEEVE[0], R_SLEEVE[1]);
     if (bare || shortSleeve) { A.fillStyle = skin; A.fillRect(R_SLEEVE[0], R_SLEEVE[1] + (bare ? 0 : 34), 64, 128 - (bare ? 0 : 34)); }
     else { A.fillStyle = 'rgba(0,0,0,0.25)'; A.fillRect(R_SLEEVE[0], R_SLEEVE[1] + 120, 64, 8); }
@@ -365,7 +395,8 @@ export function makeClassic(arch: Arch, seed: number, skinOverride?: string, ov:
     else { A.fillStyle = 'rgba(0,0,0,0.3)'; A.fillRect(L[0], L[1] + 122, 64, 6); }
     if (!dress && !skirt && s.bottom !== 'none') { A.fillStyle = 'rgba(0,0,0,0.35)'; A.fillRect(L[0], L[1] + 2, 64, 3); } // the belt line
   }
-  if (dress || skirt) A.drawImage(paintCloth(dress ? s.topC : s.botC, r), R_SKIRT[0], R_SKIRT[1]);
+  const coat = s.top === 'coat';
+  if (dress || skirt || coat) A.drawImage(paintCloth(dress || coat ? s.topC : s.botC, r), R_SKIRT[0], R_SKIRT[1]);
   {
     // shoes: the upper, laces on top, a stitched line, a pale sole along the bottom
     const [x, y] = R_SHOE; A.fillStyle = s.shoeC; A.fillRect(x, y, 64, 64);
@@ -423,6 +454,8 @@ export function makeClassic(arch: Arch, seed: number, skinOverride?: string, ov:
   put('body', loft([[HIP + 0.03, hipW, 0.092 * fat, 0.1 * fat], [HIP - 0.04, hipW * 0.98, 0.09 * fat, 0.105 * fat], [HIP - 0.1, hipW * 0.62, 0.07 * fat, 0.075 * fat]], seg, pelvisRect, 0, 0.18, 2.2, false, true), null);
   // skirts and dresses flare down over the thighs
   if (dress || skirt) put('body', loft([[HIP + 0.04, hipW * 1.02, 0.095 * fat, 0.105 * fat], [HIP - 0.12, hipW * 1.22, 0.12 * fat, 0.13 * fat], [HIP - (dress ? 0.42 : 0.36), hipW * 1.45, 0.16 * fat, 0.17 * fat]], seg, R_SKIRT), null);
+  // a long coat's skirt, open enough for the legs to swing under it
+  else if (coat) put('body', loft([[HIP + 0.05, hipW * 1.06, 0.1 * fat, 0.11 * fat], [HIP - 0.12, hipW * 1.24, 0.13 * fat, 0.14 * fat], [HIP - 0.34, hipW * 1.4, 0.15 * fat, 0.17 * fat]], seg, R_SKIRT), null);
   // neck
   const nk = (heavy ? 1.2 : 1) * (fem ? 0.9 : 1);
   put('body', loft([[hy - 0.04, 0.05 * nk, 0.05 * nk, 0.052 * nk], [NECK - 0.01, 0.058 * nk, 0.056 * nk, 0.06 * nk]], 8, R_FACE, 0.98, 1), skin);
@@ -496,6 +529,14 @@ export function makeClassic(arch: Arch, seed: number, skinOverride?: string, ov:
     H('head', cyl(0.122, 0.122, 0.025, 14), '#e8c040', 0, 0.26, 0);
     H('head', new THREE.CylinderGeometry(0.1, 0.1, 0.012, 12, 1, false, -Math.PI / 2, Math.PI), '#0a0a0a', 0, 0.06, 0.06, 0.1);
     H('head', new THREE.ConeGeometry(0.04, 0.2, 8), pick(r, ['#f0f0f0', '#e8c040', '#e04040']), 0, 0.36, 0.02, Math.PI);
+  } else if (s.hat === 'helmet') {
+    // a bike or skate helmet: a long, low shell with dark vents and a little peak
+    H('head', new THREE.SphereGeometry(0.124, 14, 7, 0, Math.PI * 2, 0, Math.PI / 2), hatC, 0, 0.05, -0.01, 0, 0, 0, 1.02, 0.86, 1.16);
+    for (const d of [-1, 0, 1]) H('head', new THREE.BoxGeometry(0.018, 0.012, 0.16), '#1a1a1a', d * 0.045, 0.155 - Math.abs(d) * 0.02, -0.01);
+    H('head', new THREE.BoxGeometry(0.15, 0.01, 0.05), shadeHex(hatC, 0.6), 0, 0.07, 0.125, 0.25);
+  } else if (s.hat === 'visor') {
+    H('head', cyl(0.104, 0.104, 0.035, 14, true), hatC, 0, 0.07, 0.005, 0, 0, 0, 1, 1, 1.1);
+    H('head', new THREE.CylinderGeometry(0.095, 0.095, 0.01, 14, 1, false, -Math.PI / 2, Math.PI), hatC, 0, 0.058, 0.08, 0.12, 0, 0, 0.95, 1, 0.85);
   } else if (s.hat === 'bonnet') {
     H('head', new THREE.IcosahedronGeometry(0.13, 2), s.hatC!, 0, 0.065, -0.03, 0, 0, 0, 1, 0.85, 1.08);
   }
@@ -531,7 +572,7 @@ export function makeClassic(arch: Arch, seed: number, skinOverride?: string, ov:
   }
 
   // arms: shoulder (deltoid) to elbow, forearm to wrist, a hand with a thumb
-  const aw = fat * (fem ? 0.88 : 1) * (s.top === 'hoodie' || cover || s.top === 'suit' ? 1.12 : 1);
+  const aw = fat * (fem ? 0.88 : 1) * (s.top === 'hoodie' || cover || s.top === 'suit' || s.top === 'jacket' || s.top === 'coat' ? 1.12 : 1);
   const foreL = armLen - upLen - 0.02;
   const upper: Ring[] = [[0.06, 0.03, 0.04, 0.04], [0.035, 0.058 * aw, 0.058 * aw, 0.06 * aw], [-0.02, 0.058 * aw, 0.055 * aw, 0.057 * aw], [-upLen * 0.5, 0.047 * aw, 0.05 * aw, 0.048 * aw], [-upLen - 0.015, 0.04 * aw, 0.04 * aw, 0.04 * aw]];
   const fore: Ring[] = [[0.015, 0.04 * aw, 0.04 * aw, 0.04 * aw], [-foreL * 0.25, 0.04 * aw, 0.045 * aw, 0.042 * aw], [-foreL * 0.75, 0.03 * aw, 0.03 * aw, 0.028 * aw], [-foreL, 0.024, 0.022 * aw, 0.02 * aw]];
@@ -559,8 +600,26 @@ export function makeClassic(arch: Arch, seed: number, skinOverride?: string, ov:
   }
   if (s.extras.includes('rod')) put('elbowR', new THREE.CylinderGeometry(0.006, 0.012, 1.7, 4).translate(0, -0.85, 0), '#2a2a2a', 0, -foreL - 0.06, 0.04, Math.PI - 0.5);
   if (s.extras.includes('camera')) { put('body', new THREE.BoxGeometry(0.13, 0.08, 0.06), '#1a1a1a', 0, SH - 0.22, chestF + 0.04); put('body', new THREE.CylinderGeometry(0.025, 0.025, 0.04, 8), '#3a3a3a', 0, SH - 0.22, chestF + 0.08, Math.PI / 2); }
-  if (s.extras.includes('box')) { put('body', new THREE.BoxGeometry(0.34, 0.26, 0.28), '#b08a5a', 0, HIP + 0.18, 0.28 * fat); bone.armL.rotation.x = bone.armR.rotation.x = -0.9; }
+  if (s.extras.includes('box')) { put('body', new THREE.BoxGeometry(0.34, 0.26, 0.28), '#b08a5a', 0, HIP + 0.18, 0.28 * fat); bone.armL.rotation.x = bone.armR.rotation.x = -0.9; root.userData.hold = -0.9; }
   if (s.extras.includes('ball')) put('elbowR', new THREE.IcosahedronGeometry(0.12, 2), '#d86a20', 0, -foreL - 0.12, 0.05);
+  if (s.extras.includes('headset')) { H('head', new THREE.TorusGeometry(0.105, 0.008, 4, 12, Math.PI), '#1a1a1a', 0, 0.02, 0, 0, Math.PI / 2, 0); H('head', new THREE.BoxGeometry(0.012, 0.012, 0.08), '#1a1a1a', 0.1, -0.03, 0.05, 0, 0.4); }
+  const prop = () => pick(r, ['#a8946a', '#2a2a2a', '#3a5a8a', '#8a3a2a', '#4a6a3a', '#e8e2d0']);
+  if (s.extras.includes('tote')) { put('elbowL', new THREE.BoxGeometry(0.07, 0.3, 0.3), prop(), 0, -foreL - 0.2, 0.02); put('elbowL', new THREE.BoxGeometry(0.02, 0.14, 0.02), '#2a2a2a', 0, -foreL - 0.02, 0.02); }
+  if (s.extras.includes('case')) { put('elbowR', new THREE.BoxGeometry(0.09, 0.3, 0.42), pick(r, ['#1a1a1a', '#2a2a30', '#5a3a1a', '#a8a8b0']), 0, -foreL - 0.2, 0.02); put('elbowR', new THREE.BoxGeometry(0.025, 0.05, 0.12), '#141414', 0, -foreL - 0.03, 0.02); }
+  if (s.extras.includes('tool')) { put('elbowR', new THREE.CylinderGeometry(0.014, 0.014, 1.25, 5).translate(0, -0.1, 0), '#8a6a44', 0, -foreL - 0.06, 0.06, 0.25); put('elbowR', new THREE.BoxGeometry(0.26, 0.08, 0.05), pick(r, ['#2a2a2a', '#c8a030', '#3a6a3a', '#e04040']), 0, -foreL - 0.06 - 0.68, 0.06 - 0.18); }
+  if (s.extras.includes('clipboard')) put('elbowL', new THREE.BoxGeometry(0.02, 0.3, 0.22), pick(r, ['#c8a060', '#e8e2d0', '#2a2a2a', '#f0f0f0']), 0.01, -foreL - 0.1, 0.05);
+  if (s.extras.includes('cup')) put('elbowR', new THREE.CylinderGeometry(0.035, 0.028, 0.12, 8), pick(r, ['#f0f0f0', '#2a2a2a', '#c8c8cc', '#a8784a']), 0, -foreL - 0.07, 0.06);
+  if (s.extras.includes('can')) { put('elbowR', new THREE.BoxGeometry(0.12, 0.16, 0.2), '#3a8a5a', 0, -foreL - 0.16, 0.04); put('elbowR', new THREE.CylinderGeometry(0.01, 0.015, 0.22, 5), '#3a8a5a', 0, -foreL - 0.14, 0.2, -1.0); }
+  if (s.extras.includes('chair')) { put('body', new THREE.BoxGeometry(0.05, 0.75, 0.42), pick(r, ['#2a5ab0', '#c83a3a', '#3a6a3a', '#2a2a2a']), shW + 0.07, HIP + 0.02, 0, 0, 0, -0.12); }
+  if (s.extras.includes('roller')) {
+    root.userData.hold = -0.75;
+    // something pushed on wheels in front of them (a cart, a stroller, a bin, a wheelchair)
+    const c = pick(r, ['#2a2a2a', '#3a5a8a', '#6a6a72', '#2a5a3a', '#8a2a2a']);
+    put('body', new THREE.BoxGeometry(0.5, 0.5, 0.62), c, 0, 0.4, 0.72);
+    put('body', new THREE.CylinderGeometry(0.014, 0.014, 0.5, 5), '#b8b8c0', 0, 0.98, 0.36, 0, 0, Math.PI / 2);
+    for (const sx of [-1, 1]) put('body', new THREE.BoxGeometry(0.02, 0.5, 0.02), '#b8b8c0', sx * 0.22, 0.74, 0.4, -0.35);
+    for (const [wx, wz] of [[-0.21, 0.48], [0.21, 0.48], [-0.21, 0.96], [0.21, 0.96]]) put('body', new THREE.CylinderGeometry(0.075, 0.075, 0.04, 10), '#141414', wx, 0.075, wz, 0, 0, Math.PI / 2);
+  }
   if (s.extras.includes('board')) put('elbowR', new THREE.BoxGeometry(0.2, 0.78, 0.02), pick(r, ['#c03030', '#f5c542', '#1a1a1a', '#2a8a5a']), 0.02, -foreL + 0.12, -0.08);
 
   // ---- one skinned mesh: every part moved to the rest pose and tied to its bone
@@ -594,6 +653,9 @@ export function makeClassic(arch: Arch, seed: number, skinOverride?: string, ov:
   if (s.age === 'kid') body.scale.setScalar(0.64 + r() * 0.08);
   // who this is, for how they react when something happens to them (reactions.ts)
   root.userData.who = { arch, age: s.age, build: s.build, fem: s.fem, seed };
+  // a bag or case in one hand keeps that arm from swinging much (animateWalk)
+  if (s.extras.some((e) => e === 'tote' || e === 'clipboard')) root.userData.carryL = true;
+  if (s.extras.some((e) => e === 'case' || e === 'tool' || e === 'can')) root.userData.carryR = true;
   root.userData.head = bone.head;
   return { root, body, armL: bone.armL, armR: bone.armR, legL: bone.legL, legR: bone.legR };
 }
