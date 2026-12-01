@@ -6,7 +6,7 @@
 // come near and thrown away when you leave. Collision for every building is set up once at the start (it is cheap).
 // x runs east, z runs south, one unit is one meter.
 import * as THREE from 'three';
-import { Colliders } from './collide';
+import { Colliders, type Poly } from './collide';
 import { buildDowntown } from './downtown';
 import { buildFairgrounds } from './fairgrounds';
 import { buildOrangeMound } from './orangemound';
@@ -503,7 +503,8 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // nor the Forum's and Handy Park's own map outlines: those places are rebuilt by hand with colliders that match
   // what you see (the real arena outline left an invisible wall around the drum; the stage's kept you off the deck)
   const noCollide = new Set([...peabodyNoCollide(D), ...forumIds(D), ...handyParkIds(D)]);
-  D.buildings.forEach((b, i) => { if (!noCollide.has(i)) C.addPoly(b.p, b.h); });
+  const footPolys = new Map<number, Poly>();
+  D.buildings.forEach((b, i) => { if (!noCollide.has(i)) footPolys.set(i, C.addPoly(b.p, b.h)); });
   // the bridges' decks, carried across from end to end over the real ground (terrain.ts)
   setupDecks(D);
   // Beale, the Main Street Mall and South Main dressed as they really look (storefronts, signs, arches, lamp posts)
@@ -563,9 +564,26 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   const kitTaken = new Set([...moon.replaced, ...mound.skip, ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...noCollide, ...kitBlocks.skip]);
   const kitCity = makeKitCity(D, lowSpec, A, REAL_ZONES, (bi) => kitTaken.has(bi), downtown.dressed, (x, z, r) => C.free(x - r, z - r, x + r, z + r));
   root.userData.kitCity = kitCity.stats;
+  // houses and garages are drawn as the box around their outline (the kit house, or the plain one far off), so that
+  // box is what's solid: the map's outline left you walking into the corners of some houses and bumping invisible
+  // walls beside others
+  let reshaped = 0;
+  for (const [bi, q] of footPolys) {
+    const bd = D.buildings[bi];
+    if ((bd.r !== 1 && bd.r !== 2) || kitTaken.has(bi) || downtown.dressed.has(bi)) continue;
+    const o = orientedRect(bd.p), c = Math.cos(o.yaw), sn = Math.sin(o.yaw), hw = o.w / 2, hd = o.d / 2;
+    C.removePoly(q);
+    footPolys.set(bi, C.addPoly([[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].flatMap(([a, b]) => [o.cx + a * c - b * sn, o.cz + a * sn + b * c]), q.h));
+    reshaped++;
+  }
+  root.userData.reshaped = reshaped;
+  C.polys = C.polys.filter((p) => !(p as Poly & { dead?: boolean }).dead);
   // the view off the bridge: the skyline and the ground past the streamed city, and the Arkansas side
   const vista = buildVista(D.buildings, new Set([...mound.skip, ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip]), lowSpec);
   root.add(vista.root);
+  // the buildings a builder redrew with colliders of its own (shaped like what it drew): drop the map outline's, which
+  // didn't match (an Orange Mound house is a box with an open porch, not its whole lot-shaped outline)
+  for (const bi of mound.solid) { const q = footPolys.get(bi); if (q) C.removePoly(q); }
   const placed = [downtown.root, fairgrounds.root, moon.root, mound.root, southUptown.root, kitBlocks.root, ballpark.root, sterick.root, peabody.root, handy.root, forum.root, pyramid.root, civil.root];
   for (const r of placed) settle(r);
 

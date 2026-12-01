@@ -148,9 +148,11 @@ export class Trains {
         const a = best[i - 1], b = best[i], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 2));
         for (let s = 1; s <= n; s++) {
           // on plain track the rails lie on the ground: take its height here, not a straight line between far-apart
-          // map points (that floated the train over every dip); on a bridge, the deck's own heights
+          // map points (that floated the train over every dip); on a bridge, the deck's own heights. Off the end of a
+          // bridge is plain track too (a bridge's last point already sits on the ground); the stretch from there to
+          // the next map point used to ramp through the air
           const x = a.x + (b.x - a.x) * s / n, z = a.z + (b.z - a.z) * s / n;
-          pts.push({ x, z, y: a.deck || b.deck ? a.y + (b.y - a.y) * s / n : groundY(x, z), deck: a.deck && b.deck });
+          pts.push({ x, z, y: a.deck && b.deck ? a.y + (b.y - a.y) * s / n : groundY(x, z), deck: a.deck && b.deck });
         }
       }
       let L = 0; const acc = pts.map((p, i) => (i ? (L += Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z)) : 0));

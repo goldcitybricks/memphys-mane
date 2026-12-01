@@ -43,6 +43,14 @@ export class Colliders {
     return c;
   }
 
+  // take a building's collider back out (a builder that redrew it registers its own that match what you see)
+  removePoly(q: Poly) {
+    this.cells(q.x0, q.z0, q.x1, q.z1, (k) => { const g = this.grid.get(k); if (g?.p) { const n = g.p.indexOf(q); if (n >= 0) g.p.splice(n, 1); } });
+    this.deadPolys++; (q as Poly & { dead?: boolean }).dead = true;
+    // the flat list is only for looking through; tidy it now and then rather than on every removal
+    if (this.deadPolys > 256) { this.polys = this.polys.filter((p) => !(p as Poly & { dead?: boolean }).dead); this.deadPolys = 0; }
+  }
+  private deadPolys = 0;
   // a ride plowing through: every soft prop this circle touches comes out of the colliders and is handed back
   smash(x: number, z: number, r: number): Soft[] {
     const out: Soft[] = [];
