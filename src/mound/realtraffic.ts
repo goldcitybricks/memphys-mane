@@ -39,6 +39,8 @@ export class RealTraffic extends Traffic implements StreetNav {
   // the cars that aren't traffic (yours, the parked ones, the police), set each frame so people walk around them
   solids: Solid[] = [];
 
+  // someone walking in again up ahead: main.ts recasts them for the district they're walking into (cast.ts)
+  onWalkIn: (p: Ped) => void = () => {};
   constructor(scene: THREE.Scene, private D: RealData, nCars: number, nPeds: number, dress: (i: number) => { kind: PedKind; rig: Rig }, lowSpec: boolean, start: { x: number; z: number }, private C?: Colliders) {
     super(scene, 0, 0, dress);
     this.fx = start.x; this.fz = start.z;
@@ -444,7 +446,7 @@ export class RealTraffic extends Traffic implements StreetNav {
       // fell far behind: walk on in somewhere up ahead
       if ((p.x - this.fx) ** 2 + (p.z - this.fz) ** 2 > pfar2) {
         const l = this.pick(this.pgrid, this.fx, this.fz, this.pedR[1] * 0.45, this.pedR[1]);
-        if (l) { p.ri = l.ri; p.dr = l.dr; p.s = l.s; const q = this.pedSpot(p); p.x = q.x; p.z = q.z; }
+        if (l) { p.ri = l.ri; p.dr = l.dr; p.s = l.s; const q = this.pedSpot(p); p.x = q.x; p.z = q.z; this.onWalkIn(p); }
       }
       p.flee = Math.max(0, p.flee - dt);
       // look ahead along the sidewalk: step aside for people coming the other way (or lying there), fall in behind

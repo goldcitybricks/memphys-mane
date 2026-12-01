@@ -195,6 +195,10 @@ export function animateWalk(r: Rig, phase: number, amount: number, bob = 0.05) {
     knee.userData.k = a * (0.1 + 0.85 * Math.max(0, -c)) + 0.04;
     r.legR.children[0].userData.k = a * (0.1 + 0.85 * Math.max(0, c)) + 0.04;
     r.armL.rotation.x = -s * 0.5; r.armR.rotation.x = s * 0.5;
+    // carrying: something pushed or held out front keeps both arms there; a bag in one hand barely swings
+    const ud = r.root.userData;
+    if (ud.hold !== undefined) r.armL.rotation.x = r.armR.rotation.x = ud.hold as number;
+    else { if (ud.carryL) r.armL.rotation.x *= 0.25; if (ud.carryR) r.armR.rotation.x *= 0.25; }
     r.armL.children[0].userData.e = -0.14 - a * (0.12 + 0.3 * Math.max(0, Math.sin(phase)));
     r.armR.children[0].userData.e = -0.14 - a * (0.12 + 0.3 * Math.max(0, -Math.sin(phase)));
     r.body.rotation.y = -s * 0.07;
