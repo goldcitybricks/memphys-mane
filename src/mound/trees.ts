@@ -126,7 +126,9 @@ function template(kind: Species, seed: number): Template {
 }
 
 // ---------- the kit: shared materials and templates, and a baker for a chunk's worth of trees
-export interface TreeKit { barkMat: THREE.MeshStandardMaterial; leafMat: THREE.MeshStandardMaterial; bake(list: { x: number; z: number; kind: Species; scale: number; yaw: number; tint: number }[], shadows: boolean): THREE.Mesh[]; radius(kind: Species): number }
+export interface TreeKit { barkMat: THREE.MeshStandardMaterial; leafMat: THREE.MeshStandardMaterial; bake(list: { x: number; z: number; kind: Species; scale: number; yaw: number; tint: number }[], shadows: boolean): THREE.Mesh[]; radius(kind: Species): number;
+  // one tree's own bark and leaf geometry, for an InstancedMesh of many copies (far-off woods: shared, so no per-tree memory)
+  geo(kind: Species, variant: number): { bark: THREE.BufferGeometry; leaf: THREE.BufferGeometry }; variants: number }
 export function makeTreeKit(lowSpec: boolean): TreeKit {
   const bark = barkTex(), atlas = leafAtlas();
   const barkMat = new THREE.MeshStandardMaterial({ map: bark, vertexColors: true, roughness: 1 });
@@ -164,5 +166,17 @@ export function makeTreeKit(lowSpec: boolean): TreeKit {
     };
     return list.length ? [mesh(B, barkMat, shadows), mesh(L, leafMat, shadows)] : [];
   }
-  return { barkMat, leafMat, bake, radius: (k) => T[k][0].r };
+  const geos = new Map<string, { bark: THREE.BufferGeometry; leaf: THREE.BufferGeometry }>();
+  const toGeo = (p: Part) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(p.nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(p.uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(p.col, 3));
+    g.computeBoundingSphere(); return g;
+  };
+  const geo = (k: Species, v: number) => {
+    const key = `${k}${v}`; let o = geos.get(key);
+    if (!o) { const tp = T[k][v % T[k].length]; o = { bark: toGeo(tp.bark), leaf: toGeo(tp.leaf) }; geos.set(key, o); }
+    return o;
+  };
+  return { barkMat, leafMat, bake, radius: (k) => T[k][0].r, geo, variants: T.oak.length };
 }

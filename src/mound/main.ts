@@ -1464,10 +1464,10 @@ async function boot() {
     obj.position.set(p.x, heightAt(p.x, p.z), p.z); scene.add(obj);
     picks.push({ ...k, x: p.x, z: p.z, obj, back: 0 });
   };
-  const TYPES: AmmoType[] = ['still', 'sparkling', 'iced'];
+  const TYPES: AmmoType[] = ['still', 'case', 'iced'];
   world.hydrants.forEach((h, i) => { if (i % 2 === 0) { const t = TYPES[(i / 2) % 3]; addPick({ kind: 'ammo', t, x: h.x, z: h.z + 1.7 }, makeAmmoCan(t, A.label)); } });
   addPick({ kind: 'ammo', t: 'still', x: 362, z: 151 }, makeAmmoCan('still', A.label));
-  addPick({ kind: 'ammo', t: 'sparkling', x: 341, z: 151 }, makeAmmoCan('sparkling', A.label));
+  addPick({ kind: 'ammo', t: 'case', x: 341, z: 151 }, makeAmmoCan('case', A.label));
   // the blasters you don't start with wait at landmarks
   const BLASTER_SPOTS: [number, number, number][] = realTraffic
     // on the real map they wait at the hero spots and landmarks, on the sidewalk
@@ -1531,7 +1531,7 @@ async function boot() {
         const fed = carried.filter((i) => BLASTERS[i].ammo === t);
         for (const i of fed) ammo[i] = Math.min(BLASTERS[i].max, ammo[i] + Math.ceil(BLASTERS[i].max * 0.5));
         hyd = Math.min(100, hyd + 10);
-        toast(AMMO[t].name, fed.length ? `+WATER FOR ${fed.map((i) => BLASTERS[i].name).join(', ')}` : `NOTHING YOU CARRY TAKES ${AMMO[t].label}. +10 HYDRATION`, 1600);
+        toast(AMMO[t].name, fed.length ? `+WATER FOR ${fed.map((i) => BLASTERS[i].name).join(', ')}` : `NOTHING YOU CARRY TAKES ${AMMO[t].water}. +10 HYDRATION`, 1600);
         Sound.sfx('sip', 0.5); k.back = now + 45000; showWeapon();
       } else if (k.kind === 'mane') {
         maneMode = 10; hyd = 100; toast('MANE MODE', 'A GOLD CAN FROM THE STASH AT HOME: 10 SECONDS OF EXTRA SPEED', 1600); Sound.sfx('maneMode', 0.5); k.back = now + 90000;
@@ -1934,9 +1934,9 @@ async function boot() {
   // ---------- gold can rewards: every 10 you find puts something new outside each place you own
   type CanReward = { at: number; text: string; kind?: Pick['kind']; t?: AmmoType; b?: number; cash?: number };
   const CAN_REWARDS: CanReward[] = [
-    { at: 10, text: 'A CAN OF MEMPHYS STILL', kind: 'ammo', t: 'still' },
-    { at: 20, text: 'A CAN OF MEMPHYS SPARKLING', kind: 'ammo', t: 'sparkling' },
-    { at: 30, text: 'A CAN OF MEMPHYS ICED', kind: 'ammo', t: 'iced' },
+    { at: 10, text: AMMO.still.grab, kind: 'ammo', t: 'still' },
+    { at: 20, text: AMMO.case.grab, kind: 'ammo', t: 'case' },
+    { at: 30, text: AMMO.iced.grab, kind: 'ammo', t: 'iced' },
     { at: 40, text: 'A SNO-BALL (ICE SHIELD)', kind: 'ice' },
     { at: 50, text: 'A RIVER PACK BLASTER', kind: 'blaster', b: 4 },
     { at: 60, text: 'A GOLD CAN FOR MANE MODE', kind: 'mane' },
@@ -2582,11 +2582,23 @@ async function boot() {
       const fx = Math.sin(trolley.yaw), fz = Math.cos(trolley.yaw);
       const ahead = (x: number, z: number, lat = 2.2) => { const dx = x - trolley!.x, dz = z - trolley!.z, f = dx * fx + dz * fz; return f > 0 && f < 10 && Math.abs(dx * fz - dz * fx) < lat; };
       const blocked = (mode === 'foot' && ahead(P.x, P.z)) || (mode === 'car' && cur !== trolley && ahead(cur.x, cur.z))
-        || traffic.cars.some((c) => Math.sin(c.yaw) * fx + Math.cos(c.yaw) * fz > 0.5 && ahead(c.x, c.z, 1.6));
+        || traffic.cars.some((c) => Math.sin(c.yaw) * fx + Math.cos(c.yaw) * fz > 0.5 && ahead(c.x, c.z, 1.6))
+        // and it stops for people: anybody standing or crossing on the track, and the police
+        || traffic.peds.some((p) => p.rig.root.visible && p.down <= 0 && ahead(p.x, p.z, 1.9))
+        || heat.officers.some((o) => o.down <= 0 && ahead(o.x, o.z, 1.9));
+      const person = traffic.peds.some((p) => p.rig.root.visible && p.down <= 0 && ahead(p.x, p.z, 1.9));
       // a car that won't move gets a bell and then it creeps on through
       tro.held = blocked ? tro.held + dt : 0;
       if (tro.held > 8 && tro.held - dt <= 8) Sound.sfx('ding', 0.4, 1.1);
-      const want = blocked && tro.held < 8 ? 0 : Math.min(tro.held > 8 ? 3 : 8, Math.max(1.2, d * 0.45));
+      // somebody who won't get off the track gets the bell over and over, but the trolley never rolls into a person
+      if (person && tro.held > 8 && Math.floor(tro.held / 4) !== Math.floor((tro.held - dt) / 4)) Sound.sfx('ding', 0.35, 1.1);
+      // after the bell they step off the track, to whichever side they're nearer
+      if (person && tro.held > 6) for (const p of traffic.peds) {
+        if (!p.rig.root.visible || p.down > 0 || !ahead(p.x, p.z, 1.9)) continue;
+        const sd = (p.x - trolley.x) * fz - (p.z - trolley.z) * fx, ss = Math.sign(sd) || 1, k = 1.6 * dt;
+        p.x += fz * ss * k; p.z -= fx * ss * k; p.rig.root.position.x = p.x; p.rig.root.position.z = p.z;
+      }
+      const want = blocked && (tro.held < 8 || person) ? 0 : Math.min(tro.held > 8 ? 3 : 8, Math.max(1.2, d * 0.45));
       tro.v += Math.max(-6 * dt, Math.min(2 * dt, want - tro.v));
       const step = tro.v * dt;
       if (step >= d) {
@@ -3068,7 +3080,7 @@ async function boot() {
     slotEls.forEach((el, i) => { const b = SLOTS[i]; el.classList.toggle('off', b >= 0 && !carried.includes(b)); el.classList.toggle('sel', i === wheelSel); });
     const b = SLOTS[wheelSel];
     $('wMid').innerHTML = b === undefined ? '' : b < 0 ? `HANDS<small>FIRE TO SLAP · ${carried.length} OF ${BLASTERS.length} FOUND</small>`
-      : carried.includes(b) ? `${BLASTERS[b].name}<small>${BLASTERS[b].role} · ${ammoText(b)}${BLASTERS[b].max ? ` · ${AMMO[BLASTERS[b].ammo].label} WATER` : ''}<br>${BLASTERS[b].tip}</small>`
+      : carried.includes(b) ? `${BLASTERS[b].name}<small>${BLASTERS[b].role} · ${ammoText(b)}${BLASTERS[b].max ? ` · ${AMMO[BLASTERS[b].ammo].water}` : ''}<br>${BLASTERS[b].tip}</small>`
       : `${BLASTERS[b].name}<small>${BLASTERS[b].role} · NOT FOUND YET. IT'S OUT IN THE CITY, OR TAKE ONE OFF AN OFFICER.</small>`;
   }
   function wheelPick(dx: number, dy: number, min = 0) {
@@ -3088,7 +3100,7 @@ async function boot() {
   function equip(b: number, say_ = true) {
     if (b !== wpn) { drawT = 0.28; fireT = Math.max(fireT, 0.15); }
     wpn = b; charge = 0; jet = 0; showWeapon(); Sound.sfx('clang', 0.3, 1.4);
-    if (say_) toast(b < 0 ? 'HANDS' : BLASTERS[b].name, b < 0 ? (isTouch ? 'SLAP TO SLAP SOMEBODY' : 'F TO SLAP SOMEBODY') : `${BLASTERS[b].tip} · ${AMMO[BLASTERS[b].ammo].label} WATER`, 1400);
+    if (say_) toast(b < 0 ? 'HANDS' : BLASTERS[b].name, b < 0 ? (isTouch ? 'SLAP TO SLAP SOMEBODY' : 'F TO SLAP SOMEBODY') : `${BLASTERS[b].tip} · ${AMMO[BLASTERS[b].ammo].water}`, 1400);
   }
   function cycleWeapon(dir = 1) { const order = [-1, ...carried]; equip(order[(order.indexOf(wpn) + dir + order.length) % order.length]); }
 
@@ -3159,7 +3171,9 @@ async function boot() {
   const CAR_REACT = ['OOOH!', 'Y\'ALL SEE THAT?', 'I\'M RECORDING THIS.', 'MANE, THAT\'S A PERSON!', 'MANE DID NOT JUST...'];
   function carHits(now: number) {
     if (mode !== 'car' || cur.dead || cur.air) return;
-    const fx = Math.sin(cur.yaw), fz = Math.cos(cur.yaw), [L, W] = footprint(cur.model), sg = Math.sign(cur.v) || 1, fast = Math.abs(cur.v) > 3;
+    // riding the trolley is a fare, not a getaway: it drives itself and stops for people, so whoever is beside it is just
+    // eased out of the way and nobody calls it in on Mane
+    const fx = Math.sin(cur.yaw), fz = Math.cos(cur.yaw), [L, W] = footprint(cur.model), sg = Math.sign(cur.v) || 1, fast = Math.abs(cur.v) > 3 && cur !== trolley;
     for (const o of heat.officers) {
       if (o.down > 0 || (o.x - cur.x) ** 2 + (o.z - cur.z) ** 2 > 64) continue;
       const dx = o.x - cur.x, dz = o.z - cur.z, a = dx * fx + dz * fz, sd = dx * fz - dz * fx;
@@ -3359,7 +3373,7 @@ async function boot() {
       if (now > d.until) { d.obj.removeFromParent(); dropped.splice(i, 1); continue; }
       if (mode !== 'foot' || Math.hypot(P.x - d.x, P.z - d.z) > 1.4) continue;
       const b = d.b, B = BLASTERS[b];
-      if (carried.includes(b)) { ammo[b] = Math.min(B.max, ammo[b] + Math.ceil(B.max / 2)); toast(B.name, B.max ? `+${Math.ceil(B.max / 2)} ${AMMO[B.ammo].label} WATER` : 'YOU ALREADY HAVE ONE', 1200); }
+      if (carried.includes(b)) { ammo[b] = Math.min(B.max, ammo[b] + Math.ceil(B.max / 2)); toast(B.name, B.max ? `+${Math.ceil(B.max / 2)} ${AMMO[B.ammo].water}` : 'YOU ALREADY HAVE ONE', 1200); }
       else { carried.push(b); ammo[b] = B.max; save.carried = carried; writeSave(save); toast(`PICKED UP THE ${B.name}`, `${B.role} · ${B.tip} · ${carried.length} OF ${BLASTERS.length} FOUND`, 2600); equip(b, false); }
       Sound.sfx('pickup', 0.6); showWeapon();
       d.obj.removeFromParent(); dropped.splice(i, 1);
@@ -3396,7 +3410,7 @@ async function boot() {
     }
     const has = b.max === 0 || ammo[wpn] > 0;
     const use = () => { if (b.max > 0) ammo[wpn]--; showWeapon(); };
-    const empty = () => { if (fireT < -0.4) { toast(`OUT OF ${AMMO[b.ammo].label} WATER`, `GRAB A ${AMMO[b.ammo].name} CAN OR HIT A MEMPHYS MACHINE`, 1800); Sound.sfx('drain', 0.3); fireT = 0.6; } };
+    const empty = () => { if (fireT < -0.4) { toast(`OUT OF ${AMMO[b.ammo].water}`, `GRAB ${AMMO[b.ammo].grab} OR HIT A MEMPHYS MACHINE`, 1800); Sound.sfx('drain', 0.3); fireT = 0.6; } };
     // where the scoped weapons point: straight down the camera's line of sight
     const aimDir = () => { camera.getWorldDirection(camDir); return { x: camDir.x, y: camDir.y + 0.02, z: camDir.z }; };
     if (swingT > 0) { swingT = Math.max(0, swingT - dt); mane.armR.rotation.x = -Math.sin(Math.PI * (1 - swingT / 0.32)) * 2.1; }
@@ -3939,7 +3953,7 @@ async function boot() {
   function driveShot(look: number) {
     if (wpn < 0 || !carried.includes(wpn)) { toast('NO BLASTER IN HAND', 'PICK ONE UP ON FOOT FIRST', 1400); fireT = 1.5; return; }
     const b = BLASTERS[wpn];
-    if (ammo[wpn] <= 0) { toast(`OUT OF ${AMMO[b.ammo].label} WATER`, `GRAB A ${AMMO[b.ammo].name} CAN OR HIT A MEMPHYS MACHINE`, 1800); Sound.sfx('drain', 0.3); fireT = 1.5; return; }
+    if (ammo[wpn] <= 0) { toast(`OUT OF ${AMMO[b.ammo].water}`, `GRAB ${AMMO[b.ammo].grab} OR HIT A MEMPHYS MACHINE`, 1800); Sound.sfx('drain', 0.3); fireT = 1.5; return; }
     const c = cur, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
     // left of the car is (cos yaw, -sin yaw)
     const dx = look ? -look * Math.cos(c.yaw) : fx, dz = look ? look * Math.sin(c.yaw) : fz;

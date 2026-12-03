@@ -5,6 +5,7 @@
 // tree line along the bank.
 import * as THREE from 'three';
 import { groundY } from './terrain';
+import type { Species, TreeKit } from './trees';
 
 interface Bld { h: number; p: number[] }
 export interface Vista { root: THREE.Group; set(k: number): void; setNight(n: number): void }
@@ -12,7 +13,7 @@ export interface Vista { root: THREE.Group; set(k: number): void; setNight(n: nu
 const WATER = -18.6;
 const hash = (n: number) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 
-export function buildVista(buildings: Bld[], skip: Set<number>, lowSpec: boolean): Vista {
+export function buildVista(buildings: Bld[], skip: Set<number>, lowSpec: boolean, kit: TreeKit): Vista {
   const root = new THREE.Group(); root.userData.abs = true;
   const far = new THREE.Group(); far.visible = false; root.add(far);
 
@@ -106,15 +107,37 @@ export function buildVista(buildings: Bld[], skip: Set<number>, lowSpec: boolean
     sand.position.set(BANK - 10, (LAND + WATER) / 2 + 0.3, -2600);
     { const a = sand.geometry.attributes.position as THREE.BufferAttribute; for (let k = 0; k < a.count; k++) a.setY(k, a.getX(k) > 0 ? -2.4 : 2.2); a.needsUpdate = true; sand.geometry.computeVertexNormals(); }
     root.add(sand);
-    // the tree line along the bank: clumps of cottonwood and willow
-    const N = lowSpec ? 420 : 900;
-    const tg = new THREE.IcosahedronGeometry(1, 0), tm = new THREE.MeshStandardMaterial({ color: '#4a6a30', roughness: 1, flatShading: true });
-    const trees = new THREE.InstancedMesh(tg, tm, N), mx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
+    // the tree line along the bank: cottonwoods and willows, drawn with the city's own leafy trees (trees.ts), one
+    // InstancedMesh per tree shape so a thousand trees share a handful of geometries. Each has a soft dark-green core in its
+    // crown, so from far off, where the leaf cards thin out, it still reads as a full round tree. Only drawn from the
+    // bridge (the fog hides the far bank from town)
+    const woods = new THREE.Group(); far.add(woods);
+    const N = lowSpec ? 360 : 900, kinds: Species[] = ['oak', 'oak', 'oak', 'magnolia'], V = Math.min(kit.variants, 2);
+    type T = { x: number; z: number; s: number; yaw: number; tint: number };
+    const sets = new Map<string, T[]>();
     for (let k = 0; k < N; k++) {
-      const z = -8000 + (k / N) * 11000 + (hash(k) - 0.5) * 12, xx = BANK - 45 - hash(k + 9) * 70, r = 6 + hash(k + 3) * 7;
-      ps.set(xx, LAND + r * 0.8, z); sc.set(r, r * (1.1 + hash(k + 5) * 0.5), r); mx.compose(ps, q, sc); trees.setMatrixAt(k, mx);
+      const z = -8000 + (k / N) * 11000 + (hash(k) - 0.5) * 12, xx = BANK - 45 - hash(k + 9) * 70;
+      const kind = kinds[Math.floor(hash(k + 11) * kinds.length)], v = Math.floor(hash(k + 13) * V), key = `${kind}|${v}`;
+      (sets.get(key) ?? sets.set(key, []).get(key)!).push({ x: xx, z, s: (kind === 'oak' ? 1.5 : 1.7) + hash(k + 3) * 0.9, yaw: hash(k + 7) * Math.PI * 2, tint: hash(k + 5) });
     }
-    root.add(trees);
+    const mx = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), tc = new THREE.Color();
+    const coreM = new THREE.MeshStandardMaterial({ color: '#36522a', roughness: 1 }), coreG = new THREE.IcosahedronGeometry(1, 2);
+    const cores = new THREE.InstancedMesh(coreG, coreM, N); let ci = 0;
+    for (const [key, list] of sets) {
+      const [kind, v] = key.split('|') as [Species, string], G = kit.geo(kind, +v);
+      const bark = new THREE.InstancedMesh(G.bark, kit.barkMat, list.length), leaf = new THREE.InstancedMesh(G.leaf, kit.leafMat, list.length);
+      list.forEach((t, i) => {
+        q.setFromAxisAngle(Y, t.yaw); ps.set(t.x, LAND - 0.3, t.z); sc.setScalar(t.s); mx.compose(ps, q, sc);
+        bark.setMatrixAt(i, mx); leaf.setMatrixAt(i, mx);
+        leaf.setColorAt(i, tc.setRGB(0.9 + t.tint * 0.15, 0.95 + t.tint * 0.08, 0.85 + (1 - t.tint) * 0.1));
+        // the core sits inside the crown: wide and flattened in an oak, tall and egg-shaped in the denser kind
+        if (kind === 'oak') { ps.set(t.x, LAND - 0.3 + 6.6 * t.s, t.z); sc.set(3.3 * t.s, 1.8 * t.s, 3.3 * t.s); }
+        else { ps.set(t.x, LAND - 0.3 + 4.8 * t.s, t.z); sc.set(2.3 * t.s, 3.0 * t.s, 2.3 * t.s); }
+        mx.compose(ps, q, sc); cores.setMatrixAt(ci++, mx);
+      });
+      for (const m of [bark, leaf]) { m.computeBoundingSphere(); m.matrixAutoUpdate = false; woods.add(m); }
+    }
+    cores.computeBoundingSphere(); cores.matrixAutoUpdate = false; woods.add(cores);
   }
 
   return {

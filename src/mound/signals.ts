@@ -205,6 +205,26 @@ export function buildControl(D: RealData, C: Colliders, lowSpec: boolean): Contr
     }
   });
 
+  // every drivable road piece, bucketed on a 50 m grid, to keep the name posts off the pavement
+  const segG = new Map<number, number[]>(), sk = (i: number, j: number) => i * 100003 + j;
+  D.roads.forEach((r) => {
+    if (r.k > 5) return;
+    for (let k = 0; k + 3 < r.p.length; k += 2) {
+      const x0 = Math.min(r.p[k], r.p[k + 2]) - r.w, x1 = Math.max(r.p[k], r.p[k + 2]) + r.w, z0 = Math.min(r.p[k + 1], r.p[k + 3]) - r.w, z1 = Math.max(r.p[k + 1], r.p[k + 3]) + r.w;
+      for (let i = Math.floor(x0 / 50); i <= Math.floor(x1 / 50); i++) for (let j = Math.floor(z0 / 50); j <= Math.floor(z1 / 50); j++) {
+        const a = segG.get(sk(i, j)) ?? segG.set(sk(i, j), []).get(sk(i, j))!; a.push(r.p[k], r.p[k + 1], r.p[k + 2], r.p[k + 3], r.w / 2 + 1);
+      }
+    }
+  });
+  const onRoad = (x: number, z: number) => {
+    const a = segG.get(sk(Math.floor(x / 50), Math.floor(z / 50))); if (!a) return false;
+    for (let k = 0; k < a.length; k += 5) {
+      const ax = a[k], az = a[k + 1], dx = a[k + 2] - ax, dz = a[k + 3] - az, l = dx * dx + dz * dz || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l));
+      if (Math.hypot(x - ax - dx * t, z - az - dz * t) < a[k + 4]) return true;
+    }
+    return false;
+  };
   let bladeM: THREE.MeshStandardMaterial | null = null;
   // ---------- street-name blades: green, white letters, two on a post at a corner where two named streets meet
   const names: string[] = [], nameIx = new Map<string, number>();
@@ -213,11 +233,23 @@ export function buildControl(D: RealData, C: Colliders, lowSpec: boolean): Contr
     if (ends[n].length < 3) continue;
     const named = ends[n].filter((ri) => D.roads[ri].n && D.roads[ri].k <= 4).sort((a, b) => D.roads[a].k - D.roads[b].k);
     if (named.length < 2) continue;
-    const A = named[0], Bn = named.find((ri) => short(D.roads[ri].n!) !== short(D.roads[A].n!)); if (Bn === undefined) continue;
+    const A = named[0], [ax, az] = into(A, n);
+    // the other street has to really cross: a street that changes its name at the junction (N 2nd St into S 2nd St, or
+    // Airways where the honorary 8Ball Blvd stretch starts) runs straight on, and its "corner" lands in the middle of the road
+    const Bn = named.find((ri) => { if (short(D.roads[ri].n!) === short(D.roads[A].n!)) return false; const [bx, bz] = into(ri, n); return Math.abs(ax * bx + az * bz) < 0.8; });
+    if (Bn === undefined) continue;
     const ra = D.roads[A], rb = D.roads[Bn];
-    const [ax, az] = into(A, n), [bx, bz] = into(Bn, n);
-    // the corner between the two streets: back along each from the middle
-    const x = NX(n) - ax * (rb.w / 2 + 2.2) - bx * (ra.w / 2 + 2.2), z = NZ(n) - az * (rb.w / 2 + 2.2) - bz * (ra.w / 2 + 2.2);
+    const [bx, bz] = into(Bn, n);
+    // the corner between the two streets: back along each from the middle, out on the sidewalk. Try the four corners and
+    // take the first one that's off every road piece nearby (a divided road's other half, a slip lane), a little further
+    // out if the corner is tight, or no sign at all
+    let x = NaN, z = NaN;
+    for (const m of [2.2, 4]) for (const [sa, sb] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+      if (!Number.isNaN(x)) break;
+      const cx = NX(n) - sa * ax * (rb.w / 2 + m) - sb * bx * (ra.w / 2 + m), cz = NZ(n) - sa * az * (rb.w / 2 + m) - sb * bz * (ra.w / 2 + m);
+      if (!onRoad(cx, cz)) { x = cx; z = cz; }
+    }
+    if (Number.isNaN(x)) continue;
     if (Math.hypot(x - NX(n), z - NZ(n)) > 40) continue; // before spot(), which adds the post's collider
     if (!spot(x, z)) continue;
     put(posts, M4(x, 0, z, 0, 1, 1.18, 1)); // the post stops under the blades, so it never cuts across the names
