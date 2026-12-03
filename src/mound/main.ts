@@ -28,6 +28,7 @@ import { setLean } from './lean';
 import { setPaintScale } from './orangemound';
 import { attachHand, loadPeople, setPose, updatePeople } from './people';
 import { makeClassic, ARCHES } from './classic';
+import { makeInspector } from './inspector';
 import { CAST, CAST_BY_ID, castLine, districtAt, fits as castFits, pickCast, speedOf, temperArch, type Cast } from './cast';
 import { useClassicPeople } from './models';
 import { setupGraphics } from './graphics';
@@ -189,6 +190,8 @@ async function boot() {
   const realWorld = REAL && realData ? buildRealWorld(lowSpec, A, realData) : null;
   const world = realWorld ?? buildWorld(lowSpec, A);
   scene.add(world.root);
+  // the developer inspector: what OpenStreetMap says each building is, and what its site kit added (inspector.ts)
+  if (realWorld && new URLSearchParams(location.search).has('inspect')) makeInspector(realWorld.inspect, camera, scene);
   const liftSkip = new Set<THREE.Object3D>([world.root, sun, sun.target]);
   const C: Colliders = world.colliders;
   // who's on the sidewalks: mostly neighbors, some skaters, and fans in gold and black on their way to a game
