@@ -14,7 +14,7 @@ import { BLOCK_PRESETS, DISTRICTS, Tiles, bake, buildCommercial, buildHouse, kit
 import { groundY } from './terrain';
 import type { Colliders } from './collide';
 import type { RealData, RealRoad } from './real';
-import { brandSign, unnamedBrand } from './brands';
+import { brandKit, brandSign, unnamedBrand } from './brands';
 import type { Assets } from './assets';
 import type { Species, TreeKit } from './trees';
 
@@ -469,7 +469,8 @@ export function buildKitBlocks(D: RealData, C: Colliders, lowSpec: boolean, A: A
         else if (name && CIVIC.test(name) && !bd.b) sign = name;
         else sign = trade ?? any(R, CP.words);
         sign = sign.toUpperCase();
-        const out = buildCommercial(T, p, Math.max(bd.h, 4.4), { shell, P: CP, R, street, corner, sign, signBand: any(R, CP.bands), service, marquee: sl?.marquee ?? null, blades: B.blades ?? null, canopy: B.canopy }, signs, lowSpec);
+        const bk = brandKit(D, bi, CP); // a brand's colors and lettering (brand bible); walls stay the district's
+        const out = buildCommercial(T, p, Math.max(bd.h, 4.4), { shell, P: bk.P, R, street, corner, sign, signBand: bk.band ?? any(R, CP.bands), signFont: bk.font, service, marquee: sl?.marquee ?? null, blades: B.blades ?? null, canopy: B.canopy }, signs, lowSpec);
         // a lot in front of a freestanding shop: the apron, its stripes, and the curb cut through the sidewalk
         if (B.curbCuts && near > 5 && out.front) {
           let bestI = -1, bl = 0; for (const [i, v] of street) if (v === 'primary') { const len = Math.hypot(p[((i + 1) % n) * 2] - p[i * 2], p[((i + 1) % n) * 2 + 1] - p[i * 2 + 1]); if (len > bl) { bl = len; bestI = i; } }

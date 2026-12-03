@@ -18,6 +18,7 @@
 import * as THREE from 'three';
 import { G, frame, W, Wd, col, canvas, tex, brickFrom, sidingTex, shingleTex, type Fr, type P2 } from './orangemound';
 import type { Assets } from './assets';
+import { fontCss, type BrandFont } from './brands';
 
 // ---------------------------------------------------------------- the districts and their presets
 export type District =
@@ -325,18 +326,18 @@ export class SignAtlas {
     const r = { x: this.x, y: this.y, w }; this.x += w; return r;
   }
   private uv(r: { x: number; y: number; w: number }) { const S = SignAtlas.S; return { u0: r.x / S, u1: (r.x + r.w) / S, v0: 1 - (r.y + SignAtlas.H) / S, v1: 1 - r.y / S }; }
-  band(text: string, bg: string, fg: string, aspect: number) {
+  band(text: string, bg: string, fg: string, aspect: number, font?: BrandFont) {
     // the same sign is drawn once and shared (the city streams in thousands of shops that reuse a few words); the
     // width snaps to a few steps so near-matches share too
     aspect = [2, 3, 4, 5, 6, 8, 10, 14].reduce((a, b) => (Math.abs(b - aspect) < Math.abs(a - aspect) ? b : a));
-    const key = `${text}|${bg}|${fg}|${aspect}`, hit = this.cache.get(key); if (hit) return hit;
-    const uv = this.draw(text, bg, fg, aspect); this.cache.set(key, uv); return uv;
+    const key = `${text}|${bg}|${fg}|${aspect}|${font ?? ''}`, hit = this.cache.get(key); if (hit) return hit;
+    const uv = this.draw(text, bg, fg, aspect, font); this.cache.set(key, uv); return uv;
   }
-  private draw(text: string, bg: string, fg: string, aspect: number) {
+  private draw(text: string, bg: string, fg: string, aspect: number, font?: BrandFont) {
     const r = this.alloc(SignAtlas.H * Math.max(2, aspect)), g = this.g, H = SignAtlas.H;
     g.fillStyle = bg; g.fillRect(r.x, r.y, r.w, H);
     g.fillStyle = 'rgba(255,255,255,0.18)'; g.fillRect(r.x, r.y, r.w, 3); g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(r.x, r.y + H - 4, r.w, 4);
-    let s = 44; for (; s > 10; s -= 2) { g.font = `bold ${s}px Arial Black, Arial, sans-serif`; if (g.measureText(text).width < r.w * 0.86) break; }
+    let s = 44; for (; s > 10; s -= 2) { g.font = font ? fontCss(font, s) : `bold ${s}px Arial Black, Arial, sans-serif`; if (g.measureText(text).width < r.w * 0.86) break; }
     g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, r.x + r.w / 2, r.y + H / 2 + 2);
     this.tex.needsUpdate = true; return this.uv(r);
   }
@@ -515,7 +516,7 @@ export interface ComPlan {
   shell: ComShell; P: ComPreset; R: () => number;
   street: Map<number, 'primary' | 'secondary' | 'court'>; // which edges face a street (or a courtyard)
   corner: number; // the outline vertex at the street corner (or -1)
-  sign: string | null; signBand: [string, string];
+  sign: string | null; signBand: [string, string]; signFont?: BrandFont; // a brand's lettering (brand bible)
   service: number[]; // edges with a loading or service door (an alley or a side street)
   marquee?: [string, string] | null; // a theater marquee over the entrance: the name and the line under it
   blades?: string[] | null; // projecting blade signs on the shop bays, with these words
@@ -670,7 +671,7 @@ export function buildCommercial(T: Tiles, poly: number[], h: number, plan: ComPl
       if (role === 'primary' && plan.sign && !signed && (plan.shell !== 'warehouseBay' || len > 8)) {
         signed = true;
         const sw = Math.min(len - 1, Math.max(4, plan.sign.length * 0.55)), right: P2 = [nz, -nx];
-        const u = signs.band(plan.sign, plan.signBand[0], plan.signBand[1], sw / bandH);
+        const u = signs.band(plan.sign, plan.signBand[0], plan.signBand[1], sw / bandH, plan.signFont);
         const c0 = at(e, len / 2, 0.08), L: P2 = [c0[0] - right[0] * sw / 2, c0[1] - right[1] * sw / 2], Rr: P2 = [c0[0] + right[0] * sw / 2, c0[1] + right[1] * sw / 2];
         T.g('sign').quad(v3(L, bandY), v3(Rr, bandY), v3(Rr, bandY + bandH), v3(L, bandY + bandH), [u.u0, u.v0], [u.u1, u.v0], [u.u1, u.v1], [u.u0, u.v1], [nx, 0, nz]);
       }

@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { orientedRect, frame, W, rng, centroid, type P2 } from './orangemound';
 import { BLOCK_PRESETS, DISTRICTS, Tiles, bake, buildCommercial, buildHouse, kitMats, pick, any, type ComPreset, type ComShell, type District, type ResPreset, type ResShell } from './kit';
 import type { RealData } from './real';
-import { brandSign, unnamedBrand } from './brands';
+import { brandKit, brandSign, unnamedBrand } from './brands';
 import type { Assets } from './assets';
 
 const SW = 2.6; // the sidewalk (real.ts)
@@ -209,8 +209,8 @@ export function makeKitCity(D: RealData, lowSpec: boolean, A: Assets | null, zon
         stats.houses++;
         return true;
       }
-      const R = rng(pl.seed);
-      buildCommercial(T, bd.p, Math.max(bd.h, 4.4), { shell: pl.shell, P: pl.P, R, street: pl.street, corner: pl.corner, sign: pl.sign, signBand: any(R, pl.P.bands), service: pl.service, marquee: null, blades: pl.blades, canopy: pl.canopy }, signs, lowSpec);
+      const R = rng(pl.seed), bk = brandKit(D, bi, pl.P); // a brand's colors and lettering (brand bible)
+      buildCommercial(T, bd.p, Math.max(bd.h, 4.4), { shell: pl.shell, P: bk.P, R, street: pl.street, corner: pl.corner, sign: pl.sign, signBand: bk.band ?? any(R, pl.P.bands), signFont: bk.font, service: pl.service, marquee: null, blades: pl.blades, canopy: pl.canopy }, signs, lowSpec);
       stats.shops++;
       return true;
     },

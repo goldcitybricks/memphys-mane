@@ -7,7 +7,8 @@ import type { RealData } from './real';
 import { CONF, catOf, confOf, loadRegistryTags } from './registry';
 import { KIT_NAMES, KIT_PIECES, type SiteKits } from './sitekits';
 import { groundY } from './terrain';
-import { BRAND_NAMES, realBrandOf } from './brands';
+import { BRAND_NAMES, brandOf, openAt, realBrandOf } from './brands';
+import { streetClock } from './traffic';
 
 export interface InspectSource {
   D: RealData; sites: SiteKits; taken: (bi: number) => string | null; areaAt: (x: number, z: number) => { district: string; area: string };
@@ -66,6 +67,20 @@ export function makeInspector(src: InspectSource, camera: THREE.Camera, scene: T
     mark.renderOrder = 10; scene.add(mark);
   }
 
+  // the brand bible entry: all of it fictional design (Jack's sheet), never real-world data
+  function bibleRows(bi: number, row: (k: string, v: string) => string) {
+    const b = brandOf(D, bi); if (!b) return '';
+    const h = streetClock.hour, open = openAt(b, h), hh = (v: number) => { const x = ((v % 24) + 24) % 24, m = Math.round((x % 1) * 60); return `${Math.floor(x)}:${String(m).padStart(2, '0')}`; };
+    const sw = b.pal.map((c) => `<span title="${esc(c)}" style="display:inline-block;width:14px;height:14px;margin-right:3px;vertical-align:middle;border:1px solid #555;background:${esc(c)}"></span>`).join('');
+    const line = (k: string, v: string) => (v ? row(k, esc(v)) : '');
+    return row('Brand bible', `<span style="color:#ff9ad0">fictional design (${esc(b.status || 'Concept')}), not verified</span>`) +
+      row('Palette', `${sw} <span style="color:#888">${esc(b.palette)}</span>`) +
+      line('Logo', b.logo) + line('Exterior', b.exterior) + line('Night', b.night) + line('Roadside', b.roadside) +
+      row('Slogan', `<i>${esc(b.slogan)}</i>`) +
+      row('Hours', `${b.hours ? `${hh(b.hours[0])} to ${hh(b.hours[1])}` : 'open 24 hours'}${b.days === 'wk' ? ', closed weekends' : ''} <span style="color:${open ? '#7ae08a' : '#ff7a6a'}">(${open ? 'open' : 'closed'} at game time ${hh(h)})</span><br><span style="color:#888">${esc(b.hours_npc)}</span>`) +
+      line('Uniforms', b.uniforms) + line('Vehicles', b.vehicles) + line('Products', b.products) + line('Gameplay', b.gameplay) + line('Radio spot', b.radio);
+  }
+
   async function show(bi: number) {
     highlight(bi);
     panel.style.display = 'block';
@@ -83,6 +98,7 @@ export function makeInspector(src: InspectSource, camera: THREE.Camera, scene: T
       row('Height', `${b.h.toFixed(1)} m`) +
       (realBrandOf(D, bi) ? row('Brand', `${esc(BRAND_NAMES[realBrandOf(D, bi)] ?? 'no game name yet (sign shows a trade word)')} <span style="color:#888">(OSM: ${esc(realBrandOf(D, bi))})</span>`) : '') +
       row('Site kit', hero ? `<span style="color:#ffd860">none: ${esc(hero)} (kept as built)</span>` : kit ? `${KIT_NAMES[kit]}` : '<span style="color:#888">none (district facade only)</span>');
+    html += bibleRows(bi, row);
     if (kit && !hero) html += row('Kit placed', `<span style="color:#ffb030">${esc(src.sites.generated(bi).join(', ') || 'nothing (no room)')}</span><br><span style="color:#888">Generated to suit the category, not real-world data. Kit can add: ${esc(KIT_PIECES[kit])}</span>`);
     html += '</table><div id="insp-tags" style="margin-top:8px;color:#888">Loading the OSM record…</div>';
     panel.innerHTML = html;
