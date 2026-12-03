@@ -75,6 +75,50 @@ ok(s3.claimed.includes('vinyl:tier20') && !s3.claimed.includes('vinyl:tier30'), 
 await boot(undefined);
 ok((await ex(() => window.__dev.ex.save().found.V.length)) === 25, 'carry-over runs once');
 
+// ---------- Aquifer Cards
+await boot(null);
+ok((await ex(() => window.__dev.ex.list('card').length)) === 50, '50 Aquifer Cards registered');
+const c0 = await ex(() => window.__mound.save.cash);
+await ex(() => window.__dev.ex.collect('C003'));
+let sv = await ex(() => window.__dev.ex.save());
+ok(sv.found.C.includes('C003') && sv.cards.own.C003 === 1, 'card #003 found, one copy');
+ok((await ex(() => window.__mound.save.cash)) === c0 + 25, 'first-discovery +$25');
+ok((await ex(() => window.__dev.ex.completion().knowledge)) === 2, 'Knowledge 2%');
+await ex(() => window.__dev.ex.collect('C003'));
+ok((await ex(() => window.__dev.ex.save().cards.own.C003)) === 1, 'the same world card does not pay twice');
+// sell the last copy: the discovery and Knowledge stay
+ok(await ex(() => window.__dev.ex.sell('C003')), 'sold #003');
+sv = await ex(() => window.__dev.ex.save());
+ok(sv.cards.own.C003 === 0 && sv.found.C.includes('C003') && sv.cards.sold === 1, 'sold the last copy, still discovered');
+ok((await ex(() => window.__dev.ex.completion().knowledge)) === 2, 'Knowledge unchanged after selling');
+// buying: the shelf, the price, no profit loop
+await ex(() => { window.__mound.save.cash = 100000; });
+const shelf = await ex(() => window.__dev.ex.stock().slice());
+ok(shelf.length > 0, `shelf has ${shelf.length} cards`);
+const before = await ex(() => window.__mound.save.cash);
+ok(await ex((id) => window.__dev.ex.buy(id), shelf[0]), `bought ${shelf[0]}`);
+const mid = await ex(() => window.__mound.save.cash);
+await ex((id) => window.__dev.ex.sell(id), shelf[0]);
+ok((await ex(() => window.__mound.save.cash)) < before, 'buy then sell loses money');
+ok(!(await ex((id) => window.__dev.ex.buy(id), shelf[0])), 'a sold-out shelf slot cannot be bought twice');
+// trades: duplicates of one rarity for a new card
+for (const id of ['C001', 'C001', 'C001']) await ex((i) => { const e = window.__mound.explore; e.addCard(Number(i.slice(1)) - 1, 'bought'); }, id);
+const k0 = await ex(() => window.__dev.ex.save().found.C.length);
+const got = await ex(() => window.__dev.ex.trade('COMMON'));
+ok(!!got && (await ex(() => window.__dev.ex.save().found.C.length)) === k0 + 1, `traded 2 common duplicates for #${got}`);
+ok((await ex(() => window.__dev.ex.save().cards.traded)) === 1, 'trade counted');
+// Knowledge milestone at 20% pays once
+const cashK = await ex(() => window.__mound.save.cash);
+for (let i = 1; i <= 50; i++) await ex((id) => window.__dev.ex.collect(id), `C${String(i).padStart(3, '0')}`);
+sv = await ex(() => window.__dev.ex.save());
+ok(sv.found.C.length === 50 && sv.ach.includes('AQUIFER LEGEND') && sv.unlocks.includes('ent:guardian-of-the-source'), 'all 50: Aquifer Legend, Guardian of the Source eligibility');
+const k100 = await ex(() => window.__mound.save.cash);
+await boot(undefined);
+ok((await ex(() => window.__mound.save.cash)) === k100, 'Knowledge rewards not paid again on reload');
+ok((await ex(() => window.__dev.ex.completion().knowledge)) === 100, 'Knowledge 100% after reload');
+if (process.argv[3]) { await ex(() => window.__dev.ex.album()); await page.waitForTimeout(800); await page.screenshot({ path: process.argv[3] }); }
+if (process.argv[4]) { await ex(() => window.__dev.ex.shop()); await page.waitForTimeout(500); await page.screenshot({ path: process.argv[4] }); }
+
 ok(errors.length === 0, `no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
 await browser.close();
 console.log(fail.length ? `${fail.length} FAILED` : 'ALL OK');

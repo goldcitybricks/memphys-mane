@@ -605,7 +605,7 @@ async function boot() {
     void Sound.music(STATIONS[station][1], 0.32);
   }
   function stats() {
-    const bits = explore ? [`VINYL ${explore.vinylCount}/${VINYL.length}`] : [];
+    const bits = explore ? [`VINYL ${explore.vinylCount}/${VINYL.length}`, `CARDS ${explore.cardCount}/50`] : [];
     if (save.bestRun) bits.push(`BEST RUN $${save.bestRun}`);
     if (save.bestJam) bits.push(`BEST JAM ${save.bestJam.toLocaleString()}`);
     $('stats').textContent = bits.join('  ·  ');
@@ -733,7 +733,7 @@ async function boot() {
     const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
     if (isTouch) { try { void (el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.()); } catch { /* not allowed */ } }
   });
-  const openMenu = () => { paused = true; Input.resetStick(); $('menu').style.display = 'flex'; $('mSound').textContent = Sound.muted ? 'SOUND OFF' : 'SOUND ON'; Sound.engine(false); Sound.siren(0); Sound.rain(0); $('statsBox').style.display = 'none'; $('mapBox').style.display = 'block'; $('mStats').textContent = 'STATS'; showBigMap(); };
+  const openMenu = () => { paused = true; Input.resetStick(); $('menu').style.display = 'flex'; $('mSound').textContent = Sound.muted ? 'SOUND OFF' : 'SOUND ON'; Sound.engine(false); Sound.siren(0); Sound.rain(0); $('statsBox').style.display = 'none'; $('exBox').style.display = 'none'; $('mapBox').style.display = 'block'; $('mStats').textContent = 'STATS'; showBigMap(); };
   const closeMenu = () => { paused = false; $('menu').style.display = 'none'; Input.clearPressed(); };
   $('mResume').addEventListener('click', closeMenu);
   $('mapwrap').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (!paused) openMenu(); });
@@ -1002,6 +1002,8 @@ async function boot() {
       if (patient) prompt = 'GIVE A COLD ONE';
       const vend = vendors.find((v) => near(v.x, v.z, 2.6));
       if (vend) prompt = `${vend.what} $${vend.price}`;
+      const exAct = explore?.interact(P.x, P.z) ?? null;
+      if (exAct) prompt = exAct.label;
       if (near(uncleT.root.position.x, uncleT.root.position.z, 3.2)) prompt = 'TALK TO UNCLE T';
       else if (near(malik.root.position.x, malik.root.position.z, 3.2)) prompt = 'TALK TO MALIK';
       // up on the I-40 bridge: any of its trucks and cars, 18-wheelers too
@@ -1009,7 +1011,8 @@ async function boot() {
       if (brg && !prompt) prompt = brg.semi ? 'TAKE THE 18-WHEELER' : 'GET IN';
       if (downT > 0) prompt = '';
       if (Input.consume('action') && !jack && downT <= 0) {
-        if (prompt === 'TALK TO UNCLE T') say('UNCLE T', UNCLE_T[tIdx++ % UNCLE_T.length], () => headPos(uncleT.root, 2.4));
+        if (exAct && prompt === exAct.label) exAct.run();
+        else if (prompt === 'TALK TO UNCLE T') say('UNCLE T', UNCLE_T[tIdx++ % UNCLE_T.length], () => headPos(uncleT.root, 2.4));
         else if (prompt === 'TALK TO MALIK') say('MALIK', MALIK[mIdx++ % MALIK.length], () => headPos(malik.root, 2.1));
         else if (patient && prompt === 'GIVE A COLD ONE') services.help(patient);
         else if (vend && prompt.startsWith(vend.what)) buyVend(vend);
@@ -2172,6 +2175,12 @@ async function boot() {
       addPick({ kind: r.kind, t: r.t, b: r.b, amt: r.amt, name: r.name, free: r.kind === 'stand', x: q.x, z: q.z }, obj, r.kind !== 'stand');
     }
   }
+  // 60% Knowledge: Big Blue in deep aquifer blue with a pearl finish (the gold paint, if you have it, wins)
+  function paintAquifer() {
+    const c = '#14708e';
+    if (blue.paint) { blue.paint.color.set(c); blue.paint.metalness = 0.5; blue.paint.roughness = 0.3; }
+    blue.paintBase.set(c);
+  }
   function paintGold() {
     const c = '#e8b830';
     if (blue.paint) { blue.paint.color.set(c); blue.paint.metalness = 0.7; blue.paint.roughness = 0.25; }
@@ -2270,6 +2279,14 @@ async function boot() {
       resolve: (p, r) => C.resolve(p, r),
       water: world.waterAt ? (x, z) => world.waterAt!(x, z) : undefined,
       pay: (n) => { save.cash += n; save.earned += n; },
+      spend: (n) => { if (save.cash < n) return false; save.cash -= n; writeSave(save); return true; },
+      sidewalk: (x, z) => realTraffic ? realTraffic.sidewalkAt(x, z) : { x, z },
+      knowTier: (u) => { if (u === 'livery:aquifer' && !save.goldBlue) paintAquifer(); stats(); },
+      openPanel: () => {
+        if (!paused) openMenu();
+        $('mapBox').style.display = 'none'; $('statsBox').style.display = 'none'; $('exBox').style.display = 'block'; $('mStats').textContent = 'MAP';
+        return $('exBox');
+      },
       tier: (at, fresh) => {
         const rs = CAN_REWARDS.filter((r) => r.at === at);
         for (const r of rs) canReward(r, fresh);
@@ -3257,7 +3274,7 @@ async function boot() {
     const t = Math.floor(save.played), hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60);
     const rows: [string, string][] = [
       ['TIME IN THE CITY', `${hh}H ${String(mm).padStart(2, '0')}M`], ['WALKED', `${(save.walked / 1609).toFixed(1)} MI`], ['DROVE', `${(save.drove / 1609).toFixed(1)} MI`],
-      ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['RIDES LIST', `${save.driven.filter((d) => COLLECTIBLE.some((c) => c.id === d)).length}/${COLLECTIBLE.length}`], ['VINYL RECORDS', `${explore?.vinylCount ?? 0}/${VINYL.length}`], ['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`], ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)], ['TIPS PICKED UP', `$${save.tips}`], ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`],
+      ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['RIDES LIST', `${save.driven.filter((d) => COLLECTIBLE.some((c) => c.id === d)).length}/${COLLECTIBLE.length}`], ['VINYL RECORDS', `${explore?.vinylCount ?? 0}/${VINYL.length}`], ['AQUIFER CARDS', `${explore?.cardCount ?? 0}/50`], ['KNOWLEDGE', `${Math.round(((explore?.cardCount ?? 0) / 50) * 100)}%`], ['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`], ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)], ['TIPS PICKED UP', `$${save.tips}`], ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`],
       ['RIB RUNS', String(save.runs)], ['BEST RIB RUN', `$${save.bestRun}`], ['BEST SKATE JAM', save.bestJam.toLocaleString()], ['BEST COMBO', save.bestCombo.toLocaleString()],
       ['HIGHEST HEAT', String(save.maxHeat)], ['TIMES WRITTEN UP', String(save.writeups)], ['CAR WASHES', String(save.washes)],
       ['PLACES OWNED', `${homes.filter((h) => save.owned.includes(h.id)).length}/${homes.length}`], ['CASH EARNED', `$${save.earned}`], ['CASH ON HAND', `$${save.cash}`],
@@ -3266,10 +3283,13 @@ async function boot() {
   }
   $('mStats').addEventListener('click', () => {
     const on = $('statsBox').style.display !== 'grid';
-    $('statsBox').style.display = on ? 'grid' : 'none'; $('mapBox').style.display = on ? 'none' : 'block';
+    $('statsBox').style.display = on ? 'grid' : 'none'; $('mapBox').style.display = on ? 'none' : 'block'; $('exBox').style.display = 'none';
     $('mStats').textContent = on ? 'MAP' : 'STATS';
     if (on) $('statsBox').innerHTML = statsHtml(); else { bigmap.fit(); refreshMap(); }
   });
+
+  // the AQUIFER CARD ALBUM (pause menu)
+  $('mCards').addEventListener('click', () => { if (explore) explore.openAlbum(); else toast('CARDS', 'THE CARD ALBUM IS ON THE REAL MAP', 1600); });
 
   // ---------- the blaster wheel
   let wheelOpen = false, wheelSel = -1, swapHeld = 0;
