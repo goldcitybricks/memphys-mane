@@ -27,8 +27,11 @@ import { parkAirwaysSigns } from './landmarks';
 import { buildMoonStudio } from './moonstudio';
 import { buildSouthUptown } from './southuptown';
 import { makeKitCity } from './kitcity';
+import { makeSiteKits } from './sitekits';
+import { loadRegistry, type Registry } from './registry';
+import type { InspectSource } from './inspector';
 import { lean } from './lean';
-import { Tiles } from './kit';
+import { Tiles, kitMats } from './kit';
 import { buildKitBlocks } from './kitblocks';
 import { BOUNDS } from './layout';
 import { roofed, setCurb, groundY, nodeDeck, railDeck, roadDeck, settle, setupDecks, surfaceY } from './terrain';
@@ -45,12 +48,14 @@ export interface RealData {
   roads: RealRoad[]; rails: { t: 0 | 1; p: number[]; b?: 1 }[]; buildings: RealBuilding[];
   areas: { t: 'g' | 'p' | 'k' | 'w' | 'c'; p: number[]; n?: string; s?: string }[];
   pois: { x: number; z: number; n: string; s?: string; a?: string; t?: string; l?: string; b?: string; c?: string }[];
+  reg?: Registry | null; // what each building is, from OpenStreetMap (registry.ts); loaded alongside
 }
 
 // the real Memphis map is the game now; ?classic opens the original made-up map
 export const realMode = () => !new URLSearchParams(location.search).has('classic');
 
 export async function loadReal(onProgress?: (f: number) => void): Promise<RealData> {
+  const regP = loadRegistry();
   const res = await fetch(`assets/mound/memphis.json?v=${__BUILD__}`);
   if (!res.ok) throw new Error('map ' + res.status);
   const total = Number(res.headers.get('content-length')) || 6e6;
@@ -71,6 +76,7 @@ export async function loadReal(onProgress?: (f: number) => void): Promise<RealDa
   for (const b of d.buildings) f(b.p);
   for (const a of d.areas) f(a.p);
   for (const p of d.pois) { p.x /= 10; p.z /= 10; }
+  d.reg = await regP;
   return d;
 }
 
@@ -345,7 +351,7 @@ function grimy<T extends THREE.MeshStandardMaterial>(m: T): T {
   return m;
 }
 
-export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World & { stream(x: number, z: number): void; credit: string; control: Control } {
+export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World & { stream(x: number, z: number): void; credit: string; control: Control; inspect: InspectSource } {
   const root = new THREE.Group();
   const C = new Colliders();
   const [bx0, bz0, bx1, bz1] = D.box;
@@ -565,6 +571,10 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   const kitTaken = new Set([...moon.replaced, ...mound.skip, ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...noCollide, ...kitBlocks.skip]);
   const kitCity = makeKitCity(D, lowSpec, A, REAL_ZONES, (bi) => kitTaken.has(bi), downtown.dressed, (x, z, r) => C.free(x - r, z - r, x + r, z + r));
   root.userData.kitCity = kitCity.stats;
+  // the second layer: what each building is for (the OSM registry) picks a site kit that dresses its lot (sitekits.ts)
+  const sites = makeSiteKits(D, D.reg ?? null, { C, skip: (bi) => kitTaken.has(bi) || downtown.dressed.has(bi), districtAt: (x, z) => kitCity.areaAt(x, z).district, signs: kitMats(A).signs, lowSpec, CH });
+  root.userData.siteKits = sites.stats;
+  for (const bi of sites.canopies) { const q = footPolys.get(bi); if (q) { C.removePoly(q); footPolys.delete(bi); } } // you drive under a canopy
   // houses and garages are drawn as the box around their outline (the kit house, or the plain one far off), so that
   // box is what's solid: the map's outline left you walking into the corners of some houses and bumping invisible
   // walls beside others
@@ -898,6 +908,8 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       for (const bi of b.bld) {
         if (moon.replaced.has(bi)) continue;
         if (mound.skip.has(bi) || court.skip.has(bi) || ballpark.skip.has(bi) || sterick.skip.has(bi) || peabody.skip.has(bi) || handy.skip.has(bi) || forum.skip.has(bi) || pyramid.skip.has(bi) || civil.skip.has(bi) || kitBlocks.skip.has(bi)) continue; // remodeled by orangemound.ts / courtsquare.ts
+        if (sites.canopies.has(bi)) { if (KT) sites.drawCanopy(KT, bi); else sites.farCanopy((x, y, z, w, h, d, yaw, k) => G.clutter.box(x, y, z, w, h, d, yaw, k, true), bi); continue; }
+        if (KT) sites.dress(KT, bi); // the site kit's pieces around it (sitekits.ts)
         if (KT && kitCity.take(KT, bi)) continue; // a kit house or shop (kitcity.ts)
         const bd = D.buildings[bi];
         const R = T.rng(bi * 7 + 3);
@@ -1118,6 +1130,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     add(G.gravel, M.gravel); add(G.rail, M.rail); add(G.roof, M.roof, true); add(G.flatRoof, M.flatRoof); add(G.parapet, M.parapet); add(G.clutter, M.clutter, true); add(G.store, storeMat); add(G.decal, decalMat);
     for (const k of Object.keys(W) as (keyof typeof FAC)[]) add(W[k], wallMat[k], true);
     for (const [geo, m, cast] of [[GA.deck, M.asphalt, false], [GA.rail, M.rail, false], [GA.side, M.walk, true]] as const) if (!geo.empty) { const me = geo.build(m, cast && shadow); me.userData.abs = true; g.add(me); }
+    if (KT) sites.lots(KT, i, j);
     if (KT) parts = kitCity.finish(KT, g);
     // trees: along the neighborhood streets and in the parks
     if (b) addTrees(g, b, i, j);
@@ -1310,7 +1323,11 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   };
   stream(playerSpawn.x, playerSpawn.z);
 
+  // for the developer inspector (?inspect): why a building has no site kit
+  const heroWhy = (bi: number) => moon.replaced.has(bi) || mound.skip.has(bi) || court.skip.has(bi) || ballpark.skip.has(bi) || sterick.skip.has(bi) || peabody.skip.has(bi) || handy.skip.has(bi) || forum.skip.has(bi) || pyramid.skip.has(bi) || civil.skip.has(bi) ? 'hero landmark or handcrafted block'
+    : kitBlocks.skip.has(bi) ? 'hand-surveyed kit block' : downtown.dressed.has(bi) ? 'dressed Downtown facade' : noCollide.has(bi) ? 'drawn by a landmark builder' : null;
   return {
+    inspect: { D, sites, taken: heroWhy, areaAt: kitCity.areaAt },
     waterAt, bridgeTraffic, setVista: vista.set, floors: handy.floors,
     root, colliders: C, deliveries, canSpots: canSpots.slice(0, 100), shops: [],
     playerSpawn, carSpawn,

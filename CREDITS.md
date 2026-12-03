@@ -20,7 +20,8 @@ Open World photo textures and sky (all CC0, from [Poly Haven](https://polyhaven.
 The real Memphis map (`?real`, `public/assets/mound/memphis.json`) is built from OpenStreetMap data,
 © OpenStreetMap contributors, available under the Open Database License (ODbL 1.0):
 https://www.openstreetmap.org/copyright. The file is a derived database made by `tools/mound/osm_build.py`
-and is shared under the same license. The game shows "© OpenStreetMap contributors" on screen and on the big map.
+and is shared under the same license. So are the building registry files (`registry.json`, `registry-tags.json`,
+made by `tools/mound/osm_registry.py`), which record what OpenStreetMap says each building is. The game shows "© OpenStreetMap contributors" on screen and on the big map.
 
 The ground's real hills and dips (`public/assets/mound/terrain.png`) come from the USGS 3D Elevation Program
 (3DEP) bare-earth elevation model, a U.S. Government work in the public domain, read through the AWS Terrain
