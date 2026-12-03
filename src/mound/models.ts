@@ -62,6 +62,41 @@ function makeGlove(side: 1 | -1) {
   g.scale.set(side * 1.3, 1.3, 1.3);
   return g;
 }
+// a closed glove, built around a socket: the socket's +y runs up through the hole in the fist (the thumb's on top),
+// +z is the way the knuckles face, and its origin is the middle of the grip, so whatever is held there sits in the
+// fist with the fingers wrapped over it instead of poking through an open hand
+function makeFist(side: 1 | -1) {
+  const g = new THREE.Group();
+  const white = lam({ color: '#f6f1e2', roughness: 0.55 });
+  // the back of the hand and the palm, a fat rounded block
+  const core = inked(new THREE.Mesh(new THREE.SphereGeometry(0.08, 14, 10), white), 1.1);
+  core.scale.set(0.92, 1.12, 0.95); core.position.set(side * 0.012, 0, -0.012); g.add(core);
+  // four curled fingers stacked down the grip, wrapped round its front, the little finger smallest
+  for (const [i, y] of [0.052, 0.018, -0.016, -0.048].entries()) {
+    const r = 0.03 - i * 0.002;
+    const f = inked(new THREE.Mesh(new THREE.CapsuleGeometry(r, 0.07, 3, 8), white), 1.14);
+    f.rotation.z = Math.PI / 2; f.position.set(-side * 0.006, y, 0.062 - i * 0.003); g.add(f);
+  }
+  // the thumb over the top of the first finger, on the inside
+  const th = inked(new THREE.Mesh(new THREE.CapsuleGeometry(0.027, 0.06, 3, 8), white), 1.16);
+  th.rotation.set(0.35, 0, Math.PI / 2 + side * 0.5); th.position.set(-side * 0.03, 0.075, 0.035); g.add(th);
+  // the cuff, back toward the wrist
+  const cuff = inked(new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.07, 0.06, 14), white), 1.12);
+  cuff.rotation.x = Math.PI / 2; cuff.position.z = -0.1; g.add(cuff);
+  const roll = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.015, 6, 16), white); roll.position.z = -0.075; g.add(roll);
+  return g;
+}
+// where the hand sits at the end of an arm that hangs straight, with the socket turned so a blaster in it points down
+// the arm (straight ahead when the arm comes up to aim) and its grip runs across the fist
+export const HAND_Y = -0.47, HOSE_LEN = 0.36;
+export interface Hand { arm: THREE.Object3D; hose: THREE.Object3D; glove: THREE.Object3D; socket: THREE.Group; fist: THREE.Group; side: 1 | -1 }
+export function handOf(arm: THREE.Object3D): Hand { return arm.userData.hand as Hand; }
+function addHand(arm: THREE.Object3D, side: 1 | -1) {
+  const socket = new THREE.Group(); socket.position.y = HAND_Y; socket.rotation.x = Math.PI / 2;
+  const fist = makeFist(side); fist.visible = false; socket.add(fist);
+  arm.add(socket);
+  arm.userData.hand = { arm, hose: arm.children[0], glove: arm.children[1], socket, fist, side } satisfies Hand;
+}
 function makeSneaker() {
   const g = new THREE.Group();
   const tan = lam({ color: '#c9a35b', roughness: 0.75 }), sole = lam({ color: '#efe5c8', roughness: 0.8 });
@@ -101,6 +136,7 @@ export function makeMane(): Rig {
   armL.position.set(0.36, 0.93, 0); armR.position.set(-0.36, 0.93, 0);
   armL.rotation.z = armL.userData.rz = 0.32; armR.rotation.z = armR.userData.rz = -0.32;
   body.add(armL, armR);
+  addHand(armL, 1); addHand(armR, -1);
   const legL = hoseLimb(0.26, 0.032, 0.02, makeSneaker()), legR = hoseLimb(0.26, 0.032, -0.02, makeSneaker());
   legL.position.set(0.13, 0.36, 0); legR.position.set(-0.13, 0.36, 0);
   for (const l of [legL, legR]) l.children[1].position.y = -0.255;
