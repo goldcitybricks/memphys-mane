@@ -14,28 +14,29 @@ import type { Colliders } from './collide';
 import { heightAt } from './skate';
 
 export type BlasterKind = 'drizzler' | 'gulp' | 'sprinkler' | 'triple' | 'pack' | 'cannon' | 'slugger' | 'spritzer' | 'storm' | 'balloon' | 'bottle' | 'charge';
-// three kinds of MEMPHYS Water feed them: STILL for the stream blasters, SPARKLING for the pressure ones, ICED for the spray
-export type AmmoType = 'still' | 'sparkling' | 'iced';
-export const AMMO: Record<AmmoType, { name: string; color: string; label: string }> = {
-  still: { name: 'MEMPHYS STILL', color: '#2a8ad4', label: 'STILL' },
-  sparkling: { name: 'MEMPHYS SPARKLING', color: '#f5c542', label: 'SPARKLING' },
-  iced: { name: 'MEMPHYS ICED', color: '#b07cff', label: 'ICED' },
+// three kinds of MEMPHYS Water feed them: STILL cans for the stream blasters, a whole CASE for the pressure ones, ICED for the spray.
+// MEMPHYS makes no sparkling water (Jack, 3 Dec 2026), so the pressure blasters run on a case of cans
+export type AmmoType = 'still' | 'case' | 'iced';
+export const AMMO: Record<AmmoType, { name: string; color: string; label: string; grab: string; water: string }> = {
+  still: { name: 'MEMPHYS STILL', color: '#2a8ad4', label: 'STILL', grab: 'A CAN OF MEMPHYS STILL', water: 'STILL WATER' },
+  case: { name: 'CASE OF MEMPHYS WATER', color: '#f5c542', label: 'CASE', grab: 'A CASE OF MEMPHYS WATER', water: 'WATER FROM THE CASE' },
+  iced: { name: 'MEMPHYS ICED', color: '#b07cff', label: 'ICED', grab: 'A CAN OF MEMPHYS ICED', water: 'ICED WATER' },
 };
 export const CARRY = 12; // carry one of everything, the classic way
 // role: what it plays like. max 0 = never runs dry (the bat)
 export const BLASTERS: { kind: BlasterKind; name: string; role: string; max: number; tip: string; ammo: AmmoType }[] = [
   { kind: 'drizzler', name: 'DRIZZLER', role: 'WATER PISTOL', max: 60, tip: 'ONE SQUIRT PER TAP', ammo: 'still' },
-  { kind: 'gulp', name: 'BIG GULP', role: 'WATER BOMB LAUNCHER', max: 8, tip: 'FIRES A WATER BOMB STRAIGHT AHEAD. IT BURSTS BIG', ammo: 'sparkling' },
+  { kind: 'gulp', name: 'BIG GULP', role: 'WATER BOMB LAUNCHER', max: 8, tip: 'FIRES A WATER BOMB STRAIGHT AHEAD. IT BURSTS BIG', ammo: 'case' },
   { kind: 'sprinkler', name: 'SPRINKLER', role: 'WATER SHOTGUN', max: 24, tip: 'ONE BIG SQUARE BLAST PER PUMP', ammo: 'iced' },
   { kind: 'triple', name: 'TRIPLE DIP', role: 'AUTO SOAKER', max: 150, tip: 'HOLD FOR FULL AUTO, THREE STREAMS', ammo: 'still' },
   { kind: 'pack', name: 'RIVER PACK', role: 'SPRAY PACK', max: 400, tip: 'HOLD FOR A WIDE CLOUD OF SPRAY, UP CLOSE', ammo: 'still' },
-  { kind: 'cannon', name: 'BLUFF CANNON', role: 'LONG SHOT', max: 12, tip: 'HOLD TO SCOPE IN AND LOCK ON, LET GO TO FIRE', ammo: 'sparkling' },
+  { kind: 'cannon', name: 'BLUFF CANNON', role: 'LONG SHOT', max: 12, tip: 'HOLD TO SCOPE IN AND LOCK ON, LET GO TO FIRE', ammo: 'case' },
   { kind: 'slugger', name: 'SLUGGER', role: 'FOAM BAT', max: 0, tip: 'SWING TO KNOCK FOLKS ON THEIR BACKSIDE', ammo: 'still' },
   { kind: 'spritzer', name: 'SPRITZER', role: 'WATER SMG', max: 120, tip: 'HOLD FOR FULL AUTO. LIGHT AND QUICK', ammo: 'still' },
   { kind: 'storm', name: 'STORM RIFLE', role: 'AIM-IN SOAKER', max: 120, tip: 'HOLD TO AIM IN AND FIRE FAST', ammo: 'iced' },
   { kind: 'balloon', name: 'WATER BALLOON', role: 'THROWN', max: 8, tip: 'HOLD TO WIND UP, LET GO TO THROW', ammo: 'iced' },
-  { kind: 'bottle', name: 'GLASS BOTTLE', role: 'THROWN', max: 5, tip: 'THROW IT: IT SHATTERS INTO A SOAKING PUDDLE', ammo: 'sparkling' },
-  { kind: 'charge', name: 'SPLASH CHARGE', role: 'REMOTE', max: 6, tip: 'TAP TO TOSS A CHARGE, HOLD TO BURST THEM ALL', ammo: 'sparkling' },
+  { kind: 'bottle', name: 'GLASS BOTTLE', role: 'THROWN', max: 5, tip: 'THROW IT: IT SHATTERS INTO A SOAKING PUDDLE', ammo: 'case' },
+  { kind: 'charge', name: 'SPLASH CHARGE', role: 'REMOTE', max: 6, tip: 'TAP TO TOSS A CHARGE, HOLD TO BURST THEM ALL', ammo: 'case' },
 ];
 
 const plastic = (c: string) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.3 });
@@ -128,10 +129,21 @@ export function makeBlaster(kind: BlasterKind) {
   return g;
 }
 
-// a MEMPHYS Water can pickup: the real label, a colored band for the kind of water
+// a MEMPHYS Water can pickup: the real label, a colored band for the kind of water. The CASE is a cardboard box of cans
 export function makeAmmoCan(t: AmmoType, label: THREE.Texture) {
   const g = new THREE.Group();
   const c = AMMO[t].color;
+  if (t === 'case') {
+    const card = new THREE.MeshStandardMaterial({ color: '#1c3f84', roughness: 0.8 });
+    const side = new THREE.MeshStandardMaterial({ map: label, roughness: 0.6 });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.5, 0.62), [card, card, card, card, side, side]);
+    box.position.y = 0.75; box.castShadow = true; g.add(box);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.07, 0.64), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.4, roughness: 0.4 }));
+    band.position.y = 0.95; g.add(band);
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.7, 12, 8), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.18, depthWrite: false })); glow.position.y = 0.8; g.add(glow);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.035, 4, 20), new THREE.MeshBasicMaterial({ color: c })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.12; g.add(ring);
+    return g;
+  }
   const metal = new THREE.MeshStandardMaterial({ color: '#d8d8dc', metalness: 0.9, roughness: 0.25 });
   const can = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.72, 20), [new THREE.MeshStandardMaterial({ map: label, roughness: 0.35, metalness: 0.2 }), metal, metal]);
   can.position.y = 1.0; can.rotation.y = -Math.PI / 2; g.add(can);

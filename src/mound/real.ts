@@ -580,7 +580,8 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   root.userData.reshaped = reshaped;
   C.polys = C.polys.filter((p) => !(p as Poly & { dead?: boolean }).dead);
   // the view off the bridge: the skyline and the ground past the streamed city, and the Arkansas side
-  const vista = buildVista(D.buildings, new Set([...mound.skip, ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip]), lowSpec);
+  const kit = makeTreeKit(lowSpec); // one leaf atlas for the whole map: the city's trees and the far bank's woods
+  const vista = buildVista(D.buildings, new Set([...mound.skip, ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip]), lowSpec, kit);
   root.add(vista.root);
   // the buildings a builder redrew with colliders of its own (shaped like what it drew): drop the map outline's, which
   // didn't match (an Orange Mound house is a box with an open porch, not its whole lot-shaped outline)
@@ -1126,7 +1127,6 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   }
 
   // ---------- trees with real foliage (see trees.ts): along the neighborhood streets and through the parks
-  const kit = makeTreeKit(lowSpec);
   { const kt = kitBlocks.plantTrees(kit, C, !lowSpec); if (kt) settle(kt); } // the yard trees on the kit blocks
   // park trees, scattered on a jittered grid inside every park, bucketed by chunk
   const parkTrees = new Map<number, [number, number, number][]>();

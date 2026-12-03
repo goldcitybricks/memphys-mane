@@ -216,7 +216,8 @@ export class Crews {
       if (s.mode === 'car' && Math.abs(s.car.v) > 4 && d < 3.2 && w.dive <= 0) {
         const fx = Math.sin(s.car.yaw), fz = Math.cos(s.car.yaw), side = (w.x - ax) * fz - (w.z - az) * fx >= 0 ? 1 : -1;
         w.dive = 0.5; w.diveX = fz * side * 6; w.diveZ = -fx * side * 6; H.sfx('whiff', 0.3, 0.8);
-        if (w.crew >= 0 && !w.owner) this.beef.set(w.crew, Math.max(this.beef.get(w.crew) ?? 0, now + 30000));
+        // (the trolley drives itself: nobody holds a ride on it against Mane)
+        if (w.crew >= 0 && !w.owner && s.car.model.style.id !== 'main-line-trolley') this.beef.set(w.crew, Math.max(this.beef.get(w.crew) ?? 0, now + 30000));
       }
       if (w.dive > 0) {
         w.dive -= dt; w.x += w.diveX * dt; w.z += w.diveZ * dt; this.C.resolve(w, 0.4);
