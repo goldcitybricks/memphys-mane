@@ -52,6 +52,7 @@ export function buildCivilRights(D: RealData, C: Colliders, lowSpec: boolean): C
   const skip = civilRightsIds(D);
   if (!skip.size) return { root, skip, setNight() {} };
   const night: [THREE.MeshStandardMaterial, number][] = [], shadow = !lowSpec;
+  let nF: Fr = F; // the north wing's frame (set where it's built)
   const lit = (o: THREE.MeshStandardMaterialParameters, glow = 0.85) => { const m = new THREE.MeshStandardMaterial({ roughness: 0.85, emissive: '#ffffff', emissiveIntensity: 0, ...o }); night.push([m, glow]); return m; };
   const tan = col('#e2c696'), tanD = col('#c8a676'), white = col('#f0ede4'), teal = col('#2e7a78'), tealL = col('#58b8b0'), conc = col('#bdb6a6'), brick = col('#c89a5a');
   const S = new G(); // solid, vertex-colored
@@ -158,6 +159,11 @@ export function buildCivilRights(D: RealData, C: Colliders, lowSpec: boolean): C
   };
   stair(A0 + 0.4, 1);
   stair(A1 + 0.2, -1);
+  // the stairs are solid steel: you walk round them, not up through the treads (from the foot to the landing post)
+  C.addPoly(quadAt(A0 + 0.4 - 0.7, BAL + 0.75 - 0.75, A0 + 0.4 + 5.6 + 0.1, BAL + 0.75 + 0.75), FL + 1.1);
+  C.addPoly(quadAt(A1 + 0.2 - 5.6 - 0.1, BAL + 0.75 - 0.75, A1 + 0.2 + 0.7, BAL + 0.75 + 0.75), FL + 1.1);
+  // and the balcony's teal posts
+  for (let a = A0 + 0.3; a <= A1; a += 4) C.addCircle(...L(a, BAL - 0.25), 0.16);
 
   // ---------- the wreath on the balcony rail outside 306
   {
@@ -192,7 +198,7 @@ export function buildCivilRights(D: RealData, C: Colliders, lowSpec: boolean): C
     S.box(F, 27, -20.5, 10.5, 46.4, 0.5, 23.4, tanD);
     for (const [a, b] of [[14, -16], [22, -24], [34, -18], [40, -26]]) S.box(F, a, b, 11, 2.6, 1.4, 2.2, col('#c8ccd0'));
     // the north wing on to Huling, the same tan
-    const nF = frame(...L(82, -16), NX, NZ);
+    nF = frame(...L(82, -16), NX, NZ);
     S.box(nF, 0, 0, 0, 30, 10.5, 34, tan); S.box(nF, 0, 0, 10.5, 30.4, 0.5, 34.4, tanD);
     S.box(nF, -2, 5, 11, 3, 1.4, 3, col('#c8ccd0'));
   }
@@ -336,12 +342,19 @@ export function buildCivilRights(D: RealData, C: Colliders, lowSpec: boolean): C
     sg.traverse((o) => { (o as THREE.Mesh).castShadow = shadow; });
     const [x, z] = L(sa, sb), d = dirW(-0.6, 0.8); sg.position.set(x, 0, z); sg.rotation.y = Math.atan2(d[0], d[1]);
     root.add(sg);
-    C.addCircle(...L(sa, sb), 1.0); C.addCircle(...L(sa + 0.4, sb), 0.5);
+    // solid at both posts and the marquee between them (it hangs down to 4.7 m), not just a circle in the middle
+    // that left the posts to walk through
+    const ex = Math.cos(sg.rotation.y), ez = -Math.sin(sg.rotation.y);
+    for (const k of [-1.35, -0.7, 0, 0.7, 1.35]) C.addCircle(x + ex * k, z + ez * k, 0.45);
   }
 
   root.add(S.build(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), shadow));
-  // the motel and the museum behind it are solid
+  // the motel and the museum behind it are solid, every block of it as drawn: the museum runs past the motel's north
+  // end, the north wing on Huling had nothing, and the LORRAINE MOTEL block stands out past the rooms
   C.addPoly([L(0, 1.4), L(A1 + 1.5, 1.4), L(A1 + 1.5, -32), L(0, -32)].flat(), 10);
+  C.addPoly(quadAt(4, -32, 50, -9), 11);
+  C.addPoly([W(nF, -15, -17), W(nF, 15, -17), W(nF, 15, 17), W(nF, -15, 17)].flat(), 11);
+  C.addPoly(quadAt(0, -9.4, 7, 1.85), 8.4);
   return { root, skip, setNight(n) { for (const [m, k] of night) m.emissiveIntensity = n * k; } };
 }
 

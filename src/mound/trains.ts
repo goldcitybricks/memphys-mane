@@ -3,7 +3,7 @@
 // isn't), blows its horn at the crossings, and is gone again past the other side of the fog. Never more than two at
 // once. Mane gets bumped off the rails, cars get shoved, and street traffic waits at the crossing.
 import * as THREE from 'three';
-import { groundY, railDeck } from './terrain';
+import { groundY, railDeck, railGround } from './terrain';
 
 type Pt = { x: number; z: number; y: number; deck?: boolean };
 export interface TrainCar { root: THREE.Group; len: number; w: number; x: number; z: number; y: number; yaw: number; low: boolean }
@@ -111,7 +111,7 @@ export class Trains {
       for (let i = k; i >= 0 && i < n; i += dir) {
         const x = p[i * 2], z = p[i * 2 + 1];
         if (out.length) { const q = out[out.length - 1], d = Math.hypot(x - q.x, z - q.z); if (d < 0.05) continue; hx = (x - q.x) / d; hz = (z - q.z) / d; L += d; }
-        out.push({ x, z, y: deck ? deck[i] : groundY(x, z), deck: !!deck });
+        out.push({ x, z, y: deck ? deck[i] : railGround(x, z), deck: !!deck });
         if (L > max) return out;
       }
       const ex = dir > 0 ? p[(n - 1) * 2] : p[0], ez = dir > 0 ? p[(n - 1) * 2 + 1] : p[1];
@@ -152,7 +152,7 @@ export class Trains {
           // bridge is plain track too (a bridge's last point already sits on the ground); the stretch from there to
           // the next map point used to ramp through the air
           const x = a.x + (b.x - a.x) * s / n, z = a.z + (b.z - a.z) * s / n;
-          pts.push({ x, z, y: a.deck && b.deck ? a.y + (b.y - a.y) * s / n : groundY(x, z), deck: a.deck && b.deck });
+          pts.push({ x, z, y: a.deck && b.deck ? a.y + (b.y - a.y) * s / n : railGround(x, z), deck: a.deck && b.deck }); // (over a street's underpass the track carries straight across)
         }
       }
       let L = 0; const acc = pts.map((p, i) => (i ? (L += Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z)) : 0));

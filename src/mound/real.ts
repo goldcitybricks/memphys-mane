@@ -18,7 +18,7 @@ import { buildHandyPark, handyParkIds } from './handypark';
 import { buildForum, forumIds } from './fedexforum';
 import { buildPyramid, pyramidIds } from './pyramid';
 import { buildCivilRights, civilRightsIds } from './civilrights';
-import { buildBridge } from './bridge';
+import { bridgeSolids, buildBridge } from './bridge';
 import { buildBridgeTraffic } from './bridgetraffic';
 import { buildVista } from './vista';
 import { makeTreeKit, type Species } from './trees';
@@ -35,7 +35,7 @@ import { lean } from './lean';
 import { Tiles, kitMats } from './kit';
 import { buildKitBlocks } from './kitblocks';
 import { BOUNDS } from './layout';
-import { roofed, setCurb, groundY, nodeDeck, railDeck, roadDeck, settle, setupDecks, surfaceY } from './terrain';
+import { roofed, setCurb, groundY, nodeDeck, railDeck, railDug, railGround, roadDeck, settle, setupDecks, surfaceY } from './terrain';
 import * as T from './textures';
 import type { Assets, Surface } from './assets';
 import type { Spot, World } from './world';
@@ -381,7 +381,10 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     water: new THREE.MeshStandardMaterial({ color: '#3a6a80', roughness: 0.1, metalness: 0.35 }),
     paintW: new THREE.MeshStandardMaterial({ color: '#e8e6de', roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     paintY: new THREE.MeshStandardMaterial({ color: '#e0b020', roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
-    rail: new THREE.MeshStandardMaterial({ map: T.railTex(), roughness: 0.8 }),
+    // pulled toward the camera like the paint: the trolley tracks lie a couple of centimeters over the asphalt, and with
+    // the asphalt pulled forward and the rails not, the road won the depth test past a block or so and the tracks only
+    // showed up as you drove up to them
+    rail: new THREE.MeshStandardMaterial({ map: T.railTex(), roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     trunk: new THREE.MeshStandardMaterial({ color: '#5a4030', roughness: 1 }),
     leaf: new THREE.MeshStandardMaterial({ color: '#5a8a3a', roughness: 0.9, flatShading: true }),
     leaf2: new THREE.MeshStandardMaterial({ color: '#4a7a34', roughness: 0.9, flatShading: true }),
@@ -555,6 +558,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // the I-40 bridge to Arkansas beside the Pyramid: the M arches, the deck, the piers, the barricades at the end, the lights
   // (it sits at its own real heights, so it is not settled)
   const bridge = buildBridge(lowSpec);
+  bridgeSolids(C); // its ramp walls and piers are solid to whatever is down on the street
   root.add(bridge.root);
   // its traffic: 18-wheelers, box trucks, vans and cars looping both ways (main.ts drives them), and the cones
   const bridgeTraffic = buildBridgeTraffic(lowSpec);
@@ -901,6 +905,28 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
           GA.rail.quad([l[0], ya, l[1]], [rr[0], ya, rr[1]], [rr[2], yb, rr[3]], [l[2], yb, l[3]], [0, 0], [1, 0], [1, len / 2.5], [0, len / 2.5], UP);
           bridgeSpan(seg, ya - 0.02, yb - 0.02, 1.9, null, 3);
           continue;
+        }
+        // over a street's underpass (dug out under a bridge close by): the track carries straight across on a short span
+        // at the surveyed height instead of dipping into it, piece by piece where the ground was dug
+        if (!r.t && len > 0.1) {
+          const n = Math.max(1, Math.ceil(len / 4)), dug = (t: number) => railDug(seg[0] + ((seg[2] - seg[0]) * t) / n, seg[1] + ((seg[3] - seg[1]) * t) / n) > 0.3;
+          let any = false; for (let q = 0; q <= n && !any; q++) any = dug(q);
+          if (any) {
+            for (let q = 0; q < n; q++) {
+              const P = (t: number) => [seg[0] + ((seg[2] - seg[0]) * t) / n, seg[1] + ((seg[3] - seg[1]) * t) / n];
+              const [ax, az] = P(q), [ex, ez] = P(q + 1), ps = [ax, az, ex, ez], pl = len / n;
+              const l2 = offsetLine(ps, 1.0), r2 = offsetLine(ps, -1.0);
+              if (dug(q) || dug(q + 1)) {
+                const ya = railGround(ax, az) + y, yb = railGround(ex, ez) + y;
+                GA.rail.quad([l2[0], ya, l2[1]], [r2[0], ya, r2[1]], [r2[2], yb, r2[3]], [l2[2], yb, l2[3]], [0, 0], [1, 0], [1, pl / 2.5], [0, pl / 2.5], UP);
+                bridgeSpan(ps, ya - 0.02, yb - 0.02, 1.9, null, 3);
+              } else {
+                G.rail.quad([l2[0], y, l2[1]], [r2[0], y, r2[1]], [r2[2], y, r2[3]], [l2[2], y, l2[3]], [0, 0], [1, 0], [1, pl / 2.5], [0, pl / 2.5], UP);
+                ribbon(G.gravel, offsetLine(ps, 2.2), offsetLine(ps, -2.2), 0.05, 3);
+              }
+            }
+            continue;
+          }
         }
         G.rail.quad([l[0], y, l[1]], [rr[0], y, rr[1]], [rr[2], y, rr[3]], [l[2], y, l[3]], [0, 0], [1, 0], [1, len / 2.5], [0, len / 2.5], UP);
         if (!r.t) ribbon(G.gravel, offsetLine(seg, 2.2), offsetLine(seg, -2.2), 0.05, 3);

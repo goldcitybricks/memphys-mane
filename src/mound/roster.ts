@@ -446,18 +446,27 @@ function makeBoxTruck(style: CarStyle, big: boolean, signText = '') {
   const L = big ? 9.6 : 7.2, W = big ? 2.5 : 2.3;
   const c = cabOver(style, L, W, '#e8e8ee');
   const bh = big ? 2.9 : 2.3, bl = L - 2.4;
-  c.root.add(box(W, bh, bl, lam(style.body, { roughness: 0.55 }), 0, 1.0 + bh / 2, -L / 2 + bl / 2 + 0.05));
+  // a hair wider than the chassis: the same width put the box's sides in the van body's sides, and the two flickered
+  c.root.add(box(W + 0.06, bh, bl, lam(style.body, { roughness: 0.55 }), 0, 1.0 + bh / 2, -L / 2 + bl / 2 + 0.05));
   for (let k = 0; k < 6; k++) c.root.add(box(W - 0.3, 0.02, 0.03, lam('#a8a8b0'), 0, 1.2 + k * bh / 6.5, -L / 2 - 0.0));
   if (big) c.root.add(box(W - 0.2, 0.08, 0.8, steelM(), 0, 0.6, -L / 2 - 0.4));
-  if (signText) sideSign(c, signText, '#f4f4f0', '#2a5bb8', 1.0 + bh * 0.62, -L / 2 + bl / 2, bl * 0.8, 0.5, W / 2 + 0.02);
+  if (signText) sideSign(c, signText, '#f4f4f0', '#2a5bb8', 1.0 + bh * 0.62, -L / 2 + bl / 2, bl * 0.8, 0.5, W / 2 + 0.05);
   return optimizeCar(c);
 }
 // CLEAN SWEEP: the garbage truck. A tall green body that tapers back, the packer at the rear
 function makeCleanSweep(style: CarStyle) {
-  const c = cabOver(style, 8.6, 2.45, '#f2f2f0');
-  c.root.add(box(2.45, 2.4, 4.6, lam(style.body), 0, 2.2, -1.2));
-  c.root.add(box(2.3, 2.0, 1.5, lam('#3a3a40', { metalness: 0.5 }), 0, 1.9, -4.0));
-  sideSign(c, 'CLEAN SWEEP · CITY SANITATION', '#f2f2f0', '#2a6a3a', 2.4, -1.2, 4.0, 0.42, 1.24);
+  // the body runs from right behind the cab to the packer, a touch wider than the chassis so the two never share a
+  // face (they did, and the green box flickered and looked like it floated loose off the frame); the packer stays
+  // inside the truck's length instead of hanging out past the bumper
+  const L = 8.6, W = 2.45, green = lam(style.body, { roughness: 0.5 }), steel = lam('#3a3a40', { metalness: 0.5 });
+  const c = cabOver(style, L, W, '#f2f2f0');
+  c.root.add(box(W + 0.06, 2.5, 5.6, green, 0, 2.25, -0.7));
+  c.root.add(box(W + 0.1, 0.12, 5.7, lam('#24502c'), 0, 3.56, -0.7)); // the top rail
+  for (const z of [1.2, -0.2, -1.6, -2.9]) c.root.add(box(W + 0.1, 2.4, 0.08, lam('#2f6434'), 0, 2.25, z)); // the ribs
+  c.root.add(box(W - 0.05, 2.3, 0.75, steel, 0, 2.05, -3.88)); // the packer
+  c.root.add(box(W - 0.5, 0.55, 0.04, lam('#141418'), 0, 1.55, -4.27)); // the hopper's mouth
+  c.root.add(box(W - 0.2, 0.1, 0.35, steel, 0, 0.95, -4.12)); // the step
+  sideSign(c, 'CLEAN SWEEP · CITY SANITATION', '#f2f2f0', '#2a6a3a', 2.55, -0.7, 4.0, 0.42, W / 2 + 0.07);
   return optimizeCar(c);
 }
 // the city's cabs: CORNER CAB (old and bulky), YELLOW FARE (the standard sedan), METER KING (gold, the reward cab)

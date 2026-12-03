@@ -19,6 +19,7 @@
 import * as THREE from 'three';
 import { G, col, canvas, tex, type P2 } from './orangemound';
 import { addDeck, groundY } from './terrain';
+import type { Colliders } from './collide';
 
 // the line: from the ramp's foot west toward the arches. s runs along it (meters), u across (u > 0 is the north side,
 // where the westbound lanes are)
@@ -57,6 +58,35 @@ export function bridgeKeep(p: { x: number; z: number }, lift: number, prev: { x:
   if (ns > STOP - 2.5) { ns = STOP - 2.5; hit = true; }
   if (hit) { const [x, z] = PW(ns, nu); p.x = x; p.z = z; }
   return hit;
+}
+
+/** near enough to the bridge that its traffic counts (the turnaround at the ramp's foot swings out past the deck) */
+export function nearBridge(x: number, z: number) { const [s, u] = toSU(x, z); return s > -40 && s < END + 5 && Math.abs(u) < HW + 20; }
+/** a spot between the parapets, where someone getting out of a car up on the deck can stand */
+export function onDeck(x: number, z: number) { const [s, u] = toSU(x, z); return s > 0 && s < STOP && Math.abs(u) < PAR - 0.5; }
+
+/** the parts of the bridge that stand on the ground, for whatever is down there: the ramp's fill between its retaining
+ *  walls (low enough to be a wall, high enough that the deck isn't a step up) and the approach piers. Each is only as
+ *  tall as the deck over it, less a little, so a car or Mane up on the deck passes over it; down on the street it's a
+ *  wall (that was cars nosing into the ramp's side, and Mane walking in under the deck). Call after buildBridge. */
+export function bridgeSolids(C: Colliders) {
+  const lift = (s: number, u: number) => deckY(s) - groundY(...PW(s, u));
+  const quad = (s0: number, s1: number, u0: number, u1: number) => [PW(s0, u0), PW(s1, u0), PW(s1, u1), PW(s0, u1)].flat();
+  for (let s = 0; s < END; s += 10) {
+    const s2 = Math.min(END, s + 10);
+    // the walls go down where the deck is under 6 m over the ground at either end (as drawn in buildBridge)
+    const wall = (sd: number) => lift(s, sd * HW) < 6 || lift(s2, sd * HW) < 6;
+    const wl = wall(-1), wr = wall(1);
+    if (!wl && !wr) continue;
+    let lo = Infinity; for (const ss of [s, s2]) for (const u of [-HW, 0, HW]) lo = Math.min(lo, lift(ss, u));
+    const h = lo - 0.5; if (h <= 0.1) continue; // the ramp's foot: the deck is a step up off the street there
+    if (wl && wr) C.addPoly(quad(s, s2, -HW, HW), h); // filled in between
+    else for (const sd of [-1, 1]) if (sd < 0 ? wl : wr) C.addPoly(quad(s, s2, sd * (HW - 0.8), sd * HW), h);
+  }
+  const pier = (s: number, u: number, ws: number, wu: number, top: number) => { const h = top - groundY(...PW(s, u)); if (h > 0.5) C.addPoly(quad(s - ws / 2, s + ws / 2, u - wu / 2, u + wu / 2), h); };
+  const approach = (s: number) => { const y = deckY(s); if (y - groundY(...PW(s, 0)) < 6) return; for (const u of [-8, 8]) pier(s, u, 2.6, 2.6, y - 4.6); };
+  for (let s = 60; s < SE - 30; s += 55) approach(s);
+  for (let s = SW + 60; s <= END - 20; s += 60) approach(s);
 }
 
 export interface Bridge { root: THREE.Group; setNight(n: number): void; tick(): void }
