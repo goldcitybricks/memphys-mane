@@ -105,6 +105,11 @@ export class Skater {
   best = 0;
   crouch = 0;
   wheelSpin = 0;
+  // feel: the steer eases in (the board carves instead of snapping), the rider leans into the carve, a push is a
+  // kick of the back foot, and how hard the last touchdown was (main.ts squashes Mane and dips the camera on it)
+  steer = 0;
+  pushT = 0;
+  landHit = 0;
 
   start(x: number, z: number, yaw: number, v: number) {
     Object.assign(this, { x, z, yaw, v, y: heightAt(x, z), vy: 0, air: false, spin: 0, flip: null, grab: null, grind: null, manual: null, bail: 0, chain: 0 });
@@ -160,14 +165,16 @@ export class Skater {
       // ---- rolling
       const push = inp.y > 0.1 && !this.manual ? inp.y : 0;
       const top = 11 * boost;
-      if (push) this.v += 7 * push * (1 - Math.max(0, this.v) / top) * dt;
+      if (push) { this.v += 7 * push * (1 - Math.max(0, this.v) / top) * dt; this.pushT += dt * 5.5; }
+      else if (this.pushT % Math.PI > 0.05) this.pushT += dt * 5.5; // finish the kick that's under way
+      this.steer += (inp.x - this.steer) * Math.min(1, dt * 9);
       if (inp.y < -0.2) this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), 9 * -inp.y * dt);
       this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), 0.35 * dt);
       // slopes speed you up going down and slow you going up
       const ahead = heightAt(this.x + fx * 0.3, this.z + fz * 0.3) - heightAt(this.x - fx * 0.3, this.z - fz * 0.3);
       this.v -= 9.8 * (ahead / 0.6) * dt * 0.9;
       this.v = Math.max(-9, Math.min(top * 1.2, this.v));
-      this.yaw -= inp.x * 2.3 * dt * Math.min(1, 0.4 + Math.abs(this.v) / 6) * (this.v < -0.5 ? -1 : 1);
+      this.yaw -= this.steer * 2.3 * dt * Math.min(1, 0.4 + Math.abs(this.v) / 6) * (this.v < -0.5 ? -1 : 1);
       if (this.manual) {
         const m = this.manual; m.time += dt;
         m.bal += (Math.sin(m.time * 2.3) * 0.6 + Math.sign(m.bal || 0.01) * (0.4 + m.time * 0.2) - inp.y * 2.2) * dt;
@@ -229,6 +236,7 @@ export class Skater {
             this.grind = { r, t: u * len, len, dir: along >= 0 ? 1 : -1, bal: (Math.random() - 0.5) * 0.3, drift: (Math.random() - 0.5) * 0.6, time: 0 };
             this.yaw = Math.atan2(dx * this.grind.dir, dz * this.grind.dir);
             this.v = Math.max(4, Math.abs(this.v));
+            this.landHit = Math.max(2, -this.vy * 0.6);
             this.y = r.h; this.vy = 0;
             this.landSpin(ev);
             this.flip = null; this.grab = null; this.air = false;
@@ -240,7 +248,7 @@ export class Skater {
       }
       if (this.y <= h) {
         // landing
-        this.y = h; this.air = false; this.crouch = 1;
+        this.y = h; this.air = false; this.crouch = Math.min(1, 0.45 + -this.vy / 10); this.landHit = -this.vy;
         const badFlip = this.flip && this.flip.t < this.flip.f.dur * 0.75;
         const rem = Math.abs(((this.spin % Math.PI) + Math.PI) % Math.PI);
         const off = Math.min(rem, Math.PI - rem);
@@ -266,7 +274,9 @@ export class Skater {
   // put Mane and the board where the skater is
   apply(mane: Rig, b: Board, t: number) {
     const yaw = this.yaw + this.spin;
-    b.root.position.set(this.x, this.y, this.z); b.root.rotation.set(0, yaw, 0);
+    // leaning into the carve, more the faster it's rolling
+    const roll = this.air || this.grind ? 0 : this.steer * Math.min(1, Math.abs(this.v) / 6) * 0.2;
+    b.root.position.set(this.x, this.y, this.z); b.root.rotation.set(0, yaw, roll * 0.5);
     b.trick.rotation.set(0, 0, 0); b.trick.position.set(0, 0, 0);
     if (this.flip) {
       const u = Math.min(1, this.flip.t / this.flip.f.dur), e = u * u * (3 - 2 * u);
@@ -277,12 +287,15 @@ export class Skater {
     if (this.manual) b.trick.rotation.x = -0.22;
     const lift = this.flip ? Math.sin(Math.min(1, this.flip.t / this.flip.f.dur) * Math.PI) * 0.45 : 0;
     mane.root.position.set(this.x, this.y + 0.13 + lift, this.z);
-    mane.root.rotation.set(0, yaw, 0);
+    mane.root.rotation.set(0, yaw, roll * 1.4);
     // stand sideways on the deck, knees bent
     const crouch = (this.air ? 0.4 : 0.15) + this.crouch * 0.4 + (this.grab ? 0.3 : 0);
     mane.body.rotation.set(0, Math.PI / 2, 0);
     mane.body.position.y = -crouch * 0.14;
     mane.legL.rotation.set(-crouch * 0.6, 0, 0.25); mane.legR.rotation.set(crouch * 0.6, 0, -0.25);
+    // pushing: the back foot comes off the deck, sweeps the street and comes back up, the front knee dips with it
+    const kick = !this.air && !this.grind && !this.manual ? Math.max(0, Math.sin(this.pushT)) : 0;
+    if (kick > 0) { mane.legR.rotation.z = -0.25 - kick * 0.75; mane.legR.rotation.x += kick * 0.3; mane.body.position.y -= kick * 0.05; }
     mane.armL.rotation.set(0, 0, 1.1 + Math.sin(t * 3) * 0.1); mane.armR.rotation.set(0, 0, -1.1 - Math.sin(t * 3 + 1) * 0.1);
     if (this.grab) { mane.armR.rotation.set(0.4, 0, 0.3); mane.body.rotation.z = 0.25; }
     const bal = this.balance;

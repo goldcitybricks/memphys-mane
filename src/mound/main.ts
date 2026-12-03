@@ -20,7 +20,7 @@ import { Colliders, type Soft } from './collide';
 import { Input } from './input';
 import { PAD_HELP, Pads } from './pads';
 import { Sound } from './sound';
-import { Traffic, type Car, type Ped, type PedKind } from './traffic';
+import { jostle, Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { signTex as signTexture } from './textures';
 import { animateWalk, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, makeMane, makeOfficer, makePerson, makeTag, optimizeCar, setCarQuality, type CarModel, type CarStyle, type Rig } from './models';
 import { loadAssets, SUN_DIR } from './assets';
@@ -279,6 +279,7 @@ async function boot() {
   const control = (world as { control?: { update(dt: number): void; light(n: number, fx: number, fz: number): 'g' | 'y' | 'r' | null; stopAt(ri: number, e: 'a' | 'b'): boolean } }).control ?? null;
   if (realTraffic && control) realTraffic.ctl = control;
   const water = new Water(scene, lowSpec);
+  const waterStop = { x: 0, y: 0, z: 0, r: 0.5, h: 1.5 };
   const wetLook = new WetLook(scene);
   const save = readSave();
   // people who soak back: car owners who chase you down, and the neighborhood clubs on their own turf (crews.ts)
@@ -318,7 +319,7 @@ async function boot() {
 
   // ---------- Mane, the cars, the people at the Pit
   const mane = makeMane(); scene.add(mane.root);
-  const P = { x: world.playerSpawn.x, z: world.playerSpawn.z, y: 0, vy: 0, yaw: world.playerSpawn.yaw, phase: 0, grounded: true };
+  const P = { x: world.playerSpawn.x, z: world.playerSpawn.z, y: 0, vy: 0, vx: 0, vz: 0, yaw: world.playerSpawn.yaw, phase: 0, grounded: true };
   let mode: 'foot' | 'car' | 'board' = 'foot';
   // the ground: the skate plaza's ledges and the stunt ramps
   // the skate plaza's ledges are only built on the old map; on the real map that patch of ground is just ground
@@ -476,6 +477,14 @@ async function boot() {
   const ammo = BLASTERS.map((b) => b.max);
   const ammoText = (i: number) => (BLASTERS[i].max ? `${ammo[i]} / ${BLASTERS[i].max}` : '∞');
   let fireT = 0, charge = 0, aimT = 0, jet = 0;
+  // ---------- feel on foot: Mane carries his weight. He builds into a run, skids when he reverses at speed, leans
+  // into turns, squashes on a landing and stumbles off a big drop. A jump pressed just before landing, or just
+  // after stepping off a ledge, still counts; let go of jump early for a short hop
+  let coyote = 0, jumpBuf = 0, jumpCut = true, pivotT = 0, stumbleT = 0, leanX = 0, leanZ = 0, lastYaw = 0, stepSide = 0;
+  let sq = 0, sqV = 0, footX = 0, footZ = 0, wasFoot = true;
+  // ---------- feel on the blasters: recoil that kicks the arm, the body and the camera; heavy shots shove Mane
+  // back; the aim pose blends in; a new blaster comes up from the hip; hits show a marker and a tick
+  let rec = 0, climb = 0, aimBlend = 0, drawT = 0, slapPend = 0;
   const board = makeBoard(); board.root.visible = false; scene.add(board.root);
   const sk = new Skater();
 
@@ -779,29 +788,59 @@ async function boot() {
       let mx = fx * iy + rx * ix, mz = fz * iy + rz * ix;
       const mag = Math.min(1, Math.hypot(mx, mz));
       if (mag > 0.01) { const l = Math.hypot(mx, mz); mx /= l; mz /= l; }
+      const aiming = aimT > 0;
       const run_ = Input.isDown('sprint') || (isTouch && mag > 0.95);
-      const speed = (run_ ? 8.5 : 5) * (maneMode > 0 ? 1.5 : 1) * mag * (swimming ? 0.42 : 1);
+      // aiming slows him to a strafe, scoped in to a creep
+      const aimK = scope > 0.3 ? 0.5 : aiming ? 0.8 : 1;
+      const speed = (run_ ? 8.5 : 5) * (maneMode > 0 ? 1.5 : 1) * mag * (swimming ? 0.42 : 1) * aimK * (stumbleT > 0 ? 0.35 : 1);
+      // momentum: back on his feet after a ride or a teleport, he starts from a standstill
+      if (!wasFoot || Math.hypot(P.x - footX, P.z - footZ) > 4) { P.vx = 0; P.vz = 0; lastYaw = P.yaw; }
+      wasFoot = true;
+      const ground = P.grounded || swimming;
+      const sp0 = Math.hypot(P.vx, P.vz);
+      // a hard reverse at a run: he plants a foot and skids before he goes the other way
+      if (ground && !swimming && sp0 > 6 && mag > 0.6 && (P.vx * mx + P.vz * mz) / sp0 < -0.35 && pivotT <= 0 && downT <= 0) {
+        pivotT = 0.2; Sound.sfx('skid', 0.16, 1.9); footDust(P.x, P.z, 0.7);
+      }
+      pivotT = Math.max(0, pivotT - dt); stumbleT = Math.max(0, stumbleT - dt);
+      // speeding up takes a beat (longer into a full run), stopping slides a step; in the air he can only nudge it
+      const tvx = pivotT > 0 ? 0 : mx * speed, tvz = pivotT > 0 ? 0 : mz * speed;
+      const accel = pivotT > 0 ? 34 : !ground ? (mag > 0.05 ? 7 : 0.6) : swimming ? 5 : mag > 0.05 && tvx * P.vx + tvz * P.vz >= 0 ? (sp0 < 2.5 ? 32 : 19) : 26;
+      let dvx = tvx - P.vx, dvz = tvz - P.vz;
+      const dl = Math.hypot(dvx, dvz), dmax = accel * dt;
+      if (dl > dmax) { dvx *= dmax / dl; dvz *= dmax / dl; }
+      P.vx += dvx; P.vz += dvz;
+      const fwdAcc = dt > 0 ? (dvx * Math.sin(P.yaw) + dvz * Math.cos(P.yaw)) / dt : 0;
       const ox = P.x, oz = P.z;
-      P.x += mx * speed * dt; P.z += mz * speed * dt; save.walked += speed * dt;
+      P.x += P.vx * dt; P.z += P.vz * dt;
       // run over: thrown along the way the car was going, sliding to a stop once he's down
       if (downT > 0) { P.x += downV.x * dt; P.z += downV.z * dt; const k = Math.exp(-dt * (P.grounded && downT < DOWN - 0.2 ? 5 : 0.3)); downV.x *= k; downV.z *= k; }
-      const aiming = aimT > 0;
-      if (aiming) { let d = Math.atan2(fx, fz) - P.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; P.yaw += d * Math.min(1, dt * 16); }
-      else if (mag > 0.05) {
-        const want = Math.atan2(mx, mz);
+      if (aiming) { let d = (softYaw ?? Math.atan2(fx, fz)) - P.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; P.yaw += d * Math.min(1, dt * 16); }
+      else if (mag > 0.05 && pivotT <= 0) {
+        // he faces where he's going: the stick when he's slow, his momentum once he's moving
+        const want = Math.atan2(P.vx + mx * 2, P.vz + mz * 2);
         let d = want - P.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
-        P.yaw += d * Math.min(1, dt * 12);
+        P.yaw += d * Math.min(1, dt * (ground ? 14 : 5));
       }
-      if (mag > 0.05) P.phase += dt * speed * 1.9;
-      if (Input.consume('jump') && P.grounded && !wheelOpen && !swimming && downT <= 0) { P.vy = 6.5; P.grounded = false; Sound.sfx('jump', 0.4); }
+      // jump: a press just before landing or just after running off a ledge still counts
+      if (Input.consume('jump')) jumpBuf = 0.14; else jumpBuf = Math.max(0, jumpBuf - dt);
+      coyote = P.grounded && !swimming ? 0.1 : Math.max(0, coyote - dt);
+      if (jumpBuf > 0 && (P.grounded || coyote > 0) && P.vy <= 0.5 && !wheelOpen && !swimming && downT <= 0 && stumbleT <= 0) {
+        P.vy = 6.5 + Math.min(1, sp0 / 8.5) * 0.6; P.grounded = false; coyote = 0; jumpBuf = 0;
+        jumpCut = !Input.isDown('jump') || Input.touch; // a phone's jump button is a tap: always the full jump there
+        sqV += 2.6; Sound.sfx('jump', 0.4);
+      }
+      // let go early for a short hop
+      if (!P.grounded && !jumpCut && P.vy > 3.5 && !Input.isDown('jump')) { P.vy *= 0.75; jumpCut = true; }
       hyd -= dt * (run_ && mag > 0.1 ? 0.3 : 0.1) * (maneMode > 0 ? 0 : 1);
-      P.vy -= 20 * dt; P.y += P.vy * dt;
+      // a quicker drop than the rise, so the jump has snap instead of float
+      P.vy -= (P.vy > 0 ? 20 : 25) * dt; P.y += P.vy * dt;
       // the skate plaza's ledges and ramps are ground you can stand on
       let h = groundAt(P.x, P.z);
       // a step up stops you; in the air you can still catch a ledge half a meter up (the Handy Park stage);
       // swimming, the bank and a low dock are an easy climb out (the water line is the swimmer's 0)
       if (h > (swimming ? 0.6 : P.grounded ? P.y + 0.45 : P.y + 0.5)) { P.x = ox; P.z = oz; h = groundAt(ox, oz); }
-      if (P.y <= h) { if (!P.grounded && P.vy < -4) Sound.sfx('land', 0.3); P.y = h; P.vy = 0; P.grounded = true; }
+      if (P.y <= h) { if (!P.grounded) footLand(-P.vy); P.y = h; P.vy = 0; P.grounded = true; }
       else if (P.grounded && P.y > h + 0.05 && P.vy <= 0) P.grounded = P.y - h < 0.5 ? (P.y = h, true) : false;
       const pLift = liftOf(mane.root, P.x, P.z);
       C.resolve(P, 0.42, P.y + pLift); pondPush(P, 0.42);
@@ -829,15 +868,44 @@ async function boot() {
         const dx = P.x - x, dz = P.z - z, d2 = dx * dx + dz * dz, R2 = 0.42 + r;
         if (d2 < R2 * R2) { const d = Math.sqrt(d2) || 1e-3, k = (R2 - d) / d; P.x += (d2 > 1e-6 ? dx : 1) * k; P.z += (d2 > 1e-6 ? dz : 0) * k; }
       };
-      for (const q of traffic.peds) if (q.rig.root.visible && q.hop <= 0) bump(q.x, q.z, q.down > 0 ? 0.2 : 0.34);
+      for (const q of traffic.peds) if (q.rig.root.visible && q.hop <= 0) {
+        bump(q.x, q.z, q.down > 0 ? 0.2 : 0.34);
+        // running into somebody: a shoulder check. They stagger off, he loses a step
+        const qs = Math.hypot(P.vx, P.vz);
+        if (qs > 5.5 && q.down <= 0 && (P.x - q.x) ** 2 + (P.z - q.z) ** 2 < 0.62 && jostle(q, P.x, P.z, 1 + qs * 0.15)) {
+          P.vx *= 0.55; P.vz *= 0.55; Sound.sfx('whiff', 0.25, 0.7); camKick.y -= 0.04;
+          if (now > bumpSaid) { bumpSaid = now + 2500; say('', BUMPED[Math.floor(Math.random() * BUMPED.length)], () => new THREE.Vector3(q.x, 2.3, q.z), 1100); }
+        }
+      }
       // and so are the folks who stand still: Uncle T, Malik, the clerks, the vendors at their carts, anyone walking to the bus
       for (const r of [uncleT, malik, ...locals.map((l) => l.rig), ...walkers.map((w) => w.rig)]) if (r.root.visible && r.root.parent === scene) bump(r.root.position.x, r.root.position.z, 0.34);
       for (const v of vendors) bump(v.x, v.z, 0.9);
       clampMap(P);
+      // walls, cars and people take the momentum: keep only what actually moved (a slide along a wall stays a slide)
+      if (dt > 0 && downT <= 0) {
+        const ax = (P.x - ox) / dt, az = (P.z - oz) / dt, al = Math.hypot(ax, az);
+        if (al < Math.hypot(P.vx, P.vz)) { P.vx = ax; P.vz = az; }
+      }
+      footX = P.x; footZ = P.z;
+      const spA = Math.hypot(P.vx, P.vz);
+      save.walked += spA * dt;
       mane.root.position.set(P.x, P.y, P.z); mane.root.rotation.set(0, P.yaw, 0);
-      mane.body.rotation.set(0, 0, 0);
-      animateWalk(mane, P.phase, P.grounded ? Math.min(1, speed / 5) : 0.3, 0.08);
+      // lean: forward with speed and when he digs in, back on a skid, banked into the turn
+      let yr = P.yaw - lastYaw; while (yr > Math.PI) yr -= 2 * Math.PI; while (yr < -Math.PI) yr += 2 * Math.PI;
+      lastYaw = P.yaw;
+      const yawRate = dt > 0 ? yr / dt : 0;
+      const lxW = !P.grounded || swimming ? 0.04 : pivotT > 0 ? -0.26 : stumbleT > 0 ? 0.32 : Math.max(-0.15, Math.min(0.3, (spA / 8.5) * 0.13 + fwdAcc * 0.006));
+      const lzW = !P.grounded || swimming ? 0 : Math.max(-0.28, Math.min(0.28, -yawRate * spA * 0.018));
+      leanX += (lxW - leanX) * Math.min(1, dt * 10); leanZ += (lzW - leanZ) * Math.min(1, dt * 8);
+      mane.body.rotation.set(leanX, 0, leanZ);
+      // the stride follows how fast he's really going: longer and quicker into a run, arms pumping
+      if (spA > 0.1 && P.grounded) P.phase += dt * spA * (2.3 - Math.min(1, spA / 8.5) * 0.6);
+      animateWalk(mane, P.phase, P.grounded ? Math.min(1.45, spA / 5.2) : 0.3, spA > 6 ? 0.1 : 0.08);
       for (const l of [mane.legL, mane.legR, mane.armL, mane.armR]) l.rotation.z = l.userData.rz ?? 0;
+      if (stumbleT > 0) { mane.armL.rotation.z += 0.9; mane.armR.rotation.z -= 0.9; } // arms out, catching his balance
+      // footsteps, on each foot fall
+      const side = Math.sign(Math.sin(P.phase));
+      if (side !== stepSide) { stepSide = side; if (P.grounded && !swimming && spA > 0.8) Sound.step(Math.min(1, spA / 8.5), spA > 6); }
       if (swimming) {
         // freestyle: leaning into it, arms windmilling, legs kicking; treading water when standing still
         const st = now / (mag > 0.05 ? 210 : 420);
@@ -847,7 +915,7 @@ async function boot() {
         guns.forEach((g) => (g.visible = false)); pack.visible = false;
       }
       // stand still a few seconds and Mane gives a wave, like the mascot art
-      idleT = P.grounded && !swimming && speed < 0.2 ? idleT + dt : 0;
+      idleT = P.grounded && !swimming && spA < 0.2 ? idleT + dt : 0;
       const wv = idleT > 4 ? (idleT - 4) % 9 : 9;
       if (wv < 2.2) {
         const up = Math.min(1, wv / 0.3, (2.2 - wv) / 0.3);
@@ -917,6 +985,8 @@ async function boot() {
       for (const u of heat.units) pushOut(sk, u.x, u.z, u.yaw, 0.4, u.model);
       sk.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, sk.x)); sk.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, sk.z));
       for (const e of ev) skateEvent(e);
+      // touching down: Mane's can squashes with it, a hard one kicks up dust and dips the camera
+      if (sk.landHit > 0) { const k = sk.landHit; sk.landHit = 0; sqV -= Math.min(4, k * 0.35); if (k > 5) footDust(sk.x, sk.z, Math.min(1, k / 12)); if (k > 7) camKick.y -= Math.min(0.2, 0.04 + (k - 7) * 0.02); }
       sk.apply(mane, board, now / 1000);
       P.x = sk.x; P.z = sk.z; P.y = sk.y; P.yaw = sk.yaw;
       $('trick').innerHTML = sk.combo.names.length ? `<b>${sk.comboValue.toLocaleString()}</b>${sk.comboText}` : '';
@@ -968,6 +1038,12 @@ async function boot() {
       }
       P.x = cur.x; P.z = cur.z;
     }
+    if (mode !== 'foot') wasFoot = false;
+    // squash and stretch: a spring on Mane's can, kicked by takeoffs and landings (on foot and on the board)
+    sqV += (-sq * 240 - sqV * 15) * dt; sq = Math.max(-0.3, Math.min(0.22, sq + sqV * dt));
+    if (mode === 'car') { sq = 0; sqV = 0; }
+    mane.body.scale.set(1 - sq * 0.45, 1 + sq, 1 - sq * 0.45);
+    dustStep(dt); hitFadeStep(dt);
     Input.consume('jump'); Input.consume('radio'); Input.consume('horn'); Input.consume('swap'); Input.consume('board'); Input.consume('job'); Input.consume('prevW'); Input.consume('nextW');
     if (mode !== 'board') { $('trick').innerHTML = ''; $('bal').style.display = 'none'; }
     stage3cStep(dt);
@@ -1080,7 +1156,9 @@ async function boot() {
     potholes.update(dt, mode === 'car' && !cur.dead ? cur : null);
 
     // water in the air
-    water.update(dt, C, wetHit);
+    waterStop.x = mode === 'car' ? cur.x : P.x; waterStop.z = mode === 'car' ? cur.z : P.z; waterStop.y = mode === 'car' ? cur.y : P.y + (swimming ? 0.7 : 0);
+    waterStop.r = mode === 'car' ? Math.max(1.1, cur.model.width * 0.6) : 0.5; waterStop.h = mode === 'car' ? 2 : 1.5;
+    water.update(dt, C, wetHit, waterStop);
 
     // smoke
     for (const s of smoke) {
@@ -3008,6 +3086,7 @@ async function boot() {
     if (apply && b !== undefined && (b < 0 || carried.includes(b)) && b !== wpn) equip(b);
   }
   function equip(b: number, say_ = true) {
+    if (b !== wpn) { drawT = 0.28; fireT = Math.max(fireT, 0.15); }
     wpn = b; charge = 0; jet = 0; showWeapon(); Sound.sfx('clang', 0.3, 1.4);
     if (say_) toast(b < 0 ? 'HANDS' : BLASTERS[b].name, b < 0 ? (isTouch ? 'SLAP TO SLAP SOMEBODY' : 'F TO SLAP SOMEBODY') : `${BLASTERS[b].tip} · ${AMMO[BLASTERS[b].ammo].label} WATER`, 1400);
   }
@@ -3022,12 +3101,20 @@ async function boot() {
   function slap(dt: number) {
     slapT -= dt;
     if (swingT > 0) {
+      // a wind-up, the strike, the follow-through: the hand goes back, snaps across, and the body turns with it
       swingT = Math.max(0, swingT - dt);
-      mane.armR.rotation.x = -Math.sin(Math.PI * (1 - swingT / 0.3)) * 1.9;
+      const u = 1 - swingT / 0.32;
+      mane.armR.rotation.x = u < 0.3 ? (u / 0.3) * 0.8 : u < 0.45 ? 0.8 - ((u - 0.3) / 0.15) * 3 : -2.2 * (1 - (u - 0.45) / 0.55);
+      mane.body.rotation.y = u < 0.3 ? -(u / 0.3) * 0.35 : u < 0.45 ? -0.35 + ((u - 0.3) / 0.15) * 0.7 : 0.35 * (1 - (u - 0.45) / 0.55);
     }
+    // the hand lands at the snap, not on the button
+    if (slapPend > 0) { slapPend -= dt; if (slapPend <= 0) slapHit(); }
     if (!Input.consume('fire') || slapT > 0) return;
-    slapT = 0.45; swingT = 0.3;
+    slapT = 0.45; swingT = 0.32; slapPend = 0.1;
+    P.vx += Math.sin(P.yaw) * 2.2; P.vz += Math.cos(P.yaw) * 2.2; // a lunge into it
     Sound.sfx('whiff', 0.4, 1.3);
+  }
+  function slapHit() {
     if (crews.slap(P.x, P.z, P.yaw)) { feelHit(0.3); return; }
     // an officer right in front of you: a slap puts them on the ground (and that's heat)
     for (const o of heat.officers) {
@@ -3130,6 +3217,39 @@ async function boot() {
   const lockRing = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.05, 6, 28), new THREE.MeshBasicMaterial({ color: '#ff3a2a', depthTest: false, transparent: true, opacity: 0.9 }));
   lockRing.renderOrder = 5; lockRing.visible = false; scene.add(lockRing);
   const camDir = new THREE.Vector3();
+  // a shot's kick: k how hard (the arm and body pose, a jolt of the camera back along the shot), push shoves Mane
+  // back (he has momentum now, so a big one slides him), climbK lifts the scoped aim a touch and it settles back
+  function recoil(k: number, push = 0, climbK = 0) {
+    rec = Math.min(1.3, rec + k);
+    const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw);
+    camKick.x -= fx * k * 0.1; camKick.z -= fz * k * 0.1; camKick.y += k * 0.035;
+    if (push) { P.vx -= fx * push; P.vz -= fz * push; }
+    climb = Math.min(0.12, climb + climbK);
+  }
+  // a burst of spray off the nozzle on the big ones
+  function muzzle(x: number, y: number, z: number, fx: number, fz: number, n: number) {
+    for (let i = 0; i < n; i++) water.shoot(x + fx * 0.3, y, z + fz * 0.3, fx + (Math.random() - 0.5) * 1.4, 0.3 + Math.random() * 0.5, fz + (Math.random() - 0.5) * 1.4, 2.5 + Math.random() * 2, { size: 0.05, spread: 0.3, life: 0.3 });
+  }
+  // a hit you can feel: a marker where it landed and a tick (a big splash gets a bigger one and a jolt)
+  const hitEl = document.createElement('div');
+  hitEl.innerHTML = '<svg viewBox="-12 -12 24 24" width="26" height="26"><g stroke-linecap="round"><path d="M-9-9L-4-4M9-9L4-4M-9 9L-4 4M9 9L4 4" stroke="#0008" stroke-width="4.5"/><path d="M-9-9L-4-4M9-9L4-4M-9 9L-4 4M9 9L4 4" stroke="#fff" stroke-width="2.2"/></g></svg>';
+  hitEl.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;z-index:40;opacity:0;transform:translate(-50%,-50%);';
+  document.body.appendChild(hitEl);
+  let hitAt = 0, hitTick = 0, hitFade = 0;
+  const hv = new THREE.Vector3();
+  function hitConfirm(x: number, y: number, z: number, big: boolean) {
+    const now = performance.now();
+    if (now - hitAt < 60 && !big) return;
+    hitAt = now;
+    hv.set(x, Math.max(0.6, Math.min(1.8, y)), z).project(camera);
+    if (hv.z > 1 || Math.abs(hv.x) > 1.1 || Math.abs(hv.y) > 1.1) return;
+    hitEl.style.left = ((hv.x * 0.5 + 0.5) * innerWidth).toFixed(0) + 'px'; hitEl.style.top = ((-hv.y * 0.5 + 0.5) * innerHeight).toFixed(0) + 'px';
+    hitEl.style.transform = `translate(-50%,-50%) scale(${big ? 1.35 : 1})`;
+    hitFade = big ? 0.3 : 0.16; hitEl.style.opacity = '1';
+    if (now > hitTick) { hitTick = now + 110; Sound.sfx('blip', big ? 0.2 : 0.09, big ? 1.5 : 2.3); }
+    if (big) feelHit(0.26);
+  }
+  function hitFadeStep(dt: number) { if (hitFade > 0) { hitFade -= dt; hitEl.style.opacity = hitFade > 0 ? Math.min(1, hitFade / 0.1).toFixed(2) : '0'; } }
   // the scoped weapons pick a target near the middle of the view, up to 160 m out
   function findLock() {
     camera.getWorldDirection(camDir);
@@ -3145,6 +3265,28 @@ async function boot() {
     for (const o of heat.officers) if (o.down <= 0) consider(o.x, 1.2, o.z, 'officer');
     for (const c of traffic.cars) consider(c.x, 1.0, c.z, 'car');
     return best as typeof lockOn;
+  }
+  // soft aim: the stream blasters pick whoever's nearest the line Mane's pointing down (a narrow cone, a little
+  // wider on a phone) and the shot is thrown to land on them, arc and all, instead of flying off past
+  let soft: { x: number; y: number; z: number } | null = null, softYaw: number | null = null;
+  function softTarget(range: number, fx: number, fz: number) {
+    const cone = Input.touch ? 0.93 : 0.96;
+    let best: { x: number; y: number; z: number } | null = null, bs = -1;
+    const consider = (x: number, y: number, z: number) => {
+      const dx = x - P.x, dz = z - P.z, d = Math.hypot(dx, dz);
+      if (d < 1 || d > range) return;
+      const c = (dx * fx + dz * fz) / d;
+      if (c < cone) return;
+      if (C.ray(P.x, P.y + 1, P.z, x, y, z, 0.05) < 0.95) return; // a wall in the way: not a target
+      const sc = c - d / range * 0.04; // the closer to the line wins, the nearer one breaks a tie
+      if (sc > bs) { bs = sc; best = { x, y, z }; }
+    };
+    for (const q of traffic.peds) if (q.rig.root.visible && q.down <= 0 && q.hop <= 0) consider(q.x, 1.1, q.z);
+    for (const o of heat.officers) if (o.down <= 0) consider(o.x, 1.15, o.z);
+    for (const w of crews.who) if (!w.quit && w.rig.root.visible) consider(w.x, 1.1, w.z);
+    for (const l of locals) if (l.rig.root.visible && l.rig.root.parent === scene) consider(l.rig.root.position.x, 1.1, l.rig.root.position.z);
+    for (const c of traffic.cars) if (c.model.root.userData.riderRig && !c.spill) consider(c.x, 1.25, c.z);
+    return best as { x: number; y: number; z: number } | null;
   }
   function batSwing() {
     swingT = 0.32; fireT = 0.5;
@@ -3193,7 +3335,7 @@ async function boot() {
     for (let i = puddles.length - 1; i >= 0; i--) {
       const p = puddles[i]; p.t -= dt; p.tick -= dt;
       if (p.t <= 0) { puddles.splice(i, 1); continue; }
-      if (p.tick <= 0) { p.tick = 0.4; water.burst(p.x, heightAt(p.x, p.z), p.z, 0.6); wetHit({ x: p.x, y: 0.5, z: p.z, r: 2.2, power: 4 }); }
+      if (p.tick <= 0) { p.tick = 0.4; water.burst(p.x, heightAt(p.x, p.z), p.z, 0.6); quietHits = true; wetHit({ x: p.x, y: 0.5, z: p.z, r: 2.2, power: 4 }); quietHits = false; }
     }
   }
   // what people drop: a weapon lying on the ground for 40 seconds, yours if you walk over it
@@ -3238,10 +3380,20 @@ async function boot() {
     const heldFor = holdT; holdT = held ? holdT + dt : 0;
     fireT -= dt;
     aimT = Math.max(0, aimT - dt);
-    const { fx, fz } = camForward();
+    let { fx, fz } = camForward();
     const rx = -Math.cos(P.yaw), rz = Math.sin(P.yaw);
     const mx = P.x + Math.sin(P.yaw) * 0.75 + rx * 0.36, mz = P.z + Math.cos(P.yaw) * 0.75 + rz * 0.36, my = P.y + 0.95;
-    const up = 0.1 + (0.3 - camPitch) * 0.5;
+    let up = 0.1 + (0.3 - camPitch) * 0.5;
+    // the stream blasters: thrown at whoever's on the line (see softTarget), with the drop worked out
+    const SOFT: Partial<Record<string, [number, number]>> = { drizzler: [24, 22], spritzer: [22, 20], triple: [21, 19], sprinkler: [18, 13], pack: [11, 7] };
+    const sv = SOFT[b.kind];
+    soft = sv && (held || aimT > 0) ? softTarget(sv[1], fx, fz) : null;
+    softYaw = null;
+    if (soft && sv) {
+      const ex = soft.x - mx, ez = soft.z - mz, ed = Math.hypot(ex, ez) || 1;
+      fx = ex / ed; fz = ez / ed; up = (soft.y - my) / ed + 4.9 * ed / (sv[0] * sv[0]);
+      softYaw = Math.atan2(soft.x - P.x, soft.z - P.z);
+    }
     const has = b.max === 0 || ammo[wpn] > 0;
     const use = () => { if (b.max > 0) ammo[wpn]--; showWeapon(); };
     const empty = () => { if (fireT < -0.4) { toast(`OUT OF ${AMMO[b.ammo].label} WATER`, `GRAB A ${AMMO[b.ammo].name} CAN OR HIT A MEMPHYS MACHINE`, 1800); Sound.sfx('drain', 0.3); fireT = 0.6; } };
@@ -3254,36 +3406,36 @@ async function boot() {
         if (pressed && fireT <= 0) batSwing();
         break;
       case 'drizzler': // single shot per tap
-        if (pressed) { aimT = 0.5; if (!has) empty(); else if (fireT <= 0) { fireT = 0.22; use(); for (let k = 0; k < 6; k++) water.shoot(mx + fx * k * 0.08, my, mz + fz * k * 0.08, fx, up, fz, 24, { size: 0.07, spread: 0.015 }); Sound.sfx('spray', 0.3, 1.5); } }
+        if (pressed) { aimT = 0.5; if (!has) empty(); else if (fireT <= 0) { fireT = 0.22; use(); for (let k = 0; k < 6; k++) water.shoot(mx + fx * k * 0.08, my, mz + fz * k * 0.08, fx, up, fz, 24, { size: 0.07, spread: 0.015 }); Sound.sfx('spray', 0.3, 1.5); recoil(0.4, 0.3); } }
         break;
       case 'spritzer': // full auto, light and a little loose
-        if (held) { aimT = 0.4; if (!has) empty(); else if (fireT <= 0) { fireT = 0.06; use(); water.shoot(mx, my, mz, fx, up, fz, 22, { size: 0.06, spread: 0.07 }); if (Math.random() < 0.3) Sound.sfx('spray', 0.16, 1.4); } }
+        if (held) { aimT = 0.4; if (!has) empty(); else if (fireT <= 0) { fireT = 0.06; use(); water.shoot(mx, my, mz, fx, up, fz, 22, { size: 0.06, spread: soft ? 0.04 : 0.07 }); recoil(0.1); if (Math.random() < 0.3) Sound.sfx('spray', 0.16, 1.4); } }
         break;
       case 'triple': // full auto, three streams
-        if (held) { aimT = 0.4; if (!has) empty(); else if (fireT <= 0) { fireT = 0.09; use(); for (const o of [-0.09, 0, 0.09]) water.shoot(mx + Math.cos(P.yaw) * o * 2, my, mz - Math.sin(P.yaw) * o * 2, fx + fz * o * 0.4, up, fz - fx * o * 0.4, 21, { size: 0.065, spread: 0.06 }); if (Math.random() < 0.3) Sound.sfx('spray', 0.18, 1.1); } }
+        if (held) { aimT = 0.4; if (!has) empty(); else if (fireT <= 0) { fireT = 0.09; use(); recoil(0.15); for (const o of [-0.09, 0, 0.09]) water.shoot(mx + Math.cos(P.yaw) * o * 2, my, mz - Math.sin(P.yaw) * o * 2, fx + fz * o * 0.4, up, fz - fx * o * 0.4, 21, { size: 0.065, spread: 0.06 }); if (Math.random() < 0.3) Sound.sfx('spray', 0.18, 1.1); } }
         break;
       case 'sprinkler': // one big square blast, then a pump
         if (pressed) {
           aimT = 0.5;
           if (!has) empty();
           else if (fireT <= 0) {
-            fireT = 0.85; use(); shake = Math.max(shake, 0.12);
+            fireT = 0.85; use(); shake = Math.max(shake, 0.12); recoil(0.9, 2.2); muzzle(mx, my, mz, fx, fz, 6);
             for (let i = -2; i <= 2; i++) for (let j = -1; j <= 1; j++) { const a = i * 0.07, c = Math.cos(a), sn = Math.sin(a); water.shoot(mx, my, mz, fx * c + fz * sn, up + j * 0.06, -fx * sn + fz * c, 18, { size: 0.085, spread: 0.03 }); }
             Sound.sfx('geyser', 0.35, 1.5); setTimeout(() => Sound.sfx('piston', 0.3, 1.2), 380);
           }
         }
         break;
       case 'pack': // a wide cloud of spray, up close
-        if (held) { aimT = 0.4; if (!has) empty(); else if (fireT <= 0) { fireT = 0.02; use(); for (let k = 0; k < 3; k++) { const a = (Math.random() - 0.5) * 0.7, c = Math.cos(a), sn = Math.sin(a); water.shoot(mx, my, mz, fx * c + fz * sn, up + (Math.random() - 0.3) * 0.25, -fx * sn + fz * c, 9 + Math.random() * 4, { size: 0.07, spread: 0.2, life: 0.75 }); } if (Math.random() < dt * 8) Sound.sfx('spray', 0.2, 0.8); } }
+        if (held) { aimT = 0.4; if (!has) empty(); else if (fireT <= 0) { fireT = 0.02; use(); recoil(0.03); for (let k = 0; k < 3; k++) { const a = (Math.random() - 0.5) * 0.7, c = Math.cos(a), sn = Math.sin(a); water.shoot(mx, my, mz, fx * c + fz * sn, up + (Math.random() - 0.3) * 0.25, -fx * sn + fz * c, 9 + Math.random() * 4, { size: 0.07, spread: 0.2, life: 0.75 }); } if (Math.random() < dt * 8) Sound.sfx('spray', 0.2, 0.8); } }
         break;
       case 'gulp': // a water bomb that flies straight and bursts big
-        if (pressed) { aimT = 0.6; if (!has) empty(); else if (fireT <= 0) { fireT = 1.2; use(); water.shoot(mx, my + 0.1, mz, fx, up * 0.4, fz, 26, { ball: true, size: 0.34, spread: 0.005, grav: 0.22 }); Sound.sfx('geyser', 0.5, 0.8); shake = Math.max(shake, 0.15); } }
+        if (pressed) { aimT = 0.6; if (!has) empty(); else if (fireT <= 0) { fireT = 1.2; use(); water.shoot(mx, my + 0.1, mz, fx, up * 0.4, fz, 26, { ball: true, size: 0.34, spread: 0.005, grav: 0.22 }); Sound.sfx('geyser', 0.5, 0.8); shake = Math.max(shake, 0.15); recoil(1, 2.8); muzzle(mx, my, mz, fx, fz, 5); } }
         break;
       case 'storm': // hold to aim in, firing fast and true
         if (held) {
           aimT = 0.4; scopeWant = 0.55;
           if (!has) empty();
-          else if (fireT <= 0 && scope > 0.3) { fireT = 0.075; use(); const d = aimDir(); water.shoot(mx, my + 0.1, mz, d.x, d.y, d.z, 32, { size: 0.06, spread: 0.012, grav: 0.35 }); if (Math.random() < 0.3) Sound.sfx('spray', 0.18, 1.6); }
+          else if (fireT <= 0 && scope > 0.3) { fireT = 0.075; use(); recoil(0.12, 0, 0.006); const d = aimDir(); water.shoot(mx, my + 0.1, mz, d.x, d.y, d.z, 32, { size: 0.06, spread: 0.012, grav: 0.35 }); if (Math.random() < 0.3) Sound.sfx('spray', 0.18, 1.6); }
         }
         break;
       case 'cannon': // hold to scope in and lock on, let go to fire one long hard jet
@@ -3294,7 +3446,7 @@ async function boot() {
         } else if (released && has && scope > 0.5) {
           let d = aimDir();
           if (lockOn) { const dx = lockOn.x - mx, dy = lockOn.y - my - 0.1, dz = lockOn.z - mz, l = Math.hypot(dx, dy, dz); d = { x: dx / l, y: dy / l, z: dz / l }; }
-          use(); fireT = 0.9; aimT = 0.6;
+          use(); fireT = 0.9; aimT = 0.6; recoil(1.3, 4.2, 0.07); muzzle(mx, my + 0.1, mz, d.x, d.z, 8);
           for (let k = 0; k < 6; k++) water.shoot(mx + d.x * k * 0.25, my + 0.1 + d.y * k * 0.25, mz + d.z * k * 0.25, d.x, d.y, d.z, 75, { size: 0.1, spread: 0.002, grav: 0.04 });
           Sound.sfx('geyser', 0.5, 1.3); shake = Math.max(shake, 0.1);
         }
@@ -3304,7 +3456,7 @@ async function boot() {
         if (held && has) { aimT = 0.4; charge = Math.min(1, charge + dt * 1.2); showCharge = charge; }
         else if (held && pressed) empty();
         if (released && charge > 0) {
-          use(); aimT = 0.5; swingT = 0.32;
+          use(); aimT = 0.5; swingT = 0.32; P.vx += Math.sin(P.yaw) * (1 + charge * 1.5); P.vz += Math.cos(P.yaw) * (1 + charge * 1.5); // steps into the throw
           if (b.kind === 'balloon') { water.shoot(mx, my + 0.3, mz, fx, 0.45, fz, 8 + charge * 10, { ball: true, size: 0.2, spread: 0.01 }); Sound.sfx('throw', 0.45, 1.3); }
           else throwIt('bottle', charge, mx, my + 0.3, mz, fx, fz);
           charge = 0;
@@ -3328,22 +3480,36 @@ async function boot() {
     ($('chg').firstElementChild as HTMLElement).style.width = showCharge * 100 + '%';
     $('chg').style.display = showCharge > 0 ? 'block' : 'none';
     // the lock ring sits on whoever the long shot is locked onto
-    lockRing.visible = !!lockOn;
-    if (lockOn) { lockRing.position.set(lockOn.x, lockOn.y, lockOn.z); lockRing.lookAt(camera.position); lockRing.scale.setScalar(1 + Math.sin(performance.now() / 90) * 0.08); }
-    // aim pose: the blaster arm comes up when you shoot
-    if (aimT > 0 && swingT <= 0) { mane.armR.rotation.x = -Math.PI / 2 + (camPitch - 0.28) * 0.6 - 0.12; mane.armL.rotation.x = -1.1; }
+    const ring = lockOn ?? (aimT > 0 ? soft : null);
+    lockRing.visible = !!ring;
+    if (ring) { lockRing.position.set(ring.x, ring.y, ring.z); lockRing.lookAt(camera.position); lockRing.scale.setScalar((lockOn ? 1 : 0.45) * (1 + Math.sin(performance.now() / 90) * 0.08)); }
+    // aim pose: the blaster arm comes up when you shoot, blending in quick and settling out slower; recoil kicks
+    // the arm up and rocks the body back; a fresh blaster swings up from the hip; a throw winds back with the charge
+    rec *= Math.exp(-dt * 9); climb *= Math.exp(-dt * 6); drawT = Math.max(0, drawT - dt);
+    const aimWant = aimT > 0 && swingT <= 0 ? 1 : 0;
+    aimBlend += (aimWant - aimBlend) * Math.min(1, dt * (aimWant ? 18 : 6));
+    if (swingT <= 0 && aimBlend > 0.01) {
+      const ax = -Math.PI / 2 + (camPitch - climb - 0.28) * 0.6 - 0.12;
+      mane.armR.rotation.x += (ax - mane.armR.rotation.x) * aimBlend; mane.armL.rotation.x += (-1.1 - mane.armL.rotation.x) * aimBlend;
+    }
+    if ((b.kind === 'balloon' || b.kind === 'bottle') && charge > 0) mane.armR.rotation.x = -1.2 + charge * 1.9;
+    mane.armR.rotation.x -= rec * 0.5; mane.body.rotation.x -= rec * 0.09;
+    if (drawT > 0) { const u = drawT / 0.28; mane.armR.rotation.x += (0.5 - mane.armR.rotation.x) * u * u; }
     guns.forEach((g, i) => (g.visible = i === wpn));
     pack.visible = b.kind === 'pack';
   }
 
   const soakSaid = new WeakMap<object, number>();
+  let quietHits = false; // a puddle soaking whoever stands in it: no hit marker
   function wetHit(h: WetHit): boolean {
     const now = performance.now();
     const burst = h.power >= 4;
     let struck = false;
     if (services.wet(h.x, h.z, h.y)) return true;
-    if (crews.wet(h.x, h.y, h.z, burst, h.r)) return true;
+    const mark = (x: number, z: number) => { if (!quietHits) hitConfirm(x, h.y, z, burst); };
+    if (crews.wet(h.x, h.y, h.z, burst, h.r)) { mark(h.x, h.z); return true; }
     for (const k of locals) if (Math.hypot(k.rig.root.position.x - h.x, k.rig.root.position.z - h.z) < (burst ? h.r : 0.55) && h.y < 2.1) {
+      mark(k.rig.root.position.x, k.rig.root.position.z);
       if ((soakSaid.get(k) ?? 0) < now) { soakSaid.set(k, now + 3000); say(k.who, k.wet[Math.floor(Math.random() * k.wet.length)], () => headPos(k.rig.root, 2.3), 1800); Sound.sfx('splash', 0.3); }
       return true;
     }
@@ -3351,14 +3517,14 @@ async function boot() {
     for (const p of traffic.peds) {
       if (!p.rig.root.visible) continue;
       const d = Math.hypot(p.x - h.x, p.z - h.z);
-      if (d < (burst ? h.r : 0.5) && h.y < 2.1) { soak(p, burst); struck = true; if (!burst) return true; }
+      if (d < (burst ? h.r : 0.5) && h.y < 2.1) { soak(p, burst); mark(p.x, p.z); struck = true; if (!burst) return true; }
     }
     for (const c of traffic.cars) {
       // somebody on a scooter or a motorcycle: they wobble, and a full soak sends them off the back
       const rr = c.model.root.userData.riderRig as Rig | undefined;
       if (rr && !c.spill) {
         const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), dx = h.x - c.x, dz = h.z - c.z;
-        if (h.y < 2.1 && Math.abs(dx * fx + dz * fz) < 1.1 + (burst ? 1 : 0) && Math.abs(dx * fz - dz * fx) < 0.55 + (burst ? 1 : 0)) { riderHit(c, rr, burst); struck = true; if (!burst) return true; }
+        if (h.y < 2.1 && Math.abs(dx * fx + dz * fz) < 1.1 + (burst ? 1 : 0) && Math.abs(dx * fz - dz * fx) < 0.55 + (burst ? 1 : 0)) { riderHit(c, rr, burst); mark(c.x, c.z); struck = true; if (!burst) return true; }
         continue;
       }
       if (h.y < 1.8 && insideCar(h.x, h.z, c.x, c.z, c.yaw, burst ? 1.5 : 0)) {
@@ -3371,6 +3537,7 @@ async function boot() {
     for (const v of vehicles) if (h.y < 1.7 && insideCar(h.x, h.z, v.x, v.z, v.yaw, 0)) return true;
     for (const o of heat.officers) {
       if (o.down > 0 || h.y > 2.1 || Math.hypot(o.x - h.x, o.z - h.z) > (burst ? h.r : 0.55)) continue;
+      mark(o.x, o.z);
       wetLook.soak(o.rig); const n = (o.rig.root.userData.soaks ?? 0) + 1; o.rig.root.userData.soaks = n; if (n >= 12) dropCarry(o.rig, o.x, o.z);
       // fight back: a big splash knocks an officer flat, and so does every third hit of the stream. Down is down:
       // whatever grip they had on you is gone, and if you're long gone by the time they're up, they lose you
@@ -3504,7 +3671,8 @@ async function boot() {
   function boardOn() {
     if (mode !== 'foot' || swimming) return;
     mode = 'board';
-    const sp = Math.hypot(Input.x, Input.y) > 0.3 ? 4 : 0;
+    // hop on at a run and the board keeps the speed
+    const sp = Math.max(Math.hypot(Input.x, Input.y) > 0.3 ? 4 : 0, Math.min(8, Math.hypot(P.vx, P.vz)));
     sk.start(P.x, P.z, P.yaw, sp); sk.y = P.y;
     board.root.visible = true; guns.forEach((g) => (g.visible = false)); pack.visible = false; charge = 0; jet = 0;
     camYaw = P.yaw + Math.PI;
@@ -3514,6 +3682,9 @@ async function boot() {
   function boardOff() {
     mode = 'foot'; board.root.visible = false;
     P.x = sk.x; P.z = sk.z; P.y = sk.y; P.vy = 0; P.grounded = true; P.yaw = sk.yaw;
+    // step off rolling and he runs it out
+    const carry = Math.max(0, Math.min(7, sk.v)); P.vx = Math.sin(sk.yaw) * carry; P.vz = Math.cos(sk.yaw) * carry;
+    footX = P.x; footZ = P.z; wasFoot = true; lastYaw = P.yaw;
     mane.body.rotation.set(0, 0, 0); mane.body.position.y = 0;
     for (const l of [mane.legL, mane.legR, mane.armL, mane.armR]) l.rotation.set(0, 0, l.userData.rz ?? 0);
     showWeapon();
@@ -4300,6 +4471,39 @@ async function boot() {
   // tire smoke off the back wheels in a slide
   const tirePuffs = Array.from({ length: lowSpec ? 12 : 26 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, color: '#e8e6e2', transparent: true, opacity: 0, depthWrite: false })); s.visible = false; scene.add(s); return { s, t: 1, vx: 0, vz: 0 }; });
   let tireI = 0, tireT = 0;
+  // a scuff of dust at Mane's feet: a skid, a hard landing, a board touching down
+  const dust = Array.from({ length: lowSpec ? 6 : 10 }, () => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, color: '#d9d2c4', transparent: true, opacity: 0, depthWrite: false })); s.visible = false; scene.add(s); return { s, t: 1, vx: 0, vz: 0, k: 0 }; });
+  let dustI = 0;
+  function footDust(x: number, z: number, k: number, n = 3) {
+    for (let i = 0; i < n; i++) {
+      const d = dust[dustI++ % dust.length], a = Math.random() * Math.PI * 2, sp = 0.8 + Math.random() * 1.2 * k;
+      d.s.position.set(x + Math.cos(a) * 0.2, P.y + 0.12, z + Math.sin(a) * 0.2); d.vx = Math.cos(a) * sp; d.vz = Math.sin(a) * sp; d.t = 0; d.k = k; d.s.visible = true;
+    }
+  }
+  function dustStep(dt: number) {
+    for (const d of dust) {
+      if (!d.s.visible) continue;
+      d.t += dt * 1.8;
+      if (d.t >= 1) { d.s.visible = false; continue; }
+      d.s.position.x += d.vx * dt; d.s.position.z += d.vz * dt; d.s.position.y += dt * 0.5;
+      d.s.scale.setScalar(0.35 + d.t * 1.3);
+      (d.s.material as THREE.SpriteMaterial).opacity = 0.5 * Math.min(1, d.k) * (1 - d.t);
+    }
+  }
+  // touching down on foot: the harder the fall, the bigger the squash and the louder the land; a big drop puts
+  // him into a stumble for a moment (slow, arms out) and dips the camera
+  function footLand(impact: number) {
+    if (impact < 2) return;
+    sqV -= Math.min(4.5, impact * 0.42);
+    if (impact > 4) Sound.sfx('land', Math.min(0.6, 0.12 + impact * 0.03), impact > 11 ? 0.8 : 1);
+    if (impact > 6.5) footDust(P.x, P.z, Math.min(1, impact / 14), impact > 11 ? 5 : 3);
+    if (impact > 11.5) {
+      stumbleT = Math.min(0.6, 0.28 + (impact - 11.5) * 0.04); P.vx *= 0.4; P.vz *= 0.4;
+      camKick.y -= Math.min(0.35, 0.1 + (impact - 11.5) * 0.03); shake = Math.max(shake, 0.12);
+    } else if (impact > 7) camKick.y -= 0.05;
+  }
+  const BUMPED = ['WATCH IT!', 'EXCUSE YOU!', 'HEY! SIDEWALK\'S BIG ENOUGH!', 'MANE! SLOW DOWN!', 'WHOA THERE!', 'WHERE\'S THE FIRE?'];
+  let bumpSaid = 0;
   function tireSmoke(v: Veh, k: number, dt: number) {
     tireT -= dt;
     if (k > 0.2 && tireT <= 0 && !isTwo(v.model.style.kind)) {
@@ -4492,7 +4696,7 @@ async function boot() {
     if (camLook.lengthSq() === 0 || camLook.distanceTo(camT) > 15) camLook.copy(camT); else camLook.lerp(camT, Math.min(1, dt * 14));
     // aimed in, the camera looks out down the line of fire instead of at Mane (dragging up or down still tilts it)
     if (scope > 0.01) {
-      const far = 40, ay = ty + 0.6 + (0.28 - camPitch) * 40;
+      const far = 40, ay = ty + 0.6 + (0.28 - camPitch + climb) * 40;
       camera.lookAt(tx + (-Math.sin(camYaw) * far) * scope, ty + 0.6 + (ay - ty - 0.6) * scope, tz + (-Math.cos(camYaw) * far) * scope);
     } else camera.lookAt(camLook);
     if (tr > 0.05) camera.rotateZ(Math.sin(tt * 23 + 0.9) * tr * 0.035);
@@ -4593,6 +4797,15 @@ async function boot() {
     setTime: (h: number) => { gameMin = h * 60; }, setWeather: (w: Weather) => { weather = w; weatherT = 9999; }, get wet() { return wet; }, set wet(v: number) { wet = v; }, get rainK() { return rainK; }, set rainK(v: number) { rainK = v; cloudK = v; },
     THREE, Raycaster: THREE.Raycaster, V3: THREE.Vector3,
     feel: { get hitStop() { return hitStop; }, get jumpK() { return jumpK; }, get camSpeed() { return camSpeed; }, get camFov() { return camFov; }, get shake() { return shake; }, camPos, feelHit, dentAt: (v: Veh, x: number, z: number, nx: number, nz: number, k: number) => dentAt(v, x, z, nx, nz, k), get slides() { return slides.size; }, get junk() { return junk.length; }, camera_: (dt: number) => camera_(dt), plantWheels },
+    // on-foot feel: run n steps of 1/60 s with the stick at (x, y) and these buttons held; returns speed, height, yaw
+    simFoot: (n: number, x: number, y: number, hold: string[] = []) => {
+      const out: number[][] = [];
+      for (const k of hold) Input.press(k as Parameters<typeof Input.press>[0]);
+      for (let i = 0; i < n; i++) { Input.x = x; Input.y = y; step(1 / 60, performance.now()); out.push([+Math.hypot(P.vx, P.vz).toFixed(2), +P.y.toFixed(2), +P.yaw.toFixed(2)]); }
+      for (const k of hold) Input.release(k as Parameters<typeof Input.press>[0]);
+      Input.x = 0; Input.y = 0; return out;
+    },
+    footFeel: { get rec() { return rec; }, get sq() { return sq; }, get stumbleT() { return stumbleT; }, get pivotT() { return pivotT; }, get soft() { return soft; }, get aimBlend() { return aimBlend; }, get drawT() { return drawT; }, get hitFade() { return hitFade; }, footLand: (k: number) => footLand(k) },
     simDrive: (n: number, thr: number, steer: number, hand = false) => { if (hand) Input.press('brake'); for (let i = 0; i < n; i++) { Input.y = thr; Input.x = steer; driveCar(1 / 60); } if (hand) Input.release('brake'); Input.x = 0; Input.y = 0; const c = cur; return { x: +c.x.toFixed(1), z: +c.z.toFixed(1), v: +c.v.toFixed(1), lat: +c.lat.toFixed(2), yaw: +c.yaw.toFixed(2), dmg: Math.round(c.dmg), flat: c.flat, door: +c.doorOpen.toFixed(2), dead: c.dead }; },
   };
 }

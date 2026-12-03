@@ -239,7 +239,8 @@ export class Water {
   }
 
   // move the water; `hit` is asked about each drop and returns true when the drop struck something
-  update(dt: number, C: Colliders, hit: (h: WetHit) => boolean) {
+  // `stop`: Mane (or the ride he's in). Water the street sprays at him splashes on him instead of flying on through
+  update(dt: number, C: Colliders, hit: (h: WetHit) => boolean, stop?: { x: number; y: number; z: number; r: number; h: number }) {
     for (let i = this.drops.length - 1; i >= 0; i--) {
       const d = this.drops[i];
       d.vy -= (d.ball ? 11 : 9.8) * (d.grav ?? 1) * dt;
@@ -249,7 +250,8 @@ export class Water {
       if (!gone && !d.mist) {
         const g = heightAt(d.x, d.z);
         const blocked = d.y < 7 && !C.free(d.x - 0.05, d.z - 0.05, d.x + 0.05, d.z + 0.05);
-        const struck = !d.npc && hit({ x: d.x, y: d.y, z: d.z, r: d.ball ? 2.6 : 0.6, power: d.ball ? 4 : d.size > 0.08 ? 1.2 : 1 });
+        const onMane = !!d.npc && !!stop && d.y > stop.y && d.y < stop.y + stop.h && (d.x - stop.x) ** 2 + (d.z - stop.z) ** 2 < stop.r * stop.r;
+        const struck = onMane || (!d.npc && hit({ x: d.x, y: d.y, z: d.z, r: d.ball ? 2.6 : 0.6, power: d.ball ? 4 : d.size > 0.08 ? 1.2 : 1 }));
         if (d.y <= g + 0.02 || blocked || struck) {
           gone = true;
           this.splash(d.x, Math.max(g, d.y), d.z, d.ball ? 34 : 3, d.ball);

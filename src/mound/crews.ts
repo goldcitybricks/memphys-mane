@@ -57,6 +57,7 @@ type Who = {
   rig: Rig; crew: number; x: number; z: number; yaw: number; phase: number;
   mad: boolean; soaks: number; fireT: number; slapT: number; said: number; daze: number; quit: number; dive: number; diveX: number; diveZ: number;
   armed: boolean; born: number; owner: boolean;
+  vx?: number; vz?: number; // how they're moving (they ease into it and out of it)
 };
 // the car Mane is in, or last drove
 export interface CrewCar { x: number; z: number; yaw: number; v: number; model: CarModel }
@@ -226,12 +227,22 @@ export class Crews {
         continue;
       }
       if (w.daze > 0) { w.daze -= dt; w.rig.root.rotation.z = Math.sin(now / 60) * 0.1; animateWalk(w.rig, w.phase, 0, 0.04); if (w.daze <= 0) w.rig.root.rotation.z = 0; continue; }
-      let move = 0, tx = w.x, tz = w.z;
+      let move = 0, tx = w.x, tz = w.z, face = false;
       if (w.quit) { tx = w.x - dx; tz = w.z - dz; move = 2.4; } // walking off, the other way
       else if (w.mad) {
         if (w.crew >= 0) chasing = w.crew; else if (chasing === -2) chasing = -1;
         if (s.mode === 'car') { if (d > 24) { tx = ax; tz = az; move = 4.5; } }
-        else if (d > 1.1) { tx = ax; tz = az; move = s.maneMode ? 4.5 : 6.2; }
+        else {
+          // each one works their own angle: the armed ones hang back at spraying range (each at their own distance),
+          // the rest close in to slap, everyone along their own line in, circling a little once they're there, so
+          // they spread out around him instead of piling onto one spot
+          const run = s.maneMode ? 4.5 : 6.2, want = w.armed ? 5 + ((w.born % 997) / 997) * 2.5 : 1.15;
+          const rx = ax - (dx / d) * want, rz = az - (dz / d) * want;
+          if (d > want + 0.6) { tx = rx; tz = rz; move = d > want + 3 ? run : run * 0.55; }
+          else if (w.armed && d < want - 0.9) { tx = rx; tz = rz; move = 2.2; face = true; } // backing off to range
+          else if (w.armed) { const sg = w.born % 2 ? 1 : -1; tx = w.x + (dz / d) * sg; tz = w.z - (dx / d) * sg; move = 1.1; face = true; } // circling
+          if (d < 15) face = true;
+        }
         // the lines
         if (now > w.said && d < 45) { w.said = now + 4500 + this.R() * 4000; const L = s.mode === 'car' ? k.car : k.foot; H.say(w.owner ? 'DRIVER' : k.name, L[Math.floor(this.R() * L.length)], () => new THREE.Vector3(w.x, 2.4, w.z), 1700); }
         // spray: at the car from up to 30 m, at Mane on foot from 15 m (armed ones only)
@@ -243,14 +254,15 @@ export class Crews {
             const lead = s.mode === 'car' ? d / 24 : 0;
             const tx2 = ax + Math.sin(s.car.yaw) * s.car.v * lead * (s.mode === 'car' ? 1 : 0), tz2 = az + Math.cos(s.car.yaw) * s.car.v * lead * (s.mode === 'car' ? 1 : 0);
             const ex = tx2 - w.x, ez = tz2 - w.z, ed = Math.hypot(ex, ez) || 1;
-            H.spray(w.x + (ex / ed) * 0.6, 1.3, w.z + (ez / ed) * 0.6, ex / ed, 0.08 + ed * 0.012, ez / ed, 24);
+            // thrown to land on him: chest high on foot, the window in a car, with the drop over the distance
+            const aimY = s.mode === 'car' ? 1.1 : 0.95;
+            H.spray(w.x + (ex / ed) * 0.6, 1.3, w.z + (ez / ed) * 0.6, ex / ed, (aimY - 1.3) / ed + 4.9 * ed / (24 * 24), ez / ed, 24);
             if (this.R() < 0.08) H.sfx('spray', 0.2, 1.2);
           }
           // the hits: a stream lands most of the time it's close, less as it gets far
           const land = Math.max(0.15, 1 - d / range);
           if (s.mode === 'car') H.soakCar(dt * 3.2 * land);
           else if (!s.maneMode) H.soakMane(dt * 1.1 * land);
-          w.yaw = Math.atan2(dx, dz);
         }
         // up close on foot: a cartoon slap
         w.slapT -= dt;
@@ -264,12 +276,32 @@ export class Crews {
         // they notice their ride roll by
         w.said = now + 6000; H.say(k.name, k.spot[Math.floor(this.R() * k.spot.length)], () => new THREE.Vector3(w.x, 2.4, w.z), 1600);
       }
-      if (move > 0) {
-        const mx = tx - w.x, mz = tz - w.z, md = Math.hypot(mx, mz) || 1;
-        w.x += (mx / md) * move * dt; w.z += (mz / md) * move * dt; w.yaw = Math.atan2(mx, mz); w.phase += dt * move * 1.9;
-        // keep out of each other's way
-        for (const o of this.who) { if (o === w) continue; const ox = w.x - o.x, oz = w.z - o.z, od = Math.hypot(ox, oz); if (od < 0.8) { const k2 = od > 0.01 ? (0.8 - od) / od * 0.5 : 0; w.x += od > 0.01 ? ox * k2 : (this.R() - 0.5) * 0.4; w.z += od > 0.01 ? oz * k2 : (this.R() - 0.5) * 0.4; } }
+      // personal space: they steer apart from each other (a body's width and a bit) instead of stacking up
+      let sx = 0, sz = 0;
+      for (const o of this.who) {
+        if (o === w) continue;
+        const ox = w.x - o.x, oz = w.z - o.z, od2 = ox * ox + oz * oz;
+        if (od2 > 2.56) continue;
+        if (od2 < 1e-4) { sx += this.R() - 0.5; sz += this.R() - 0.5; continue; }
+        const od = Math.sqrt(od2), f = (1.6 - od) / 1.6; sx += (ox / od) * f; sz += (oz / od) * f;
+      }
+      if (!w.mad && !w.quit) { sx = 0; sz = 0; } // hanging out together is fine
+      let wx = sx * 3, wz = sz * 3;
+      if (move > 0) { const mx = tx - w.x, mz = tz - w.z, md = Math.hypot(mx, mz) || 1; wx += (mx / md) * move; wz += (mz / md) * move; }
+      // they ease into a run and out of it
+      w.vx = (w.vx ?? 0) + (wx - (w.vx ?? 0)) * Math.min(1, dt * 7); w.vz = (w.vz ?? 0) + (wz - (w.vz ?? 0)) * Math.min(1, dt * 7);
+      const wv = Math.hypot(w.vx, w.vz);
+      if (wv > 0.05) {
+        w.x += w.vx * dt; w.z += w.vz * dt; w.phase += dt * wv * 1.9;
+        // still a hard floor: never inside each other
+        for (const o of this.who) { if (o === w) continue; const ox = w.x - o.x, oz = w.z - o.z, od = Math.hypot(ox, oz); if (od < 0.8 && od > 0.01) { const k2 = (0.8 - od) / od * 0.5; w.x += ox * k2; w.z += oz * k2; } }
         this.C.resolve(w, 0.4);
+      }
+      move = wv;
+      if (face || wv > 0.3) {
+        // facing: at Mane while they square up to him, else the way they're going; turning, not snapping
+        let dy = (face ? Math.atan2(dx, dz) : Math.atan2(w.vx, w.vz)) - w.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+        w.yaw += dy * Math.min(1, dt * 9);
       } else if (!w.mad && !w.quit) {
         // hanging out: face Mane when he's close, otherwise each other
         w.yaw += (Math.atan2(dx, dz) - w.yaw) * Math.min(1, dt * (d < 15 ? 2 : 0.2));
