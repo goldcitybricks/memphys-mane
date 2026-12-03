@@ -36,7 +36,7 @@ export function kickStep(c: Car, dt: number, solid?: (p: { x: number; z: number 
 }
 
 export type PedKind = 'resident' | 'skater' | 'fan';
-export interface Ped { rx?: Reaction; kind: PedKind; rig: Rig; road: Road; side: 1 | -1; t: number; dir: 1 | -1; speed: number; x: number; z: number; yaw: number; hop: number; hopX: number; hopZ: number; phase: number; say: number; wet: number; flee: number; down: number; knX: number; knZ: number; pace?: number; jost?: number; jx?: number; jz?: number }
+export interface Ped { rx?: Reaction; kind: PedKind; rig: Rig; road: Road; side: 1 | -1; t: number; dir: 1 | -1; speed: number; x: number; z: number; yaw: number; hop: number; hopX: number; hopZ: number; phase: number; say: number; wet: number; flee: number; down: number; knX: number; knZ: number; pace?: number; jost?: number; jx?: number; jz?: number; jolt?: number }
 
 const R = rng(240);
 // ---- feel: people have weight too. They turn at a walking pace instead of snapping round a corner, ease up to a
@@ -185,6 +185,15 @@ export class Traffic {
     // the Memphis people each take a slap their own way (reactions.ts)
     if (canReact(p.rig)) { clearReaction(p.rig); p.rx = startReaction(p.rig, hit, fromX, fromZ, p.x, p.z, p.yaw); p.down = p.rx.dur; }
   }
+  // hit again while they're down (a kick, the bat, a stream): they stay down at least `secs` longer and jolt with it.
+  // False when they aren't down
+  pile(p: Ped, secs: number) {
+    if (p.down <= 0) return false;
+    if (p.rx) { const add = Math.max(0, secs + 0.8 - p.down); p.down += add; p.rx.dur += add; }
+    else p.down = Math.min(KNOCK - 0.55, Math.max(p.down, secs + 0.8)); // (the old people: never back into the fall)
+    p.jolt = 0.28;
+    return true;
+  }
   // soaked: a stream from a blaster, or a big splash (a balloon, a bucket, anything that bursts)
   drench(p: Ped, hit: 'spray' | 'splash', fromX: number, fromZ: number) {
     if (p.down > 0) return;
@@ -211,18 +220,29 @@ export class Traffic {
     if (p.rx) {
       const y = poseReaction(p.rig, p.rx, p, dt);
       p.rig.root.position.x = p.x; p.rig.root.position.z = p.z; p.rig.root.rotation.y = y;
+      this.joltStep(p, dt);
       if (p.down <= 0) { clearReaction(p.rig); p.flee = p.rx.flee; p.rx = undefined; this.onUp(p); }
       return;
     }
+    this.joltStep(p, dt);
     const e = KNOCK - p.down;
     let tilt: number;
     if (e < 0.35) { const k = e / 0.35; tilt = -1.45 * k * k; p.x += p.knX * dt * 3; p.z += p.knZ * dt * 3; setPose(p.rig, 'flinch'); }
     else if (e < 1.8) { tilt = -1.45 + (e < 0.55 ? Math.sin(((e - 0.35) / 0.2) * Math.PI) * 0.18 : 0); setPose(p.rig, 'walk'); walkSkinnedOrStill(p.rig); p.rig.armL.rotation.x = -2.7 + Math.sin(e * 9) * 0.25; p.rig.armR.rotation.x = -2.7 - Math.sin(e * 9) * 0.25; }
     else { const k = Math.min(1, (e - 1.8) / 0.8); tilt = -1.45 * (1 - k) * (1 - k); p.rig.armL.rotation.x = p.rig.armR.rotation.x = -0.6 * (1 - k); }
     p.rig.body.rotation.x = tilt;
-    p.rig.body.position.y = 0.14 * (-tilt / 1.45);
+    p.rig.body.position.y = 0.14 * (-tilt / 1.45) + this.joltY(p);
     p.rig.root.position.set(p.x, 0, p.z); p.rig.root.rotation.y = p.yaw;
     if (p.down <= 0) { p.rig.body.rotation.x = 0; p.rig.body.position.y = 0; p.rig.armL.rotation.x = p.rig.armR.rotation.x = 0; p.flee = 2.5; this.onUp(p); }
+  }
+  // the jolt of a hit on the ground: a bounce and a curl
+  private joltY(p: Ped) { return p.jolt && p.jolt > 0 ? Math.sin((p.jolt / 0.28) * Math.PI) * 0.09 : 0; }
+  private joltStep(p: Ped, dt: number) {
+    if (!p.jolt || p.jolt <= 0) return;
+    p.jolt -= dt;
+    const k = Math.sin((Math.max(0, p.jolt) / 0.28) * Math.PI);
+    if (p.rx) { p.rig.body.position.y += k * 0.09; p.rig.body.rotation.z += k * 0.25; p.rig.legL.rotation.x -= k * 0.6; p.rig.legR.rotation.x -= k * 0.5; }
+    else p.rig.body.rotation.z = k * 0.25; // (the old people's pose isn't redone each frame: set, not added)
   }
   remove(c: Car) { const i = this.cars.indexOf(c); if (i >= 0) this.cars.splice(i, 1); }
   addPed(rig: Rig, road: Road, side: 1 | -1, x: number, z: number) {
