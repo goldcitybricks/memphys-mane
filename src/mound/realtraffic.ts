@@ -19,7 +19,10 @@ const SW = 2.6; // sidewalk width, as drawn by the real map
 const VMAX = [0, 15, 13.5, 12, 10, 6, 0];
 
 interface Lane { ri: number; dr: 1 | -1; s: number } // a road, which way along it, and how far along
-type RCar = Car & Lane & { off: number };
+type RCar = Car & Lane & { off: number; wild?: number; crashT?: number };
+// NPCs going wild: now and then a driver near you floors it, runs the lights and doesn't yield, and if it hits
+// somebody, that's a wreck (both cars knocked spinning, a crunch, the drivers sitting there shaken)
+export interface Wreck { x: number; z: number; sp: number; a: Car; b: Car }
 type RPed = Ped & Lane & { lat?: number; waitT?: number };
 // something solid people walk around: a car's footprint (center, heading, half length, half width)
 export interface Solid { x: number; z: number; yaw: number; hl: number; hw: number }
@@ -161,10 +164,10 @@ export class RealTraffic extends Traffic implements StreetNav {
         }
     return best;
   }
-  path(fx: number, fz: number, tx: number, tz: number): Pt[] {
-    const s = this.nearestNode(fx, fz), g = this.nearestNode(tx, tz);
-    if (s < 0 || g < 0) return [];
-    if (s === g) return [{ x: this.D.nodes[g * 2], z: this.D.nodes[g * 2 + 1] }];
+  // the streets from junction s to junction g: the points to drive through, and how long the way is (or null)
+  private astar(s: number, g: number, tx: number, tz: number): { pts: Pt[]; cost: number } | null {
+    if (s < 0 || g < 0) return null;
+    if (s === g) return { pts: [{ x: this.D.nodes[g * 2], z: this.D.nodes[g * 2 + 1] }], cost: 0 };
     const N = this.D.nodes, gx = N[g * 2], gz = N[g * 2 + 1];
     const dist = new Map<number, number>([[s, 0]]), prev = new Map<number, number>(); // node → road taken to get here
     const heap: [number, number][] = [[Math.hypot(N[s * 2] - gx, N[s * 2 + 1] - gz), s]];
@@ -182,7 +185,7 @@ export class RealTraffic extends Traffic implements StreetNav {
         if (nd < (dist.get(v) ?? Infinity)) { dist.set(v, nd); prev.set(v, ri); push(nd + Math.hypot(N[v * 2] - gx, N[v * 2 + 1] - gz), v); }
       }
     }
-    if (!found) return [{ x: tx, z: tz }];
+    if (!found) return null;
     const roads: [number, number][] = []; // [road, the node we left it from]
     for (let n = g; n !== s;) { const ri = prev.get(n)!; const r = this.D.roads[ri]; const from = r.a === n ? r.b : r.a; roads.unshift([ri, from]); n = from; }
     const out: Pt[] = [];
@@ -190,6 +193,48 @@ export class RealTraffic extends Traffic implements StreetNav {
       const p = this.D.roads[ri].p, fwd = this.D.roads[ri].a === from, n = p.length / 2;
       for (let k = 1; k < n; k++) { const i = fwd ? k : n - 1 - k; out.push({ x: p[i * 2], z: p[i * 2 + 1] }); }
     }
+    return { pts: out, cost: dist.get(g)! };
+  }
+  // the nearest drivable street to a spot: which road, which piece of it, how far along that piece, how far off it
+  private nearestRoad(x: number, z: number): { ri: number; k: number; t: number; d: number } | null {
+    let best: { ri: number; k: number; t: number; d: number } | null = null;
+    const seen = new Set<number>();
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const l of this.grid.get((Math.floor(x / 100) + i) * 1000 + Math.floor(z / 100) + j) ?? []) {
+      if (seen.has(l.ri)) continue; seen.add(l.ri);
+      const p = this.D.roads[l.ri].p;
+      for (let k = 0; k + 3 < p.length; k += 2) {
+        const ex = p[k + 2] - p[k], ez = p[k + 3] - p[k + 1], l2 = ex * ex + ez * ez || 1;
+        const t = Math.max(0, Math.min(1, ((x - p[k]) * ex + (z - p[k + 1]) * ez) / l2)), d = Math.hypot(p[k] + ex * t - x, p[k + 1] + ez * t - z);
+        if (!best || d < best.d) best = { ri: l.ri, k: k / 2, t, d };
+      }
+    }
+    return best;
+  }
+  path(fx: number, fz: number, tx: number, tz: number): Pt[] {
+    const g = this.nearestNode(tx, tz);
+    // start on the street we're on, whichever way along it is shorter: from the nearest junction as the crow flies
+    // the way could start across a building (a cruiser on a side street then drove into the wall, backed up, and
+    // drove into it again)
+    const near = this.nearestRoad(fx, fz);
+    if (near && near.d < 30) {
+      const r = this.D.roads[near.ri], p = r.p, n = p.length / 2, L = this.len[near.ri];
+      const at = L[near.k] + (L[near.k + 1] - L[near.k]) * near.t;
+      let bestPts: Pt[] | null = null, bestCost = Infinity;
+      for (const toB of [true, false]) {
+        if (r.o && !toB) continue; // one way
+        const res = this.astar(toB ? r.b : r.a, g, tx, tz); if (!res) continue;
+        const cost = (toB ? L[n - 1] - at : at) + res.cost;
+        if (cost >= bestCost) continue;
+        const lead: Pt[] = [];
+        if (toB) for (let i = near.k + 1; i < n; i++) lead.push({ x: p[i * 2], z: p[i * 2 + 1] });
+        else for (let i = near.k; i >= 0; i--) lead.push({ x: p[i * 2], z: p[i * 2 + 1] });
+        bestCost = cost; bestPts = [...lead, ...res.pts];
+      }
+      if (bestPts) return bestPts.length ? bestPts : [{ x: tx, z: tz }];
+    }
+    const s0 = this.nearestNode(fx, fz), res = this.astar(s0, g, tx, tz);
+    if (!res) return g < 0 || s0 < 0 ? [] : [{ x: tx, z: tz }];
+    const out = res.pts;
     // start from the point after the closest one, so nobody turns back for a corner they've already passed
     let ci = 0, cd = Infinity;
     for (let i = 0; i < Math.min(out.length, 40); i++) { const d = (out[i].x - fx) ** 2 + (out[i].z - fz) ** 2; if (d < cd) { cd = d; ci = i; } }
@@ -298,11 +343,25 @@ export class RealTraffic extends Traffic implements StreetNav {
     return { ri: pickI, dr: r.a === node ? 1 : -1, s: 0 };
   }
 
+  /** a wreck between two cars in traffic (main.ts plays it: the crunch, the smoke, the drivers yelling) */
+  onWreck?: (w: Wreck) => void;
+  /** a driver just went wild (main.ts can put a line over it) */
+  onWild?: (c: Car) => void;
+  private wildT = 12 + R() * 10;
   override update(dt: number, others: { x: number; z: number; r: number }[], onHonk: (c: Car) => void, onDodge: (p: Ped) => void, threat: { x: number; z: number; vx: number; vz: number } | null, sirens: { x: number; z: number; yaw: number }[] = []) {
     const now = performance.now();
     const far2 = (this.carR[1] + 40) ** 2;
+    // every so often one driver in sight loses it for a while
+    this.wildT -= dt;
+    if (this.wildT <= 0) {
+      this.wildT = 22 + R() * 25;
+      const cand = (this.cars as RCar[]).filter((c) => !c.wild && !c.kick && !(c.spill ?? 0) && c.hold <= 0 && !isTwo(c.model.style.kind) && c.speed > 4 && (c.x - this.fx) ** 2 + (c.z - this.fz) ** 2 < 140 * 140 && (c.x - this.fx) ** 2 + (c.z - this.fz) ** 2 > 25 * 25);
+      if (cand.length) { const c = cand[Math.floor(R() * cand.length)]; c.wild = 14 + R() * 8; this.onWild?.(c); }
+    }
     for (const c0 of this.cars) {
       const c = c0 as RCar;
+      if (c.wild) { c.wild = Math.max(0, c.wild - dt); if (c.kick) c.wild = 0; }
+      if (c.crashT) c.crashT = Math.max(0, c.crashT - dt);
       // fell far behind Mane: move it to a street up ahead
       if (c.hold <= 0 && !(c.spill ?? 0) && (c.x - this.fx) ** 2 + (c.z - this.fz) ** 2 > far2) {
         const l = this.pick(this.grid, this.fx, this.fz, this.carR[1] * 0.42, this.carR[1]);
@@ -340,7 +399,8 @@ export class RealTraffic extends Traffic implements StreetNav {
         const dx = x - c.x, dz = z - c.z;
         if (dx * dx + dz * dz > 900) return;
         const ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx);
-        if (ahead > 0 && ahead - cl - ol < 2.2 + c.speed * 0.55 && side < cw + r + 0.25) blocked = true;
+        // (a wild driver tailgates: it leaves itself no room, so when the car ahead stops it's into its trunk)
+        if (ahead > 0 && ahead - cl - ol < ((c as RCar).wild ? 0.3 + c.speed * 0.08 : 2.2 + c.speed * 0.55) && side < cw + r + 0.25) blocked = true;
       };
       const rc0 = c as RCar & { wait?: number };
       for (const o of others) check(o.x, o.z, Math.max(0.3, o.r), Math.max(0.3, o.r));
@@ -364,6 +424,7 @@ export class RealTraffic extends Traffic implements StreetNav {
         // jammed in a junction too long (three or four cars each waiting on the next): nose on through the cross
         // traffic; anything it touches is backed off by unstack
         if ((rc0.wait ?? 0) > 7 && dot < 0.85) continue;
+        if (rc0.wild && dot < 0.5) continue; // gone wild: cross traffic can get out of the way
         if (dot < 0.5) {
           // crossing paths: if each is in the other's way, the one that's waited longer goes first (then the lower
           // number) and the other holds; if they touch anyway, the one holding is the one backed off (unstack)
@@ -378,7 +439,8 @@ export class RealTraffic extends Traffic implements StreetNav {
       const endNode = c.dr > 0 ? road.b : road.a;
       let limit = c.max;
       if (this.drive[endNode].length >= 3 && left < 25) limit = Math.min(limit, 5 + left * 0.35);
-      if (this.ctl && left < 45) {
+      if (rc0.wild) limit = c.max * 1.55; // and the lights, the stop signs and the corners mean nothing to it
+      else if (this.ctl && left < 45) {
         // hold the line a few meters back from the middle of the junction (behind the crosswalk)
         const line = Math.max(5, ...this.drive[endNode].filter((q) => q !== c.ri).map((q) => this.D.roads[q].w / 2)) + 2.5, toLine = left - line;
         const st = this.ctl.light(endNode, fx, fz);
@@ -532,6 +594,19 @@ export class RealTraffic extends Traffic implements StreetNav {
       const a = cs[i], b = cs[j];
       if ((a.x - b.x) ** 2 + (a.z - b.z) ** 2 > 100) continue;
       const pen = overlap(a, b); if (pen <= 0) continue;
+      // a wild driver into somebody at speed: a wreck. Each car takes a shove from the other's momentum and spins
+      // off its lane, then the two sit there a few seconds before limping on
+      if ((a.wild || b.wild) && !a.crashT && !b.crashT && !a.kick && !b.kick && a.speed + b.speed > 5) {
+        const avx = Math.sin(a.yaw) * a.speed, avz = Math.cos(a.yaw) * a.speed, bvx = Math.sin(b.yaw) * b.speed, bvz = Math.cos(b.yaw) * b.speed;
+        const rvx = avx - bvx, rvz = avz - bvz, sp = Math.hypot(rvx, rvz);
+        const [ux, uz] = sepAxis(a, b), sg = (b.x - a.x) * ux + (b.z - a.z) * uz >= 0 ? 1 : -1;
+        const hitA = { vx: (avx + bvx) * 0.5 - ux * sg * (2 + sp * 0.15), vz: (avz + bvz) * 0.5 - uz * sg * (2 + sp * 0.15) };
+        const hitB = { vx: (avx + bvx) * 0.5 + ux * sg * (2 + sp * 0.15), vz: (avz + bvz) * 0.5 + uz * sg * (2 + sp * 0.15) };
+        const spin = () => (R() < 0.5 ? -1 : 1) * (1.2 + Math.min(3, sp * 0.18));
+        a.kick = { ...hitA, w: spin(), t: 1.4 }; b.kick = { ...hitB, w: spin(), t: 1.4 };
+        for (const c of [a, b]) { c.speed = 0; c.hold = 3.5 + R() * 2.5; c.crashT = 10; c.wild = 0; c.bump = 0.6; }
+        this.onWreck?.({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, sp, a, b });
+      }
       // the one behind is the one that has the other in front of it (if both or neither, the later one gives way)
       const aSees = (b.x - a.x) * Math.sin(a.yaw) + (b.z - a.z) * Math.cos(a.yaw) > 0, bSees = (a.x - b.x) * Math.sin(b.yaw) + (a.z - b.z) * Math.cos(b.yaw) > 0;
       const back = aSees && !bSees ? a : bSees && !aSees ? b : this.first(a, b) ? b : a;

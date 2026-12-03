@@ -25,6 +25,7 @@ export interface Unit {
   lights: THREE.MeshBasicMaterial[]; officer: Officer | null; parked: boolean; born: number; spray: number; leave: boolean;
   path: { x: number; z: number }[]; pathAt: number;
   near?: boolean;
+  seeT?: number; // how long the line to you has been clear (+) or blocked (-): a pole or a corner flicking it doesn't flip the plan
   revN?: number; // times it's had to back up and try again // close enough to drive straight at you (with some give, so it doesn't flip back and forth)
 }
 export interface HeatHooks {
@@ -380,6 +381,32 @@ export class Heat {
     return !s.inCar && Math.hypot(s.x - o.x, s.z - o.z) < 1.25 ? 'close' : null;
   }
 
+  // a point `look` m along the unit's path past the nearest point on it (dropping what's behind); off the road it
+  // heads for the nearest point on the path first
+  private pursue(u: Unit, look: number): { x: number; z: number } | null {
+    const P = u.path; if (!P.length) return null;
+    const pts = [{ x: u.x, z: u.z }, ...P];
+    let best = Infinity, bi = 0, bt = 0;
+    for (let i = 1; i < Math.min(pts.length - 1, 12); i++) {
+      const a = pts[i], b = pts[i + 1], ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1;
+      const t = Math.max(0, Math.min(1, ((u.x - a.x) * ex + (u.z - a.z) * ez) / l2)), d = Math.hypot(a.x + ex * t - u.x, a.z + ez * t - u.z);
+      if (d < best) { best = d; bi = i; bt = t; }
+    }
+    if (P.length === 1) return Math.hypot(P[0].x - u.x, P[0].z - u.z) > 4 ? P[0] : null;
+    // drop the points already passed
+    for (let k = 1; k < bi; k++) P.shift();
+    const i0 = 0;
+    let rem = look, a = P[i0], b = P[i0 + 1], t = bt;
+    if (best > 10) return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
+    for (let i = i0; i < P.length - 1; i++) {
+      a = P[i]; b = P[i + 1];
+      const L = Math.hypot(b.x - a.x, b.z - a.z), left = L * (1 - t);
+      if (rem <= left) { const f = t + rem / (L || 1); return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f }; }
+      rem -= left; t = 0;
+    }
+    return P[P.length - 1];
+  }
+
   // drive a unit after you: along the streets when you're far, straight at you when you're close
   private drive(u: Unit, s: Suspect, d: number, dt: number) {
     let hit = false;
@@ -391,7 +418,11 @@ export class Heat {
     // sitting right at the line doesn't swap targets every frame (that was the back-and-forth shudder)
     // and only with a clear run at you: with a building in between they keep to the streets, instead of nosing
     // into the wall, backing up and trying again (that was the other back-and-forth)
-    u.near = !u.leave && d < (u.near ? 38 : 28) && this.C.ray(u.x, 1, u.z, s.x, 1, s.z, 0.6) >= 1;
+    // (the line of sight is held for a beat before the plan changes: a car or a corner flicking it on and off every
+    // other frame swung the unit between the street and straight at you, the side-to-side shimmy in a chase)
+    const clear = d < 40 && this.C.ray(u.x, 1, u.z, s.x, 1, s.z, 0.6) >= 1;
+    u.seeT = clear ? Math.max(0, u.seeT ?? 0) + dt : Math.min(0, u.seeT ?? 0) - dt;
+    u.near = !u.leave && d < (u.near ? 38 : 28) && (u.near ? (u.seeT ?? 0) > -0.6 : (u.seeT ?? 0) > 0.3);
     if (!u.near) {
       // follow the streets: work out the corners to go through every so often, then drive corner to corner
       const now = performance.now();
@@ -404,9 +435,11 @@ export class Heat {
           u.path = route(fr, u.x, u.z, tr, tx, tz);
         }
       }
-      while (u.path.length > 1 && Math.hypot(u.path[0].x - u.x, u.path[0].z - u.z) < 6) u.path.shift();
-      const nx = u.path[0];
-      if (nx && Math.hypot(nx.x - u.x, nx.z - u.z) > 4) { tx = nx.x; tz = nx.z; }
+      // follow the line of the street, not corner to corner: find where we are along the path and aim a little way
+      // further down it (further the faster we go). Aiming at each corner point in turn swung the nose across as each
+      // one came up (and at one behind a building, into the wall over and over)
+      const pt = this.pursue(u, 7 + Math.abs(u.v) * 0.45);
+      if (pt) { tx = pt.x; tz = pt.z; }
     } else if (!s.inCar) {
       // close to you on foot: ease down and pull up so the officer can get out
       want = Math.min(0.4, Math.max(0, (d - 14) / 6) * 0.4);
@@ -454,10 +487,13 @@ export class Heat {
         if ((ddx * fx + ddz * fz) * Math.sign(u.v || 1) < 0) u.v *= Math.exp(-dt * 10); // pushed back: it gives way
       }
     }
-    // and out of the traffic
+    // and out of the traffic: a car right ahead is braked for, not driven into; one that's touching is eased off
+    // (a hard shove every frame threw the cruiser sideways, a jitter)
     for (const o of s.obstacles) {
       const ddx = u.x - o.x, ddz = u.z - o.z, dd = Math.hypot(ddx, ddz);
-      if (dd < 3.2 && dd > 0.01) { u.x += (ddx / dd) * (3.2 - dd) * 0.6; u.z += (ddz / dd) * (3.2 - dd) * 0.6; hit = true; }
+      const ahead = -(ddx * fx + ddz * fz) * Math.sign(u.v || 1);
+      if (ahead > 0 && ahead < 9 && Math.abs(ddx * fz - ddz * fx) < 2.4) u.v *= Math.exp(-dt * 3);
+      if (dd < 3.2 && dd > 0.01) { const k = Math.min(1, dt * 8) * (3.2 - dd); u.x += (ddx / dd) * k; u.z += (ddz / dd) * k; hit = true; }
     }
     u.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, u.x)); u.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, u.z));
     if (hit) u.v *= Math.exp(-dt * 10); // contact bleeds speed off over time, not 40% a frame (a stop-go stutter)
@@ -467,7 +503,7 @@ export class Heat {
     else if (u.reverse <= 0 && want > 0.2 && moved < 1.2) {
       u.stuck += dt;
       if (u.stuck > 1.3) {
-        u.reverse = 1.1; u.stuck = 0; u.revN = (u.revN ?? 0) + 1;
+        u.reverse = 1.1; u.stuck = 0; u.revN = (u.revN ?? 0) + 1; u.pathAt = 0; // and work out a new way from where it ends up
         // wedged for good somewhere out of sight: it gives up (another one rolls in) instead of rocking there
         if (u.revN >= 3 && d > 60) u.leave = true;
       }

@@ -58,7 +58,11 @@ type Who = {
   mad: boolean; soaks: number; fireT: number; slapT: number; said: number; daze: number; quit: number; dive: number; diveX: number; diveZ: number;
   armed: boolean; born: number; owner: boolean;
   vx?: number; vz?: number; // how they're moving (they ease into it and out of it)
+  foe?: number; // squaring off with another crew (a turf war): that crew's index
 };
+// a turf war: the home crew and a rival going at it on the corner, nothing to do with Mane (unless he joins in)
+const RUMBLE = ['THIS IS OUR BLOCK!', 'Y\'ALL LOST?', 'WRONG SIDE OF TOWN!', 'GET OFF OUR CORNER!', 'SOAK \'EM!', 'NOT TODAY!'];
+const WON = ['AND STAY OUT!', 'THAT\'S WHAT I THOUGHT!', 'RUN BACK HOME!', 'OUR BLOCK!'];
 // the car Mane is in, or last drove
 export interface CrewCar { x: number; z: number; yaw: number; v: number; model: CarModel }
 export interface CrewState { mode: 'foot' | 'car' | 'board'; x: number; z: number; yaw: number; car: CrewCar; maneMode: boolean }
@@ -84,6 +88,7 @@ export class Crews {
   beef = new Map<number, number>(); // crew -> when they stop being mad (ms)
   private tagged = new WeakSet<object>();
   private spawnT = 1;
+  private rumbleT = 25;
   private lastZone = '';
   private warned = new Map<number, number>();
   private badge: HTMLDivElement;
@@ -202,6 +207,33 @@ export class Crews {
       }
     }
 
+    // now and then, on a crew's turf, a rival crew rolls up on their corner and they go at it with each other
+    this.rumbleT -= dt;
+    if (this.rumbleT <= 0) {
+      this.rumbleT = 70 + this.R() * 60;
+      if (turf >= 0 && !this.mad(turf, now) && !this.who.some((w) => w.foe !== undefined)) {
+        const fx = s.mode === 'car' ? Math.sin(s.car.yaw) : Math.sin(s.yaw), fz = s.mode === 'car' ? Math.cos(s.car.yaw) : Math.cos(s.yaw);
+        const p = this.spotNear(s.x, s.z, 26, 55, fx, fz);
+        if (p) {
+          const rival = (turf + 1 + Math.floor(this.R() * (CREWS.length - 1))) % CREWS.length;
+          const n = this.lowSpec ? 2 : 3;
+          for (let k = 0; k < n; k++) {
+            const a = (k / n) * Math.PI * 2;
+            for (const [c, side] of [[turf, -1], [rival, 1]] as const) {
+              const x = p.x + side * 5 + Math.cos(a) * 1.4, z = p.z + Math.sin(a) * 1.4;
+              if (!this.C.free(x - 0.3, z - 0.3, x + 0.3, z + 0.3)) continue;
+              const w = this.member(c, x, z, false); w.foe = c === turf ? rival : turf;
+            }
+          }
+          const first = this.who.find((w) => w.foe !== undefined);
+          if (first) {
+            H.toast('TURF WAR', `${CREWS[rival].name} ROLLED UP ON ${CREWS[turf].short} IN ${zone}. STAY OUT OF IT... OR DON'T`, 2600);
+            H.say(CREWS[turf].name, RUMBLE[Math.floor(this.R() * RUMBLE.length)], () => new THREE.Vector3(first.x, 2.4, first.z), 2000);
+          }
+        }
+      }
+    }
+
     const ax = s.mode === 'car' ? s.car.x : s.x, az = s.mode === 'car' ? s.car.z : s.z;
     let chasing = -2;
     for (let i = this.who.length - 1; i >= 0; i--) {
@@ -228,8 +260,35 @@ export class Crews {
         continue;
       }
       if (w.daze > 0) { w.daze -= dt; w.rig.root.rotation.z = Math.sin(now / 60) * 0.1; animateWalk(w.rig, w.phase, 0, 0.04); if (w.daze <= 0) w.rig.root.rotation.z = 0; continue; }
-      let move = 0, tx = w.x, tz = w.z, face = false;
+      let move = 0, tx = w.x, tz = w.z, face = false, dx2 = dx, dz2 = dz; // (dx2, dz2): who they square up to
+      // in a turf war (and not after Mane): the nearest one of the other crew still standing is the target
+      let foe: Who | null = null;
+      if (w.foe !== undefined && !w.mad && !w.quit) {
+        let fd = 45;
+        for (const o of this.who) if (o.crew === w.foe && !o.quit && o.dive <= 0) { const od = Math.hypot(o.x - w.x, o.z - w.z); if (od < fd) { fd = od; foe = o; } }
+        if (!foe) {
+          // the other side's all soaked or gone: the war's over, the winners crow about it
+          if (!this.who.some((o) => o.crew === w.foe && !o.quit) && now > w.said) { w.said = now + 9000; H.say(k.name, WON[Math.floor(this.R() * WON.length)], () => new THREE.Vector3(w.x, 2.4, w.z), 1800); }
+          w.foe = undefined;
+        }
+      }
       if (w.quit) { tx = w.x - dx; tz = w.z - dz; move = 2.4; } // walking off, the other way
+      else if (foe) {
+        const fx = foe.x - w.x, fz = foe.z - w.z, fd = Math.hypot(fx, fz) || 1, want = w.armed ? 4.5 + ((w.born % 997) / 997) * 2.5 : 1.1;
+        if (fd > want + 0.6) { tx = foe.x - (fx / fd) * want; tz = foe.z - (fz / fd) * want; move = fd > want + 3 ? 5.6 : 3; }
+        else if (w.armed) { const sg = w.born % 2 ? 1 : -1; tx = w.x + (fz / fd) * sg; tz = w.z - (fx / fd) * sg; move = 1.1; }
+        face = true;
+        w.fireT -= dt; w.slapT -= dt;
+        if (w.armed && fd < 14 && fd > 1.2) {
+          if (w.fireT <= 0) { w.fireT = 0.08; H.spray(w.x + (fx / fd) * 0.6, 1.3, w.z + (fz / fd) * 0.6, fx / fd, (0.95 - 1.3) / fd + 4.9 * fd / (24 * 24), fz / fd, 24); if (this.R() < 0.06) H.sfx('spray', 0.15, 1.2); }
+          this.brawl(foe, dt * 2.2 * Math.max(0.2, 1 - fd / 14));
+        } else if (fd < 1.5 && w.slapT <= 0) {
+          w.slapT = 1.1; w.rig.armR.rotation.x = -1.9; if (d < 30) H.sfx('tonk', 0.4, 0.9 + this.R() * 0.2);
+          foe.dive = 0.4; foe.diveX = (fx / fd) * 4; foe.diveZ = (fz / fd) * 4; this.brawl(foe, 5);
+        }
+        if (now > w.said && d < 50 && this.R() < 0.02) { w.said = now + 5000 + this.R() * 4000; H.say(k.name, RUMBLE[Math.floor(this.R() * RUMBLE.length)], () => new THREE.Vector3(w.x, 2.4, w.z), 1600); }
+        dx2 = fx; dz2 = fz;
+      }
       else if (w.mad) {
         if (w.crew >= 0) chasing = w.crew; else if (chasing === -2) chasing = -1;
         if (s.mode === 'car') { if (d > 24) { tx = ax; tz = az; move = 4.5; } }
@@ -301,14 +360,14 @@ export class Crews {
       move = wv;
       if (face || wv > 0.3) {
         // facing: at Mane while they square up to him, else the way they're going; turning, not snapping
-        let dy = (face ? Math.atan2(dx, dz) : Math.atan2(w.vx, w.vz)) - w.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+        let dy = (face ? Math.atan2(dx2, dz2) : Math.atan2(w.vx, w.vz)) - w.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
         w.yaw += dy * Math.min(1, dt * 9);
       } else if (!w.mad && !w.quit) {
         // hanging out: face Mane when he's close, otherwise each other
         w.yaw += (Math.atan2(dx, dz) - w.yaw) * Math.min(1, dt * (d < 15 ? 2 : 0.2));
       }
       animateWalk(w.rig, w.phase, move > 0 ? Math.min(1.3, move / 4.5) : 0, 0.04);
-      if (w.mad && w.armed) w.rig.armR.rotation.x = -Math.PI / 2;
+      if ((w.mad || foe) && w.armed) w.rig.armR.rotation.x = -Math.PI / 2;
       w.rig.root.position.set(w.x, 0, w.z); w.rig.root.rotation.y = w.yaw;
     }
     // the badge: who's after you
@@ -347,6 +406,7 @@ export class Crews {
     if (w.quit) return;
     H.wet(w.rig);
     w.soaks += n;
+    w.foe = undefined; // Mane joined in: now it's him they want
     // soaking a member starts it with the whole crew
     if (w.crew >= 0 && !w.owner) { this.beef.set(w.crew, Math.max(this.beef.get(w.crew) ?? 0, now + 40000)); w.mad = true; }
     else w.mad = true;
@@ -361,6 +421,17 @@ export class Crews {
     } else if (Math.floor(w.soaks / 8) > Math.floor((w.soaks - n) / 8)) w.daze = 1.1; // wiping their eyes
   }
 
+  // one crew member soaking another in a turf war: enough of it and they give up and walk off
+  private brawl(w: Who, n: number) {
+    if (w.quit) return;
+    const before = w.soaks; w.soaks += n;
+    if (Math.floor(w.soaks / 6) > Math.floor(before / 6)) this.hooks.wet(w.rig);
+    if (w.soaks >= 24) {
+      w.quit = performance.now(); w.foe = undefined;
+      const k = w.crew >= 0 ? CREWS[w.crew] : OWNER;
+      this.hooks.say(k.name, k.quit[Math.floor(this.R() * k.quit.length)], () => new THREE.Vector3(w.x, 2.4, w.z), 1800);
+    } else if (Math.floor(w.soaks / 8) > Math.floor(before / 8)) w.daze = 0.9;
+  }
   // drop everyone (respawn, busted, new session)
   clear() { for (const w of [...this.who]) this.remove(w); this.beef.clear(); this.badge.style.display = 'none'; }
   get count() { return this.who.length; }

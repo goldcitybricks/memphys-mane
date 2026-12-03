@@ -255,6 +255,21 @@ async function boot() {
   // on the real map, a crowd of cars and walkers is kept busy around Mane on the real streets
   const realTraffic = REAL && realData ? new RealTraffic(scene, realData, lowSpec ? 32 : 64, lowSpec ? 40 : 76, dress, lowSpec, world.playerSpawn, C) : null;
   const traffic: Traffic = realTraffic ?? new Traffic(scene, lowSpec ? 12 : 20, lowSpec ? 24 : 40, dress);
+  // NPCs going wild: a driver that loses it, and the wreck when it finds somebody
+  if (realTraffic) {
+    const WILD = ['OUT THE WAY!', 'I\'M LATE, I\'M LATE!', 'MOVE IT!', 'GREEN MEANS GO!'];
+    const WRECKED = ['YOU SEE THAT LIGHT?!', 'MY CAR!', 'WHO TAUGHT YOU TO DRIVE?!', 'I\'M CALLING MY COUSIN!', 'ARE YOU SERIOUS RIGHT NOW?!', 'THAT WAS A RED!'];
+    realTraffic.onWild = (c) => { if (Math.hypot(c.x - P.x, c.z - P.z) < 90) say('DRIVER', WILD[Math.floor(Math.random() * WILD.length)], () => new THREE.Vector3(c.x, 2.4, c.z), 1800); };
+    realTraffic.onWreck = (w) => {
+      const d = Math.hypot(w.x - (mode === 'car' ? cur.x : P.x), w.z - (mode === 'car' ? cur.z : P.z));
+      if (d > 160) return;
+      Sound.sfx('crash', Math.max(0.12, Math.min(0.8, 0.25 + w.sp * 0.03) * (1 - d / 180)), 0.8 + Math.random() * 0.3);
+      shake = Math.max(shake, Math.max(0, 0.35 - d * 0.012));
+      footDust(w.x, w.z, 1.6, 8);
+      const c = Math.random() < 0.5 ? w.a : w.b;
+      setTimeout(() => say('DRIVER', WRECKED[Math.floor(Math.random() * WRECKED.length)], () => new THREE.Vector3(c.x, 2.4, c.z), 2200), 700);
+    };
+  }
   // each cast member walks at the pace of how they get around (a runner runs, a cart goes slow)
   for (const p of traffic.peds) { const c = CAST_BY_ID.get(p.rig.root.userData.cast); if (c) p.speed = speedOf(c.move, Math.random); }
   // recast someone for where they are now and the hour, unless who they are already fits (then they stay the same
@@ -2576,6 +2591,7 @@ async function boot() {
     }
   }
   let troTag: THREE.Sprite | null = null;
+  let troBell = 0;
   function trolleyStep(dt: number) {
     if (!trolley) return;
     const riding = mode === 'car' && cur === trolley;
@@ -2598,12 +2614,22 @@ async function boot() {
       if (tro.held > 8 && tro.held - dt <= 8) Sound.sfx('ding', 0.4, 1.1);
       // somebody who won't get off the track gets the bell over and over, but the trolley never rolls into a person
       if (person && tro.held > 8 && Math.floor(tro.held / 4) !== Math.floor((tro.held - dt) / 4)) Sound.sfx('ding', 0.35, 1.1);
-      // after the bell they step off the track, to whichever side they're nearer
-      if (person && tro.held > 6) for (const p of traffic.peds) {
-        if (!p.rig.root.visible || p.down > 0 || !ahead(p.x, p.z, 1.9)) continue;
-        const sd = (p.x - trolley.x) * fz - (p.z - trolley.z) * fx, ss = Math.sign(sd) || 1, k = 1.6 * dt;
-        p.x += fz * ss * k; p.z -= fx * ss * k; p.rig.root.position.x = p.x; p.rig.root.position.z = p.z;
+      // people see it coming: anybody on the track in the next block steps off it, to whichever side they're nearer,
+      // briskly (a quick hop clear when it's right on them), with a ding of the bell to tell them. They used to
+      // stand there until the trolley had sat waiting on them for six seconds
+      let clearing = false;
+      for (const p of traffic.peds) {
+        if (!p.rig.root.visible || p.down > 0 || p.hop > 0) continue;
+        const dx = p.x - trolley.x, dz = p.z - trolley.z, f = dx * fx + dz * fz, sd = dx * fz - dz * fx;
+        if (f < 0 || f > 22 || Math.abs(sd) > 2.4) continue;
+        clearing = true;
+        const ss = Math.sign(sd) || 1;
+        if (f < 7 && Math.abs(sd) < 1.6 && tro.v > 1.5) { p.hop = 0.5; p.hopX = fz * ss * 5; p.hopZ = -fx * ss * 5; continue; }
+        const k = (person && tro.held > 2 ? 3.2 : 2.6) * dt;
+        p.x += fz * ss * k; p.z -= fx * ss * k; p.yaw = Math.atan2(fz * ss, -fx * ss); p.rig.root.rotation.y = p.yaw;
+        p.rig.root.position.x = p.x; p.rig.root.position.z = p.z;
       }
+      if (clearing && performance.now() > troBell) { troBell = performance.now() + 3500; Sound.sfx('ding', riding ? 0.4 : 0.25, 1.15); }
       const want = blocked && (tro.held < 8 || person) ? 0 : Math.min(tro.held > 8 ? 3 : 8, Math.max(1.2, d * 0.45));
       tro.v += Math.max(-6 * dt, Math.min(2 * dt, want - tro.v));
       const step = tro.v * dt;
@@ -4063,12 +4089,29 @@ async function boot() {
     // car it was (s: + nose, - tail) and, for another ride, how heavy it is, how it's moving and how to shove it
     const contacts: Contact[] = [];
     const cLift = liftOf(car.model.root, car.x, car.z);
+    // the walls: probes down the middle of the body, each as wide as the car (a narrower one left the corners free to
+    // cut into a building), and at speed in steps of under a meter, so a fast car can't skip past a wall's face and
+    // get pushed out the far side of a thin building
+    const probes = car.model.length > 9 ? [half, half / 3, -half / 3, -half] : car.model.length > 5.2 ? [half, 0, -half] : [half, -half];
+    const pr = two ? 0.5 : tiny ? 0.3 : Math.max(1.05, Math.min(1.3, car.model.width / 2 + 0.05));
+    if (!boat) {
+      const tx = car.x, tz = car.z, nSub = Math.min(8, Math.max(1, Math.ceil(Math.hypot(tx - ox, tz - oz) / 0.7)));
+      let bx = ox, bz = oz;
+      for (let k = 1; k <= nSub; k++) {
+        car.x = bx + (tx - ox) / nSub; car.z = bz + (tz - oz) / nSub;
+        let hitNow = false;
+        for (const s of probes) {
+          const p = { x: car.x + fx * s, z: car.z + fz * s };
+          // little street signs don't stop a ride: rolling through, it knocks them flat and keeps going (a bit slower)
+          if (!tiny && Math.abs(car.v) > 2.5 && car.y + cLift < 1.5) for (const sp of C.smash(p.x, p.z, two ? 0.5 : 1.05)) knockProp(sp, car);
+          const r = C.resolve(p, pr, car.y + cLift);
+          if (r.hit) { car.x += p.x - (car.x + fx * s); car.z += p.z - (car.z + fz * s); hit = true; hitNow = true; side = Math.max(side, 1 - Math.abs(r.nx * fx + r.nz * fz)); contacts.push({ nx: r.nx, nz: r.nz, s }); }
+        }
+        bx = car.x; bz = car.z;
+        if (hitNow) break; // into the wall: the rest of this frame's travel goes nowhere
+      }
+    }
     for (const s of car.model.length > 9 ? [half, 0, -half] : [half, -half]) {
-      const p = { x: car.x + fx * s, z: car.z + fz * s };
-      // little street signs don't stop a ride: rolling through, it knocks them flat and keeps going (a bit slower)
-      if (!boat && !tiny && Math.abs(car.v) > 2.5 && car.y + cLift < 1.5) for (const sp of C.smash(p.x, p.z, two ? 0.5 : 1.05)) knockProp(sp, car);
-      const r = boat ? { hit: false, nx: 0, nz: 0 } : C.resolve(p, two ? 0.5 : tiny ? 0.3 : 1.05, car.y + cLift);
-      if (r.hit) { car.x += p.x - (car.x + fx * s); car.z += p.z - (car.z + fz * s); hit = true; side = Math.max(side, 1 - Math.abs(r.nx * fx + r.nz * fz)); contacts.push({ nx: r.nx, nz: r.nz, s }); }
       // up on the I-40 bridge: its trucks and cars are solid, and the work zone's cones go flying
       if (world.bridgeTraffic && !boat && REAL && nearBridge(car.x, car.z)) {
         const ay = ((car.model.root.userData.standY as number | undefined) ?? 0) + car.y;
