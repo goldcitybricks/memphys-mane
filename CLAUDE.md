@@ -1,0 +1,66 @@
+# Legend of MEMPHYS: code map
+
+Pointers, not prose. Find the system here, open only those files. Line numbers are approximate (search the function name).
+
+## Standing rules
+- **Every PR that adds, moves or renames a system updates this file** (same PR). Keep entries one line.
+- Deploy: there is no `main`. The default branch is `claude/project-thread-qitde4`; PRs target it, and the live Pages site ships when a PR merges there. Thread-branch pushes run the build but aren't the live site.
+- Build check: `npm run build` (tsc + vite). Art/audio are generated and committed (`npm run assets`); CI only bundles.
+- Project standard (landmarks, facade kits, testing, brand renames) lives in the project instructions, not here.
+
+## Layout
+- `index.html` + `src/main.ts`: the 10-mission Phaser game. `mound.html` + `src/mound/main.ts`: the Three.js open world ("MEMPHYS TN"). `controller.html` + `src/pad/main.ts`: phone-as-controller page.
+- `vite.config.ts`: three entry pages, `base: './'`. `.github/workflows/pages.yml`: deploy.
+- `docs/`: Jack's references (downtown-reference, exterior-kit, exterior-corrections, site-kits, npc-design-guide, vehicle-roster).
+- `tools/art/*.ts`, `tools/audio/*.ts`: procedural PNG/MP3 generators (one file per mission skin). `tools/mound/*.py`: OSM, terrain, registry, brand bible, textures. `tools/cast/build-cast.ts`: NPC guide -> `castdata.ts`.
+
+## URL flags
+- Game: `?play`, `?play=N` (jump to mission N), `?scene=`.
+- Open world: `?classic` (old squeezed map instead of real OSM map), `?inspect` (building inspector), `?dev` (`window.__dev`: freeze, cam, give weapon), `?low`, `?high`, `?lean`, `?nocast`, `?oldpeople`, `?simple`.
+
+## Missions game (Phaser, `src/`)
+- Core: `core/controls.ts` (one input model, keys + touch), `core/modes.ts` (mode registry), `core/save.ts`, `core/assets.ts`, `core/config.ts`, `core/fullscreen.ts`.
+- Scenes: `scenes/Boot.ts` (`?play`), `Title.ts`, `Results.ts`, `Finale.ts`, `credits.ts` (keep CREDITS.md in sync). HUD/touch for brawler: `ui/UIScene.ts`.
+- Modes: `modes/brawler/` (BrawlerScene, Actor, Mane, Shiesty, Props, bosses JackalCaptain/Driller/Pharaoh), `modes/fight/` (FightScene, Fighter = data-driven moves, BoxerMane, Pip, CrowePrime, Victor, FightUI), `modes/driving/` (DriveScene pseudo-3D, Track, DriveUI incl. trooper chase), `modes/shooter/` (ShooterScene raycaster, ShooterUI).
+- Missions: `missions/MissionN.ts` (1 Sip/brawler, 2 Egypt/brawler, 3 Pip/fight, 4 Bridge Run/drive, 5 Plant/shooter, 6 Beale Below/brawler, 7 Crowe Live/fight, 8 Loop/drive, 9 Gigantum/shooter, 10 + 10B finale). Dialogue: `missions/lines.ts`.
+
+## Open world (`src/mound/`)
+`main.ts` (~5150 lines) is one `boot()` closure. Section headers are `// ---------- name`; grep them. Main loop: `frame()` ~775, `step()` ~799 (calls every `*Step`).
+
+**Heat / wanted / police**
+- `heat.ts`: `Heat` class (`add`, `drop`, `spawn`, `roadblock`, `update`, `stepOfficer`, `drive`), `route`/`nearestRoad` (police routing), `HEAT_MAX`, `HEAT_TITLES`.
+- main.ts: `addHeat` ~1630, `writtenUp`, `startBust`/`bustStep` (arrest) ~1660, `startDry`/`dryStep` (DEHYDRATED respawn) ~1767, `heatHud`/`heatStep` ~1875, `takeCruiser` ~4182, respawn spots "where you come to" ~1335.
+
+**Traffic, vehicles, driving**
+- `realtraffic.ts`: cars + peds on the real OSM graph (`RealTraffic`: `path`, `navSpawn`, `curbSpot`, `nextRoad`, `separate`, wrecks). `traffic.ts`: classic-map traffic + `Ped`/`Car` types. `nav.ts`, `signals.ts` (real traffic lights), `potholes.ts`.
+- `roster.ts`: 62 vehicle slots (`ROSTER`, `makeRoster`, `specOf`, `makeTrolley`, `makeHeli`, `makeEngine`). `vehicles.ts`: bikes/boats/work trucks. `models.ts`: `makeCar`, `makeBigBlue`, `makeMane`, `makeOfficer`, `makePerson`.
+- main.ts driving: `feelOf` ~120 (handling), `driveCar` ~4267 (+ bump/collisions), crash feel `feelHit`/`dentAt`/bumpers ~4550, damage `damage`/`flatTire`/`blow`/`repair` ~4717, `enterCar`/`exitCar` ~4889, carjack `startJack`/`jackStep` ~4132, `runOver`/`carHitsMane` ~4077, `stuntLand` ~2183 (+ `stunts.ts`), hydraulics ~2280, boats `riverBoat` ~2305, planes `flyPlane` ~2616, aircraft `aircraftStep` ~2391.
+
+**Trucks, trains, trolley, bus, services**
+- `bridgetraffic.ts` (I-40 bridge semis/box trucks, `SEMI_DOOR_Z`), `trains.ts` (freight on OSM rails), `city.ts` (`Services`: fire/EMS calls, `dispatch`).
+- main.ts: `trainStep` ~2728, `trolleyStep` ~2753, City Loop bus `startLoop`/`loopStep` ~2828, taxi/shuttle fares `startFare`/`fareStep` ~2500, RC `launchRC` ~2595, `stage3cStep` ~2822 (ride jobs).
+
+**Combat, weapons, Mane animation**
+- `hands.ts`: `ManeMoves` (punch, bat, chop, kick-downed), `swimSurge`/`poseSwim`, `BAT_DUR`/`KICK_DUR`. `blasters.ts`: `BLASTERS`, `AMMO`, `makeBlaster`, `holdInHand`, `Water`, `WetHit`.
+- main.ts: blaster wheel `openWheel`/`equip`/`cycleWeapon` ~3265, punches `slap`/`slapHit`/`movesStep` ~3305, downed hits `downHit` ~3359, bat `batSwing`/`batHitNow` ~3556, aim `findLock`/`softTarget` ~3518, `blasters()` fire loop ~3652, `wetHit`/`soak` ~3806/3949, thrown `throwIt`/`thrownStep` ~3582, hit marker `hitConfirm` ~3504, health `hurt`/`thirsty` ~1343.
+
+**NPCs, gangs, turf wars**
+- `crews.ts`: `CREWS`, `Crews` (`update` = turf/beef logic, `brawl`, `slap`, `hit`, `jacked`), `OWNER_FIGHT`. `reactions.ts` (tempers, `startReaction`). `wetlook.ts`.
+- `cast.ts` + `castdata.ts` (generated, 300 district NPCs), `people.ts` (rigged bodies), `classic.ts` (low-poly people look).
+- main.ts: `recast` ~280, `crowdStep` ~1486, `streetStep` ~3099, incidents/litter `startIncident`/`startLitter` ~2979, riders `riderHit`/`spillRider` ~3877, `bonk` ~3464.
+
+**Map, districts, buildings**
+- `real.ts`: OSM loader + `buildRealWorld` ~355, `SHOPS`, `REAL_ZONES`. Data: `public/assets/mound/memphis.json` (from `tools/mound/osm_build.py`), terrain `terrain.ts` + `terrain.png`.
+- Facade kits: `kit.ts` (`DISTRICTS`, shells, `buildHouse`, `buildCommercial`, `BLOCK_PRESETS`), `kitcity.ts` (city-wide pass), `kitblocks.ts` (`BLOCKS`: surveyed blocks + `LandmarkSlot`), `sitekits.ts` (second layer: gas, churches, etc.).
+- OSM classification / brands / inspector: `registry.ts` (`catOf`, `confOf`, from `osm_registry.py`), `brands.ts` (`brandOf`, `gameName`, `brandKit`; data `brandbible.json` via `brand_bible.py`), `inspector.ts` (`?inspect`).
+- Hero landmarks (one file each): `peabody.ts`, `sterick.ts`, `moonstudio.ts`, `civilrights.ts`, `courtsquare.ts`, `ballpark.ts`, `fedexforum.ts`, `pyramid.ts`, `bridge.ts`, `handypark.ts`, `fairgrounds.ts`, `orangemound.ts`. Areas: `downtown.ts` (Beale/Main storefronts, trolley stops), `riverfront.ts`, `southuptown.ts`, `vista.ts` (bridge view). Small props: `landmarks.ts`. Classic map: `layout.ts` + `world.ts`.
+- Rendering helpers: `geo.ts` (mesh batching), `textures.ts` (canvas textures), `trees.ts`, `collide.ts` (grid collision), `graphics.ts` (High setting), `lean.ts` (phone memory).
+
+**Open-world activities**
+- main.ts: Rib Run `startRun`/`deliver`/`endRun` ~630, Skate Jam `startJam` ~677 (+ `skate.ts`), Splashgate portals `gateStep` ~1303, pickups `addPick`/`updatePicks` ~1521, `buyWater` ~1617, car wash/fits `washStep`/`wearFit` ~1961, homes/saves `useHome`/`autosave` ~3187 (+ `places.ts`), gold cans `canReward` ~2156, notes `openNote` ~3155, big map `showBigMap`/`waypointStep` ~2078 (+ `bigmap.ts`), weather/day `skyStep` ~1408, cash `dropCash` ~3068.
+
+**Controls / mobile**
+- Open world: `input.ts` (`Input`: keys, mouse, touch stick, `consume`, `takeCam`), `pads.ts` (gamepads + phones via room code), `net/link.ts`, `net/pad.ts`; touch layout CSS + buttons in `mound.html` (`body.touch`). Camera `camera_` ~4973.
+- Missions: `core/controls.ts`; per-mode touch UIs in `ui/UIScene.ts`, `FightUI.ts`, `DriveUI.ts`, `ShooterUI.ts`.
+
+**Audio**: `mound/sound.ts` (open world), `core/audio.ts` (missions), generators `tools/audio/`.
