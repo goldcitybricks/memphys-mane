@@ -14,6 +14,7 @@ import { BLOCK_PRESETS, DISTRICTS, Tiles, bake, buildCommercial, buildHouse, kit
 import { groundY } from './terrain';
 import type { Colliders } from './collide';
 import type { RealData, RealRoad } from './real';
+import { brandSign, unnamedBrand } from './brands';
 import type { Assets } from './assets';
 import type { Species, TreeKit } from './trees';
 
@@ -259,7 +260,7 @@ const TRADE: Record<string, string> = {
 };
 const CIVIC = /(School|Academy|College|University|Church|Cathedral|Chapel|Hospital|Library|Museum|Hall|Building|Theatre|Theater|Center$|Exchange|Station|Fire|Police|Post Office)/;
 // national brands get a made-up name (Jack approves renames); the approved first blocks keep local names
-const RENAME: Record<string, string> = { 'Bank of America': 'BANK' };
+const RENAME: Record<string, string> = {}; // local names that need a change on the sign (brands go through brands.ts)
 
 // ---------------------------------------------------------------- landmark slots on the segments
 export interface LandmarkSlot { id: string; name: string; bi: number; anchor: P2; height: number; ground: number; footprint: number[]; placeholder: boolean }
@@ -456,12 +457,15 @@ export function buildKitBlocks(D: RealData, C: Colliders, lowSpec: boolean, A: A
         if (B.district === 'southMain' && shell === 'cornerShop') shell = 'warehouseBay'; // the corner diner there is the Arcade (a landmark slot)
         if (CP.shells.length === 1 && !sl?.shell) shell = CP.shells[0][0];
         // the sign: on the approved first blocks the business's own name; elsewhere a civic or historic name, or a
-        // word for the trade (brands and other businesses get game names later, approved by Jack)
+        // word for the trade (brands show the game names Jack approved)
         let name: string | null = bd.n ?? null, poi = null as RealData['pois'][number] | null;
         if (!name) { const [cx, cz] = cents[bi]; poi = D.pois.find((q) => (q.a || q.s || q.t) && Math.abs(q.x - cx) < 40 && Math.abs(q.z - cz) < 40 && inside(p, q.x, q.z)) ?? null; name = poi?.n ?? null; }
         const trade = TRADE[bd.a ?? bd.s ?? poi?.a ?? poi?.s ?? poi?.t ?? ''] ?? null;
         let sign: string;
-        if (B.names === 'local' && name) sign = RENAME[name] ?? name;
+        const game = brandSign(D, bi); // a brand: the game name Jack approved (brands.ts)
+        if (game) sign = game;
+        else if (unnamedBrand(D, bi)) sign = trade ?? any(R, CP.words);
+        else if (B.names === 'local' && name) sign = RENAME[name] ?? name;
         else if (name && CIVIC.test(name) && !bd.b) sign = name;
         else sign = trade ?? any(R, CP.words);
         sign = sign.toUpperCase();

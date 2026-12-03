@@ -13,6 +13,7 @@ export interface Registry {
   cats: string[]; conf: string[];
   c: number[]; k: number[]; // per building: category index, confidence 0..3
   sites: GasSite[];
+  br?: Record<string, string>; // building index -> its real brand (signs show the game name: brands.ts)
 }
 // the developer file: loaded only by the inspector
 export interface RegistryTags {

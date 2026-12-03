@@ -46,3 +46,11 @@ game name for the brand. Hero landmarks, the hand-surveyed kit blocks and the dr
 
 Cost: plans and colliders are made once when the world is built; only near chunks draw the pieces, baked into the
 same per-material meshes as the kit buildings. Phones skip the parking stripes, school buses and trailers.
+
+## Brands
+
+Real brands never show on a sign. `src/mound/brands.json` maps each OpenStreetMap brand to the game name Jack
+approved (3 Dec 2026, all 107 brands found in the play area). The registry records each building's brand (`br`): its
+own brand tag, a branded POI inside it, or a name that starts with a known brand (business buildings only). Shop sign
+bands (kitcity.ts, kitblocks.ts), pylons and gas price signs (sitekits.ts) and delivery stops show the game name; a
+brand with no game name yet gets the trade word. A gas station's store takes the fuel brand, not a food counter inside.

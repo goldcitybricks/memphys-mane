@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { orientedRect, frame, W, rng, centroid, type P2 } from './orangemound';
 import { BLOCK_PRESETS, DISTRICTS, Tiles, bake, buildCommercial, buildHouse, kitMats, pick, any, type ComPreset, type ComShell, type District, type ResPreset, type ResShell } from './kit';
 import type { RealData } from './real';
+import { brandSign, unnamedBrand } from './brands';
 import type { Assets } from './assets';
 
 const SW = 2.6; // the sidewalk (real.ts)
@@ -28,7 +29,8 @@ const TRADE: Record<string, string> = {
   supermarket: 'GROCERY', jewelry: 'JEWELRY', nightclub: 'CLUB', gift: 'GIFTS', bicycle: 'BIKES', tattoo: 'TATTOO', laundry: 'LAUNDRY',
   dentist: 'DENTIST', doctors: 'CLINIC', clinic: 'CLINIC', car_wash: 'CAR WASH', bakery: 'BAKERY', music: 'RECORDS', alcohol: 'LIQUOR', pet: 'PETS',
 };
-// real names shown on signs: civic and historic ones only; businesses get a trade word until Jack approves game names
+// real names shown on signs: civic and historic ones only; brands get their approved game names (brands.ts), other
+// businesses a trade word
 const CIVIC = /(School|Academy|College|University|Church|Cathedral|Chapel|Hospital|Library|Museum|Hall|Theatre|Theater|Exchange|Station|Fire|Police|Post Office)/;
 const NOT_SHOPS = /school|church|hospital|academy|elementary|university|college|library|station|museum|temple|ministr|cathedral|chapel|clinic|center|stadium|arena|forum|hall|apartments|tower/i;
 
@@ -164,7 +166,8 @@ export function makeKitCity(D: RealData, lowSpec: boolean, A: Assets | null, zon
     let name: string | null = bd.n ?? null, poi = null as RealData['pois'][number] | null;
     if (!name) { poi = D.pois.find((q) => (q.a || q.s || q.t) && Math.abs(q.x - cx) < 40 && Math.abs(q.z - cz) < 40 && inside(p, q.x, q.z)) ?? null; name = poi?.n ?? null; }
     const trade = TRADE[bd.a ?? bd.s ?? poi?.a ?? poi?.s ?? poi?.t ?? ''] ?? null;
-    const sign = (name && CIVIC.test(name) && !bd.b ? name : trade ?? any(R, P.words)).toUpperCase();
+    // a brand shows the game name Jack approved (brands.ts); a civic or historic name shows as it is
+    const sign = (brandSign(D, bi) ?? (name && CIVIC.test(name) && !bd.b && !unnamedBrand(D, bi) ? name : trade ?? any(R, P.words))).toUpperCase();
     return { kind: 'shop', shell, P, street, corner, service, sign, seed: bi * 17 + 5, blades: A_.area === 'bealeBlock' ? ['BLUES', 'BBQ', 'BAR', 'LIVE', 'CLUB', 'SOUL'] : null, canopy: P === BLOCK_PRESETS.campus?.com };
   }
 

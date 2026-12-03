@@ -25,7 +25,7 @@ export const STERICK_NAMES = {
   college: 'VIRTUAL MUSIC COLLEGE', // Visible Music College (Jack's name, 30 Nov)
   atrium: 'THE ATRIUM',
   phone: 'BLUFF CITY BELL', // AT&T (proposed)
-  hotel: 'HOTEL VIOLET', // Hotel Indigo (proposed)
+  hotel: 'HOTEL VIOLET', // Hotel Indigo (Jack approved, 3 Dec: brands.json)
   station: 'THIRD STREET STATION',
   commonwealth: 'THE COMMONWEALTH',
 };
