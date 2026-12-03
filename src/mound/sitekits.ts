@@ -16,12 +16,12 @@ import { Tiles, site, type SignAtlas, type District } from './kit';
 import type { RealData } from './real';
 import type { Registry } from './registry';
 import type { Colliders } from './collide';
-import { brandSign } from './brands';
+import { brandOf, brandColors, brandSign, type BrandFont } from './brands';
 
-export type Kit = 'gas' | 'church' | 'food' | 'store' | 'school' | 'warehouse' | 'auto' | 'parking';
+export type Kit = 'gas' | 'church' | 'food' | 'store' | 'school' | 'warehouse' | 'auto' | 'parking' | 'brand';
 export const KIT_NAMES: Record<Kit, string> = {
   gas: 'Gas station', church: 'Church', food: 'Restaurant / fast food', store: 'Corner store', school: 'School',
-  warehouse: 'Warehouse / industrial', auto: 'Auto shop', parking: 'Parking lot',
+  warehouse: 'Warehouse / industrial', auto: 'Auto shop', parking: 'Parking lot', brand: 'Branded business',
 };
 // which kit a category gets
 const KIT_OF: Record<string, Kit> = {
@@ -39,7 +39,10 @@ export const KIT_PIECES: Record<Kit, string> = {
   warehouse: 'loading dock doors, dock bumpers, dock lights, parked trailer when there is room, pallet stacks, dumpster',
   auto: 'roll-up service bay doors, tire stacks, oil drums',
   parking: 'stall stripes and light poles inside the mapped lot',
+  brand: 'roadside sign in the brand bible style (pylon or monument, colors, lettering, slogan) when the building sits back from the street',
 };
+// a brand's look for the site pieces (brand bible: fictional design)
+interface BK { bg: string; fg: string; accent: string; font: BrandFont; slogan: string; road: string }
 
 // ---------------------------------------------------------------- district styling (Phase 4: the same kit, local look)
 // fascia: the canopy band and pylon cabinets; base: what pylons and monument signs stand on; spire: steeple finish;
@@ -103,7 +106,7 @@ export function makeSiteKits(D: RealData, reg: Registry | null, o: {
   C: Colliders; skip: (bi: number) => boolean; districtAt: (x: number, z: number) => District; signs: SignAtlas; lowSpec: boolean; CH: number;
 }): SiteKits {
   const { C, signs, lowSpec } = o;
-  const stats = { gas: 0, church: 0, food: 0, store: 0, school: 0, warehouse: 0, auto: 0, parking: 0 } as Record<Kit, number>;
+  const stats = { gas: 0, church: 0, food: 0, store: 0, school: 0, warehouse: 0, auto: 0, parking: 0, brand: 0 } as Record<Kit, number>;
   const empty: SiteKits = { canopies: new Set(), drawCanopy() {}, farCanopy() {}, dress() {}, lots() {}, kitOf: () => null, generated: () => [], stats };
   if (!reg || reg.c.length !== D.buildings.length) return empty; // no registry, or one built for another map file
 
@@ -175,8 +178,8 @@ export function makeSiteKits(D: RealData, reg: Registry | null, o: {
 
   // ---- pieces (each draws into a Tiles at world positions; y 0 is the ground, settle() bends it onto the terrain)
   const K = (h: string, age = 1) => col(h).multiplyScalar(age);
-  const signQuad = (T: Tiles, c: P2, n: P2, y0: number, y1: number, w: number, text: string, bg: string, fg: string) => {
-    const u = signs.band(text, bg, fg, w / (y1 - y0)), r: P2 = [n[1], -n[0]];
+  const signQuad = (T: Tiles, c: P2, n: P2, y0: number, y1: number, w: number, text: string, bg: string, fg: string, font?: BrandFont) => {
+    const u = signs.band(text, bg, fg, w / (y1 - y0), font), r: P2 = [n[1], -n[0]];
     const L: P2 = [c[0] - r[0] * w / 2, c[1] - r[1] * w / 2], Rr: P2 = [c[0] + r[0] * w / 2, c[1] + r[1] * w / 2];
     T.g('sign').quad(v3(L, y0), v3(Rr, y0), v3(Rr, y1), v3(L, y1), [u.u0, u.v0], [u.u1, u.v0], [u.u1, u.v1], [u.u0, u.v1], [n[0], 0, n[1]]);
   };
@@ -197,31 +200,48 @@ export function makeSiteKits(D: RealData, reg: Registry | null, o: {
   const trashCan = (T: Tiles, p: P2, k = '#3a4a3a') => T.g('metal').cyl(p[0], 0, p[1], 0.3, 0.27, 0.95, 8, col(k));
   // a pylon: one or two poles, a lit cabinet with a word, and an optional second panel (prices); faces both ways
   // along the street (t is the street direction), so it reads to traffic either way
-  const pylon = (T: Tiles, p: P2, t: P2, h: number, w: number, word: string, s: Style, R: () => number, prices = false) => {
+  const pylon = (T: Tiles, p: P2, t: P2, h: number, w: number, word: string, s: Style, R: () => number, prices = false, bk: BK | null = null) => {
     const F = frame(p[0], p[1], t[0], t[1]);
     const baseK = s.base === 'brick' ? col('#b86a50').multiplyScalar(s.age) : s.base === 'stone' ? col('#d8d0c0') : s.base === 'block' ? col('#c8c4ba').multiplyScalar(s.age) : col('#5a5e62');
     T.g(s.base === 'metal' ? 'metal' : s.base === 'block' ? 'block' : s.base).box(F, 0, 0, 0, w * 0.6, 0.9, 0.9, baseK, 1.4);
     for (const sd of [-1, 1]) T.g('metal').box(F, sd * w * 0.22, 0, 0.9, 0.22, h - 0.9, 0.22, col('#5a5e62'));
-    const fas = s.fascia[Math.floor(R() * s.fascia.length)], ch = prices ? 1.6 : 1.3;
+    const fas = bk?.bg ?? s.fascia[Math.floor(R() * s.fascia.length)], ch = prices ? 1.6 : 1.3;
     T.g('paint').box(F, 0, 0, h, w + 0.2, ch + 0.2, 0.5, col(fas));
     for (const sd of [-1, 1]) {
       const n: P2 = [t[0] * sd, t[1] * sd], c = W(F, 0, sd * 0.26);
-      signQuad(T, c, n, h + 0.1 + (prices ? 0.75 : 0), h + ch + 0.1, w, word, fas, '#ffffff');
+      signQuad(T, c, n, h + 0.1 + (prices ? 0.75 : 0), h + ch + 0.1, w, word, fas, bk?.fg ?? '#ffffff', bk?.font);
       if (prices) signQuad(T, c, n, h + 0.12, h + 0.72, w * 0.8, `${2 + Math.floor(R() * 2)}.${10 + Math.floor(R() * 89)}`, '#1a1a1c', '#ff4a3a');
     }
     if (prices) {
       // the regular / diesel price rows below
       T.g('paint').box(F, 0, 0, h - 1.0, w * 0.9, 0.95, 0.4, col('#1a1a1c'));
       for (const sd of [-1, 1]) signQuad(T, W(F, 0, sd * 0.21), [t[0] * sd, t[1] * sd], h - 0.95, h - 0.1, w * 0.85, `${3 + Math.floor(R() * 2)}.${10 + Math.floor(R() * 89)}`, '#1a1a1c', '#ffb030');
+    } else if (bk?.slogan) {
+      // the brand's slogan on a strip under the cabinet
+      const sw = Math.max(w, Math.min(5.2, bk.slogan.length * 0.17));
+      T.g('paint').box(F, 0, 0, h - 0.62, sw + 0.1, 0.56, 0.4, col(bk.accent));
+      for (const sd of [-1, 1]) signQuad(T, W(F, 0, sd * 0.21), [t[0] * sd, t[1] * sd], h - 0.58, h - 0.1, sw, bk.slogan.toUpperCase(), bk.accent, bk.fg === bk.accent ? bk.bg : bk.fg === '#1a1a1a' ? '#1a1a1a' : '#ffffff');
+    }
+  };
+  // a monument sign: a low base in the district's material and a panel in the brand's colors, name over slogan
+  const monument = (T: Tiles, p: P2, n: P2, word: string, s: Style, bk: BK) => {
+    const F = frame(p[0], p[1], n[0], n[1]), w = Math.max(signW(word, 2.8), Math.min(4.6, bk.slogan.length * 0.15)) + 0.4;
+    const baseM = s.base === 'metal' ? 'block' : s.base, baseK = baseM === 'brick' ? col('#b86a50').multiplyScalar(s.age) : baseM === 'stone' ? col('#d8d0c0') : col('#c8c4ba').multiplyScalar(s.age);
+    T.g(baseM).box(F, 0, 0, 0, w + 0.3, 0.6, 0.7, baseK, 1.4);
+    T.g('paint').box(F, 0, 0, 0.6, w, 1.6, 0.45, col(bk.bg));
+    for (const sd of [-1, 1]) {
+      const nn: P2 = [n[0] * sd, n[1] * sd], c = W(F, 0, sd * 0.235);
+      signQuad(T, c, nn, 1.3, 2.1, w - 0.2, word, bk.bg, bk.fg, bk.font);
+      if (bk.slogan) signQuad(T, c, nn, 0.75, 1.2, w - 0.2, bk.slogan.toUpperCase(), bk.bg, bk.accent === bk.bg ? bk.fg : bk.accent);
     }
   };
   // a canopy over pump islands in its own frame (a along the long side); clearance 4.8 m like the real ones
-  const canopyAt = (T: Tiles, F: Fr, L: number, S: number, s: Style, R: () => number, islands: boolean) => {
-    const fas = s.fascia[Math.floor(R() * s.fascia.length)];
+  const canopyAt = (T: Tiles, F: Fr, L: number, S: number, s: Style, R: () => number, islands: boolean, bk: BK | null = null) => {
+    const fas = bk?.bg ?? s.fascia[Math.floor(R() * s.fascia.length)], stripeK = bk?.accent ?? '#f4f2ec', age = bk ? 1 : s.age;
     // the concrete apron the pumps stand on (the map rarely has the lot itself)
     { const a = L / 2 + 3, b = S / 2 + 3, c = [W(F, -a, -b), W(F, a, -b), W(F, a, b), W(F, -a, b)]; T.g('drive').quad(v3(c[0], 0.02), v3(c[1], 0.02), v3(c[2], 0.02), v3(c[3], 0.02), [0, 0], [1, 0], [1, 1], [0, 1], [0, 1, 0]); }
-    T.g('paint').box(F, 0, 0, 4.8, L, 0.9, S, K(fas, s.age));
-    T.g('paint').box(F, 0, 0, 5.12, L + 0.06, 0.18, S + 0.06, col('#f4f2ec')); // the white stripe round the band
+    T.g('paint').box(F, 0, 0, 4.8, L, 0.9, S, K(fas, age));
+    T.g('paint').box(F, 0, 0, 5.12, L + 0.06, 0.18, S + 0.06, col(stripeK)); // the stripe round the band (white, or the brand's accent)
     T.g('paint').box(F, 0, 0, 4.76, L - 0.1, 0.04, S - 0.1, col('#e8e8e4'), 1, true); // the underside
     for (let a = -L / 2 + 2; a <= L / 2 - 2; a += 3.6) for (let b = -S / 2 + 1.8; b <= S / 2 - 1.8; b += 3.4) T.g('lamp').box(F, a, b, 4.7, 1.1, 0.06, 0.6);
     if (!islands) return;
@@ -232,7 +252,7 @@ export function makeSiteKits(D: RealData, reg: Registry | null, o: {
       for (const sd of [-1, 1]) {
         // a dispenser each side of the middle, a column at each end, bollards past them
         T.g('paint').box(F, a, sd * il * 0.18, 0.18, 0.75, 1.7, 0.95, col('#ececea'));
-        T.g('paint').box(F, a, sd * il * 0.18, 1.55, 0.78, 0.3, 0.98, K(fas, s.age));
+        T.g('paint').box(F, a, sd * il * 0.18, 1.55, 0.78, 0.3, 0.98, K(fas, age));
         for (const fa of [-1, 1]) T.g('lamp').box(F, a + fa * 0.39, sd * il * 0.18, 1.0, 0.03, 0.32, 0.5);
         const hp = W(F, a + 0.38, sd * il * 0.18 + 0.25); T.g('metal').cyl(hp[0], 0.6, hp[1], 0.03, 0.03, 0.9, 4, col('#1a1a1a')); // a hose
         T.g('paint').box(F, a, sd * (il / 2 - 0.35), 0.18, 0.4, 4.62, 0.4, col('#f2f0ea'));
@@ -243,7 +263,7 @@ export function makeSiteKits(D: RealData, reg: Registry | null, o: {
 
   // ---- plans
   const plans = new Map<number, Draw>(), kitOf = new Map<number, Kit>(), placed = new Map<number, string[]>();
-  const canopies = new Set<number>(), canopyStyle = new Map<number, { F: Fr; L: number; S: number; s: Style; seed: number }>();
+  const canopies = new Set<number>(), canopyStyle = new Map<number, { F: Fr; L: number; S: number; s: Style; seed: number; bk: BK | null }>();
   const add = (bi: number, kit: Kit, draw: Draw, pieces: string[]) => { plans.set(bi, draw); kitOf.set(bi, kit); placed.set(bi, pieces); stats[kit]++; };
   const styleAt = (x: number, z: number) => STYLE[o.districtAt(x, z)] ?? STYLE.midtown;
   const nameOf = (bi: number) => {
@@ -253,6 +273,9 @@ export function makeSiteKits(D: RealData, reg: Registry | null, o: {
   };
   const cuisineOf = (bi: number) => { const bd = D.buildings[bi], [cx, cz] = centroid(bd.p); return D.pois.find((q) => q.c && Math.abs(q.x - cx) < 60 && Math.abs(q.z - cz) < 60 && inside(bd.p, q.x, q.z))?.c ?? ''; };
   const cat = (bi: number) => reg.cats[reg.c[bi]];
+  // the brand bible's look for a building's brand, or null
+  const bkOf = (bi: number): BK | null => { const b = brandOf(D, bi); if (!b) return null; return { ...brandColors(b), font: b.font, slogan: b.slogan, road: b.road }; };
+  const signed = new Set<number>(); // buildings that got a roadside sign
 
   // the canopy's own frame: a along its long side
   const canopyFrame = (bi: number) => {
@@ -268,8 +291,9 @@ export function makeSiteKits(D: RealData, reg: Registry | null, o: {
     for (const cb of st.c) {
       const cf = canopyFrame(cb); if (cf.S < 4 || cf.L < 5) continue;
       canopies.add(cb); kitOf.set(cb, 'gas');
-      canopyStyle.set(cb, { F: cf.F, L: cf.L, S: cf.S, s: styleAt(cf.cx, cf.cz), seed: cb * 13 + 7 });
-      placed.set(cb, ['canopy (mapped outline, height generated)', 'pump islands and dispensers', 'bollards', 'under-canopy lights']);
+      const cbk = bkOf(st.s >= 0 ? st.s : cb) ?? bkOf(cb);
+      canopyStyle.set(cb, { F: cf.F, L: cf.L, S: cf.S, s: styleAt(cf.cx, cf.cz), seed: cb * 13 + 7, bk: cbk });
+      placed.set(cb, [cbk ? 'canopy in the brand bible colors (mapped outline, height generated)' : 'canopy (mapped outline, height generated)', 'pump islands and dispensers', 'bollards', 'under-canopy lights']);
       // islands are solid; the canopy itself isn't (you drive under it)
       const n = Math.max(1, Math.round(cf.L / 7.5)), il = Math.max(2.6, Math.min(cf.S - 2.4, 5.4));
       for (let i = 0; i < n; i++) { const a = -cf.L / 2 + (cf.L * (i + 0.5)) / n; for (const b of [-il / 4, il / 4]) { const [x, z] = W(cf.F, a, b); solid(x, z, 0.7, 1.8); } for (const sd of [-1, 1]) { const [x, z] = W(cf.F, a, sd * (il / 2 + 0.25)); post(x, z, 0.2); } }
@@ -284,7 +308,7 @@ export function makeSiteKits(D: RealData, reg: Registry | null, o: {
       const ok = [-L / 2, 0, L / 2].every((a) => spot(f, a, b, 1, bi));
       if (ok) {
         const [x, z] = W(f.F, 0, b), Fc = frame(x, z, f.n[0], f.n[1]);
-        ops.push((T) => canopyAt(T, Fc, L, S, s, rng(bi), true));
+        const gbk = bkOf(bi); ops.push((T) => canopyAt(T, Fc, L, S, s, rng(bi), true, gbk));
         const n = Math.max(1, Math.round(L / 7.5)); for (let i = 0; i < n; i++) { const [ix, iz] = W(Fc, -L / 2 + (L * (i + 0.5)) / n, 0); solid(ix, iz, 0.8, 1.8); }
         pieces.push('canopy and pump islands (generated: no canopy is mapped here)');
       }
@@ -325,7 +349,8 @@ export function makeSiteKits(D: RealData, reg: Registry | null, o: {
         if (!p) continue;
         const t: P2 = [-f.n[1], f.n[0]];
         const word = (brandSign(D, bi) ?? (gas ? 'GAS' : tradeWord(cat(bi)))).toUpperCase();
-        ops.push((T) => pylon(T, p, t, gas ? 5.4 : 4.6, signW(word, 2.6), word, s, rng(bi * 3 + 1), gas)); solid(p[0], p[1], 0.8, 6);
+        const bk = bkOf(bi); signed.add(bi);
+        ops.push((T) => pylon(T, p, t, gas ? 5.4 : 4.6, signW(word, 2.6), word, s, rng(bi * 3 + 1), gas, bk)); solid(p[0], p[1], 0.8, 6);
         pieces.push(gas ? `price sign "${word}" (prices made up)` : `pylon sign "${word}"`); break;
       }
     }
@@ -358,6 +383,26 @@ export function makeSiteKits(D: RealData, reg: Registry | null, o: {
       case 'auto': auto(bi, f, R, s, ops, pieces); break;
     }
     if (ops.length) add(bi, kit, (T) => ops.forEach((d) => d(T)), pieces);
+  });
+
+  // 3. a branded business with no kit sign yet: its roadside sign from the brand bible (pylon or monument) when the
+  // building sits back from the street; walls and footprint stay as mapped
+  D.buildings.forEach((bd, bi) => {
+    if (signed.has(bi) || canopies.has(bi) || o.skip(bi)) return;
+    const bk = bkOf(bi); if (!bk) return;
+    const f = front(bi); if (!f || f.gap < 2.5) return;
+    const word = brandSign(D, bi)!.toUpperCase(), s = styleAt(f.cx, f.cz), ops: Draw[] = [], pieces: string[] = [];
+    const tall = bk.road === 'pylon' && f.gap >= 4;
+    for (const a of tall ? [f.Wf / 2 + 1.5, -f.Wf / 2 - 1.5] : [f.Wf / 2 - 2.5, 0, -f.Wf / 2 + 2.5]) {
+      const p = spot(f, a, f.Dp / 2 + f.gap - (tall ? 1.3 : 1.0), tall ? 0.9 : 2.0, bi); if (!p) continue;
+      if (tall) { ops.push((T) => pylon(T, p, [-f.n[1], f.n[0]], 5.0, signW(word, 2.8), word, s, rng(bi * 3 + 1), false, bk)); solid(p[0], p[1], 0.8, 6); pieces.push(`brand pylon "${word}" with slogan`); }
+      else { ops.push((T) => monument(T, p, f.n, word, s, bk)); solid(p[0], p[1], 2.2, 2.2); pieces.push(`brand monument sign "${word}" with slogan`); }
+      signed.add(bi); break;
+    }
+    if (!ops.length) return;
+    const prev = plans.get(bi);
+    if (prev) { plans.set(bi, (T) => { prev(T); ops.forEach((d) => d(T)); }); placed.get(bi)?.push(...pieces); }
+    else add(bi, 'brand', (T) => ops.forEach((d) => d(T)), pieces);
   });
 
   function church(bi: number, f: Front, R: () => number, s: Style, ops: Draw[], pieces: string[]) {
@@ -441,7 +486,8 @@ export function makeSiteKits(D: RealData, reg: Registry | null, o: {
     if (f.gap >= 7 || (c === 'fast_food' && f.gap >= 3)) {
       for (const sd of [1, -1]) {
         const p = spot(f, sd * (f.Wf / 2 + 1.2), fb + f.gap - 1.3, 0.9, bi); if (!p) continue;
-        ops.push((T) => pylon(T, p, [-f.n[1], f.n[0]], c === 'fast_food' ? 6.5 : 4.5, signW(word, 3.0), word, s, rng(bi * 3 + 1))); solid(p[0], p[1], 0.8, 7);
+        const bk = bkOf(bi); signed.add(bi);
+        ops.push((T) => pylon(T, p, [-f.n[1], f.n[0]], c === 'fast_food' ? 6.5 : 4.5, signW(word, 3.0), word, s, rng(bi * 3 + 1), false, bk)); solid(p[0], p[1], 0.8, 7);
         pieces.push(`pylon sign "${word}"`); break;
       }
     }
@@ -604,11 +650,11 @@ export function makeSiteKits(D: RealData, reg: Registry | null, o: {
 
   return {
     canopies, stats,
-    drawCanopy(T, bi) { const c = canopyStyle.get(bi); if (c) canopyAt(T, c.F, c.L, c.S, c.s, rng(c.seed), true); },
+    drawCanopy(T, bi) { const c = canopyStyle.get(bi); if (c) canopyAt(T, c.F, c.L, c.S, c.s, rng(c.seed), true, c.bk); },
     farCanopy(box, bi) {
       const c = canopyStyle.get(bi); if (!c) return;
       const yaw = Math.atan2(c.F.uz, c.F.ux), [x, z] = W(c.F, 0, 0);
-      box(x, 4.8, z, c.L, 0.9, c.S, yaw, col(c.s.fascia[0]));
+      box(x, 4.8, z, c.L, 0.9, c.S, yaw, col(c.bk?.bg ?? c.s.fascia[0]));
       for (const sd of [-1, 1]) { const [px, pz] = W(c.F, sd * c.L / 4, 0); box(px, 0, pz, 0.5, 4.8, 0.5, yaw, col('#f2f0ea')); }
     },
     dress(T, bi) { plans.get(bi)?.(T); },

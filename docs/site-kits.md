@@ -47,10 +47,32 @@ game name for the brand. Hero landmarks, the hand-surveyed kit blocks and the dr
 Cost: plans and colliders are made once when the world is built; only near chunks draw the pieces, baked into the
 same per-material meshes as the kit buildings. Phones skip the parking stripes, school buses and trailers.
 
-## Brands
+## Brands (the brand bible)
 
-Real brands never show on a sign. `src/mound/brands.json` maps each OpenStreetMap brand to the game name Jack
-approved (3 Dec 2026, all 107 brands found in the play area). The registry records each building's brand (`br`): its
-own brand tag, a branded POI inside it, or a name that starts with a known brand (business buildings only). Shop sign
-bands (kitcity.ts, kitblocks.ts), pylons and gas price signs (sitekits.ts) and delivery stops show the game name; a
-brand with no game name yet gets the trade word. A gas station's store takes the fuel brand, not a food counter inside.
+Real brands never show on a sign. Jack's MEMPHYS Brand Bible sheet is the single source of truth for every
+commercial business: `tools/mound/brand_bible.py <sheet.csv> src/mound/brandbible.json` turns it into
+`src/mound/brandbible.json` (107 brands keyed by their OpenStreetMap brand: game name, palette, logo, exterior,
+night look, roadside sign, uniforms, vehicles, slogan, radio spot, hours and NPC pattern, products, gameplay,
+status). It also derives what the game draws with: the palette as hex colors, a lettering style (italic, serif,
+script, condensed, rounded, slab or plain bold, from the logo notes), the roadside sign type (pylon, monument, blade
+or panel) and opening hours. Re-run the tool and then `tools/mound/osm_registry.py` when the sheet changes.
+
+The registry records each building's brand (`br`): its own brand tag, a branded POI inside it, or a name that starts
+with a known brand (business buildings only). A gas station's store takes the fuel brand, not a food counter inside.
+
+Each brand is one reusable kit applied wherever the brand is mapped. The building keeps its real footprint,
+orientation, streets and its district's walls and windows; the kit only swaps in:
+
+- the sign band: the brand's main color, the best-reading palette color for the letters, and its lettering
+  (`brandKit` in brands.ts, used by kitcity.ts and kitblocks.ts);
+- the awnings: the brand's main and accent colors, on more of the bays;
+- gas canopies, dispenser tops and canopy stripe in the brand colors; pylons and price signs in the brand colors
+  and lettering, with the slogan on a strip under the cabinet (sitekits.ts);
+- a roadside sign for any other branded building set back from the street: a pylon or a monument sign (name over
+  slogan, on a base in the district's material), following the bible's roadside notes.
+
+Hero landmarks keep their exteriors (the Bait Pro Shop pyramid, The Peabody and the rest): the kits skip them.
+The `?inspect` panel shows the bible entry for a branded building, headed "fictional design, not verified", with
+the open or closed state at the game clock. The hours, interactions and names are design choices, not real-world
+data, and the names have not been trademark-cleared. Uniforms, vehicles, products, radio spots and gameplay are
+carried in the data for later work and are not drawn yet.

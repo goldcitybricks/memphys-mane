@@ -305,8 +305,8 @@ def main():
 
     # 5. brands: the OSM brand tag on the building or a POI inside it; failing that, a name that starts with a known
     #    brand (only on business buildings, so "AutoZone Park" and "Levitt Shell" stay what they are). Signs show the
-    #    game name Jack approved (src/mound/brands.json), never the real one
-    BRANDS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src', 'mound', 'brands.json')))['brands']
+    #    game name Jack approved (src/mound/brandbible.json), never the real one
+    BRANDS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src', 'mound', 'brandbible.json')))['brands']
     norm = lambda v: ''.join(ch for ch in v.lower().replace('&', ' and ') if ch.isalnum() or ch == ' ').split()
     by_words = sorted(((norm(k), k) for k in BRANDS), key=lambda kv: -len(kv[0]))
     BRANDABLE = {C(c) for c in ('gas_station', 'convenience', 'grocery', 'restaurant', 'fast_food', 'cafe', 'bar', 'retail', 'commercial', 'bank', 'atm',
@@ -328,7 +328,7 @@ def main():
         if st['brand'] and st['store'] >= 0: brand[st['store']] = st['brand']  # the fuel brand, not a food counter inside
     unknown = sorted({b for b in brand.values() if b not in BRANDS})
     found = {b for b in brand.values() if b in BRANDS}
-    print(f'brands on buildings: {len(brand)} buildings, {len(found)} of {len(BRANDS)} approved brands; not in brands.json (trade word): {unknown}')
+    print(f'brands on buildings: {len(brand)} buildings, {len(found)} of {len(BRANDS)} approved brands; not in brandbible.json (trade word): {unknown}')
     print('approved brands with no building in the game (POI only, nothing to sign):', sorted(set(BRANDS) - found))
 
     # 6. write
