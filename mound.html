@@ -12,6 +12,7 @@
   <title>MEMPHYS Mane: Open World "MEMPHYS TN"</title>
   <style>
     :root { --gold: #f5c542; --goldHi: #fff1a8; --ink: #070a1c; --cream: #f2e6b8; --font: 800 14px/1.25 ui-monospace, Menlo, Consolas, monospace; }
+    html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; } /* iOS enlarges text when the phone turns sideways */
     html, body { margin: 0; padding: 0; height: 100%; background: var(--ink); overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
     #view { position: fixed; inset: 0; }
     #view canvas { display: block; width: 100%; height: 100%; }
@@ -138,6 +139,15 @@
     .overlay button, .overlay a.button { pointer-events: auto; font: 800 15px ui-monospace, Menlo, monospace; color: var(--goldHi); background: transparent; border: 3px solid var(--gold); padding: 10px 20px; min-width: 240px; cursor: pointer; text-decoration: none; text-transform: uppercase; }
     .overlay button:hover, .overlay a.button:hover { background: rgba(245,197,66,0.2); }
     #loading { display: flex; }
+    /* short landscape phones: the screens fit, and scroll if they still don't (the safe areas keep clear of the notch and home bar) */
+    .overlay { overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; box-sizing: border-box; padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+    .overlay:not(#menu) { justify-content: flex-start; } .overlay:not(#menu) > :first-child { margin-top: auto; } .overlay:not(#menu) > :last-child { margin-bottom: auto; } /* centred, but scrolls from the top when too tall */
+    @media (max-height: 500px) {
+      .overlay { gap: 8px; }
+      .overlay h1 { font-size: 20px; }
+      .overlay p { font-size: 10px; line-height: 1.45; }
+      .overlay button, .overlay a.button { font-size: 13px; padding: 7px 16px; min-width: 200px; }
+    }
     /* phone as controller: the room code and QR the TV shows, and the highlight a controller moves through menus */
     #padRoom { z-index: 25; }
     #padRoom .row { display: flex; gap: 22px; align-items: center; justify-content: center; flex-wrap: wrap; }

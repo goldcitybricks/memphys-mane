@@ -42,36 +42,53 @@ class InputImpl {
     window.addEventListener('mousemove', (e) => { if (!this.mouse.down) return; this.camDX += e.clientX - this.mouse.x; this.camDY += e.clientY - this.mouse.y; this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.lastDrag = performance.now(); });
     window.addEventListener('mouseup', () => { this.mouse.down = false; });
 
-    surface.addEventListener('touchstart', (e) => {
-      this.touch = true;
-      // a stick finger iOS never told us lifted (a system swipe, the toolbar) would block the stick for good
-      if (this.stick.id >= 0 && !Array.from(e.touches).some((t) => t.identifier === this.stick.id)) this.resetStick();
+    // Touches are heard on the whole page (capture phase), not just the game canvas: on iPhones, after a turn of the
+    // screen or a toolbar sliding in, a touch could land on the page around the canvas and the stick never heard it,
+    // so it sat still. Touches on buttons, the minimap, menus and other screens are theirs, not the stick's.
+    const ui = (t: Touch) => { const el = t.target as Element | null; return !!el?.closest?.('button, a, input, .btn, #mapwrap, .overlay, #wheel, #menu, #rotate'); };
+    // a finger iOS never told us lifted (a system swipe, the toolbar, a turn of the screen) would block it for good
+    const prune = (e: TouchEvent) => {
+      const live = (id: number) => Array.from(e.touches).some((t) => t.identifier === id);
+      if (this.stick.id >= 0 && !live(this.stick.id)) this.resetStick();
+      if (this.look.id >= 0 && !live(this.look.id)) this.look.id = -1;
+    };
+    document.addEventListener('touchstart', (e) => {
+      prune(e);
+      let mine = false;
       for (const t of Array.from(e.changedTouches)) {
-        if (t.clientX < window.innerWidth * 0.45 && this.stick.id < 0) {
-          // a thumb on or near the stick drives it from its home spot; anywhere else on the left, the stick comes to the thumb
-          const h = this.home(), near = h && Math.hypot(t.clientX - h.x, t.clientY - h.y) < 95;
-          const ox = near ? h.x : t.clientX, oy = near ? h.y : t.clientY;
+        if (ui(t)) continue;
+        mine = true; this.touch = true;
+        // a thumb on or near the stick drives it from its home spot; anywhere else on the left, the stick comes to the thumb
+        const h = this.home(), near = !!h && Math.hypot(t.clientX - h.x, t.clientY - h.y) < 95;
+        if ((near || t.clientX < this.width() * 0.45) && this.stick.id < 0) {
+          const ox = near ? h!.x : t.clientX, oy = near ? h!.y : t.clientY;
           this.stick = { id: t.identifier, ox, oy, x: t.clientX, y: t.clientY }; this.showStick(true);
         }
         else if (this.look.id < 0) this.look = { id: t.identifier, x: t.clientX, y: t.clientY };
       }
-      this.syncStick(); e.preventDefault();
-    }, { passive: false });
-    surface.addEventListener('touchmove', (e) => {
+      this.syncStick(); if (mine && e.cancelable) e.preventDefault();
+    }, { passive: false, capture: true });
+    document.addEventListener('touchmove', (e) => {
+      let mine = false;
       for (const t of Array.from(e.changedTouches)) {
-        if (t.identifier === this.stick.id) { this.stick.x = t.clientX; this.stick.y = t.clientY; }
-        if (t.identifier === this.look.id) { this.camDX += (t.clientX - this.look.x) * 1.4; this.camDY += (t.clientY - this.look.y) * 1.4; this.look.x = t.clientX; this.look.y = t.clientY; this.lastDrag = performance.now(); }
+        if (t.identifier === this.stick.id) { this.stick.x = t.clientX; this.stick.y = t.clientY; mine = true; }
+        if (t.identifier === this.look.id) { this.camDX += (t.clientX - this.look.x) * 1.4; this.camDY += (t.clientY - this.look.y) * 1.4; this.look.x = t.clientX; this.look.y = t.clientY; this.lastDrag = performance.now(); mine = true; }
       }
-      this.syncStick(); e.preventDefault();
-    }, { passive: false });
+      this.syncStick(); if (mine && e.cancelable) e.preventDefault();
+    }, { passive: false, capture: true });
     const end = (e: TouchEvent) => {
       for (const t of Array.from(e.changedTouches)) {
         if (t.identifier === this.stick.id) { this.stick.id = -1; this.showStick(false); }
         if (t.identifier === this.look.id) this.look.id = -1;
       }
+      prune(e);
       this.syncStick();
     };
-    surface.addEventListener('touchend', end); surface.addEventListener('touchcancel', end);
+    document.addEventListener('touchend', end, { capture: true }); document.addEventListener('touchcancel', end, { capture: true });
+    // turning the phone or leaving the page drops any held stick (iOS doesn't always send the touch's end)
+    const drop = () => this.resetStick();
+    window.addEventListener('orientationchange', drop); window.addEventListener('pagehide', drop);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) drop(); });
   }
 
   // a touch button: press on touchstart, release on touchend
@@ -93,6 +110,8 @@ class InputImpl {
     if (Math.hypot(this.sx, this.sy) < 0.12) { this.sx = 0; this.sy = 0; }
     if (this.stickEl) { this.stickEl.style.left = this.stick.ox + 'px'; this.stickEl.style.top = this.stick.oy + 'px'; this.knobEl.style.transform = `translate(${dx}px, ${dy}px)`; }
   }
+  // the screen's width as the page sees it now (the visual viewport follows a turn of the phone more reliably on iOS)
+  private width() { return window.visualViewport?.width || window.innerWidth || document.documentElement.clientWidth; }
   // the stick's resting centre, in the bottom-left thumb zone (CSS places it, safe areas included)
   private home() {
     if (!this.stickEl) return null;
