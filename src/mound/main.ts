@@ -33,7 +33,7 @@ import { CAST, CAST_BY_ID, castLine, districtAt, fits as castFits, pickCast, spe
 import { useClassicPeople } from './models';
 import { setupGraphics } from './graphics';
 import { AMMO, BLASTERS, CARRY, FOREGRIP, Water, blasterIcons, holdInHand, makeAmmoCan, makeBlaster, makePack, type AmmoType, type WetHit } from './blasters';
-import { BAT_DUR, ManeMoves, reach, relaxHand, setFist } from './hands';
+import { BAT_DUR, CHOP_DUR, ManeMoves, poseSwim, reach, relaxHand, setFist, swimSurge } from './hands';
 import { JAM_SPOT, Skater, heightAt, makeBoard } from './skate';
 import { HEAT_MAX, HEAT_TITLES, Heat, nearestRoad, type Officer, type Unit } from './heat';
 import { BigMap, type MapIcon } from './bigmap';
@@ -437,7 +437,7 @@ async function boot() {
     mg.fillRect((POND.x0 - BOUNDS.x0) * MAP_SCALE, (POND.z0 - BOUNDS.z0) * MAP_SCALE, w * MAP_SCALE, d * MAP_SCALE);
   }
   // real water (the river, the harbor, the lakes) under a spot, and not a bridge deck over it
-  let splashSaid = 0, swimming = false, swimSaid = 0, swimStuck = 0;
+  let splashSaid = 0, swimming = false, swimSaid = 0, swimStuck = 0, swimPh = 0, swimMove = 0;
   function inWater(x: number, z: number, obj?: THREE.Object3D) {
     if (!REAL || !world.waterAt || !world.waterAt(x, z) || floorAt(x, z) > 0) return false;
     const sy = obj?.userData.standY as number | undefined;
@@ -507,6 +507,12 @@ async function boot() {
     stars: () => heat.level,
     crewsN: () => crews.count,
     crews,
+    tp: (x: number, z: number) => { P.x = x; P.z = z; P.y = groundAt(x, z); },
+    wet: (x: number, z: number) => inWater(x, z),
+    swim: () => swimming,
+    swimAt: (ph: number, mv = 1) => { swimPh = ph; swimMove = mv; },
+    traffic,
+    knock: () => { const q = traffic.peds.filter((p) => p.rig.root.visible).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z))[0]; if (!q) return null; q.x = P.x + Math.sin(P.yaw) * 1.3; q.z = P.z + Math.cos(P.yaw) * 1.3; traffic.knock(q, P.x, P.z); return q; },
   };
   const pack = makePack(); pack.visible = false; mane.body.add(pack);
   const icons = blasterIcons(A.env);
@@ -837,7 +843,7 @@ async function boot() {
       const run_ = Input.isDown('sprint') || (isTouch && mag > 0.95);
       // aiming slows him to a strafe, scoped in to a creep
       const aimK = scope > 0.3 ? 0.5 : aiming ? 0.8 : 1;
-      const speed = (run_ ? 8.5 : 5) * (maneMode > 0 ? 1.5 : 1) * mag * (swimming ? 0.42 : 1) * aimK * (stumbleT > 0 ? 0.35 : 1);
+      const speed = (run_ ? 8.5 : 5) * (maneMode > 0 ? 1.5 : 1) * mag * (swimming ? 0.3 + 0.3 * swimSurge(swimPh) : 1) * aimK * (stumbleT > 0 ? 0.35 : 1);
       // momentum: back on his feet after a ride or a teleport, he starts from a standstill
       if (!wasFoot || Math.hypot(P.x - footX, P.z - footZ) > 4) { P.vx = 0; P.vz = 0; lastYaw = P.yaw; }
       wasFoot = true;
@@ -955,11 +961,12 @@ async function boot() {
       const side = Math.sign(Math.sin(P.phase));
       if (side !== stepSide) { stepSide = side; if (P.grounded && !swimming && spA > 0.8) Sound.step(Math.min(1, spA / 8.5), spA > 6); }
       if (swimming) {
-        // freestyle: leaning into it, arms windmilling, legs kicking; treading water when standing still
-        const st = now / (mag > 0.05 ? 210 : 420);
-        mane.body.rotation.x = mag > 0.05 ? 1.05 : 0.25;
-        mane.armL.rotation.x = -Math.PI * 0.5 + Math.sin(st) * (mag > 0.05 ? 2.2 : 0.6); mane.armR.rotation.x = -Math.PI * 0.5 - Math.sin(st) * (mag > 0.05 ? 2.2 : 0.6);
-        mane.legL.rotation.x = Math.sin(st * 2.2) * 0.4; mane.legR.rotation.x = -Math.sin(st * 2.2) * 0.4;
+        // a bouncy frog stroke when he's going, treading water when he stops (hands.ts poseSwim); a splash on each pull
+        swimMove += ((mag > 0.05 ? 1 : 0) - swimMove) * Math.min(1, dt * 5);
+        const was = swimPh;
+        swimPh = (swimPh + dt * (0.9 + mag * 0.5) * (swimMove > 0.3 ? 1 : 0.6)) % 1;
+        poseSwim(mane, swimPh, swimMove, now / 1000);
+        if (swimMove > 0.5 && was < 0.55 && swimPh >= 0.55) { Sound.sfx('splash', 0.22, 1.4 + Math.random() * 0.2); water.splashAt(P.x + Math.sin(P.yaw) * 0.4, P.y + 0.9, P.z + Math.cos(P.yaw) * 0.4, 10); }
         guns.forEach((g) => (g.visible = false)); pack.visible = false;
       }
       // stand still a few seconds and Mane gives a wave, like the mascot art
@@ -3297,6 +3304,17 @@ async function boot() {
   // Each lands at full reach, not on the button
   function slap(dt: number) {
     if (Input.consume('fire')) {
+      // somebody on the ground right in front (and nobody standing closer): the boot, not a punch
+      const dn = !moves.punch && moves.kick < 0 ? downedAhead(2.5) : null;
+      if (dn && !standingAhead(1.9)) {
+        if (moves.kickNow()) {
+          // turn to them and step in for it
+          const tx = dn.ped ? dn.ped.x : dn.off!.x, tz = dn.ped ? dn.ped.z : dn.off!.z, d = Math.hypot(tx - P.x, tz - P.z) || 1;
+          P.yaw = Math.atan2(tx - P.x, tz - P.z); P.vx += ((tx - P.x) / d) * Math.max(0, d - 1.1) * 3.5; P.vz += ((tz - P.z) / d) * Math.max(0, d - 1.1) * 3.5;
+          Sound.sfx('whiff', 0.4, 0.9);
+        }
+        return;
+      }
       const was = moves.punch;
       moves.press();
       if (moves.punch && moves.punch !== was) Sound.sfx('whiff', 0.35, 1.25 + Math.random() * 0.15);
@@ -3305,7 +3323,8 @@ async function boot() {
   // the fight moves' clock: a punch landing, the bat connecting. Runs every frame on foot
   function movesStep(dt: number) {
     const was = moves.punch;
-    const { landed, batHit } = moves.step(dt);
+    const { landed, batHit, kicked } = moves.step(dt);
+    if (kicked) downHit(false);
     if (moves.punch && moves.punch !== was) {
       // a step into each punch, more behind the cross
       const k = moves.punch === 'cross' ? 2.4 : moves.punch === 'hook' ? 1.8 : 1.5;
@@ -3313,7 +3332,49 @@ async function boot() {
       if (was) Sound.sfx('whiff', 0.35, 1.2 + Math.random() * 0.2);
     }
     if (landed) slapHit();
-    if (batHit) batHitNow();
+    if (batHit) { if (moves.chop) downHit(true); else batHitNow(); }
+  }
+  // ---------- hitting people while they're down (Jack, 3 Dec 2026: like GTA). A kick on hands, the bat straight down,
+  // and the blasters keep soaking them: each hit keeps them on the ground a while longer and jolts them
+  const DOWN_GROAN = ['OK! OK! I\'M DOWN!', 'I\'M ALREADY ON THE GROUND, MANE!', 'NOT WHILE I\'M DOWN!', 'UNCLE! UNCLE!', 'I GIVE! I GIVE!', 'THAT\'S DIRTY, MANE!', 'AIGHT, YOU WIN!'];
+  const DOWN_REACT = ['DAMN, MANE!', 'HE\'S ALREADY DOWN!', 'LET HIM UP, MANE!', 'THAT\'S COLD.', 'Y\'ALL SEEING THIS?'];
+  const downPaid = new WeakSet<object>();
+  const inFront = (x: number, z: number, r: number) => {
+    const dx = x - P.x, dz = z - P.z, d = Math.hypot(dx, dz);
+    if (d > r) return -1;
+    const { fx, fz } = camForward();
+    return Math.max(dx * Math.sin(P.yaw) + dz * Math.cos(P.yaw), dx * fx + dz * fz) > d * 0.2 ? d : -1;
+  };
+  function downedAhead(r: number): { ped?: Ped; off?: Officer } | null {
+    let best: { ped?: Ped; off?: Officer } | null = null, bd = r;
+    for (const q of traffic.peds) { if (!q.rig.root.visible || q.down <= 0) continue; const d = inFront(q.x, q.z, bd); if (d >= 0) { bd = d; best = { ped: q }; } }
+    for (const o of heat.officers) { if (o.down <= 0) continue; const d = inFront(o.x, o.z, bd); if (d >= 0) { bd = d; best = { off: o }; } }
+    return best;
+  }
+  function standingAhead(r: number) {
+    return traffic.peds.some((q) => q.rig.root.visible && q.down <= 0 && q.hop <= 0 && inFront(q.x, q.z, r) >= 0)
+      || heat.officers.some((o) => o.down <= 0 && inFront(o.x, o.z, r) >= 0)
+      || crews.who.some((w) => !w.quit && inFront(w.x, w.z, r) >= 0);
+  }
+  function downHit(bat: boolean) {
+    const t = downedAhead(bat ? 2.8 : 2.5);
+    if (!t) return;
+    const x = t.ped ? t.ped.x : t.off!.x, z = t.ped ? t.ped.z : t.off!.z;
+    P.yaw = Math.atan2(x - P.x, z - P.z);
+    Sound.sfx('tonk', bat ? 0.8 : 0.65, bat ? 0.5 : 0.75 + Math.random() * 0.15); feelHit(bat ? 0.36 : 0.3);
+    if (t.ped) {
+      const p = t.ped;
+      if (litter && litter.ped === p) { caughtLitterbug(); return; }
+      traffic.pile(p, bat ? 3 : 2.2); addHeat(bat ? 1.6 : 1);
+      if ((soakSaid.get(p) ?? 0) < performance.now()) { soakSaid.set(p, performance.now() + 1500); say('', DOWN_GROAN[Math.floor(Math.random() * DOWN_GROAN.length)], () => new THREE.Vector3(p.x, 1.4, p.z), 1200); }
+      react(p.x, p.z, p, DOWN_REACT);
+      // the first time they're hit down there, whatever was in their pockets comes out (once each)
+      if (!downPaid.has(p) && Math.random() < 0.5) { downPaid.add(p); if (p.rig.root.userData.carry !== undefined) dropCarry(p.rig, p.x, p.z); else dropCash(p.x, p.z, 1 + Math.floor(Math.random() * 5)); }
+    } else {
+      const o = t.off!;
+      heat.knock(o, P.x, P.z, o.down + (bat ? 3 : 2)); addHeat(3);
+      say('OFFICER', ['I\'M DOWN, I\'M DOWN!', 'THAT\'S ANOTHER CHARGE, MANE!', 'BACKUP! OFFICER ON THE GROUND!'][Math.floor(Math.random() * 3)], () => new THREE.Vector3(o.x, 1.4, o.z), 1300);
+    }
   }
   function slapHit() {
     if (crews.slap(P.x, P.z, P.yaw)) { feelHit(0.3); return; }
@@ -3463,9 +3524,9 @@ async function boot() {
       const c = (dx * camDir.x + dy * camDir.y + dz * camDir.z) / d;
       if (c > bc) { bc = c; best = { x, y, z, who }; }
     };
-    for (const q of traffic.peds) if (q.rig.root.visible && q.down <= 0) consider(q.x, 1.2, q.z, 'ped');
+    for (const q of traffic.peds) if (q.rig.root.visible) consider(q.x, q.down > 0 ? 0.3 : 1.2, q.z, 'ped');
     for (const u of heat.units) consider(u.x, 1.1, u.z, 'unit');
-    for (const o of heat.officers) if (o.down <= 0) consider(o.x, 1.2, o.z, 'officer');
+    for (const o of heat.officers) consider(o.x, o.down > 0 ? 0.3 : 1.2, o.z, 'officer');
     for (const c of traffic.cars) consider(c.x, 1.0, c.z, 'car');
     return best as typeof lockOn;
   }
@@ -3484,8 +3545,8 @@ async function boot() {
       const sc = c - d / range * 0.04; // the closer to the line wins, the nearer one breaks a tie
       if (sc > bs) { bs = sc; best = { x, y, z }; }
     };
-    for (const q of traffic.peds) if (q.rig.root.visible && q.down <= 0 && q.hop <= 0) consider(q.x, 1.1, q.z);
-    for (const o of heat.officers) if (o.down <= 0) consider(o.x, 1.15, o.z);
+    for (const q of traffic.peds) if (q.rig.root.visible && q.hop <= 0) consider(q.x, q.down > 0 ? 0.3 : 1.1, q.z);
+    for (const o of heat.officers) consider(o.x, o.down > 0 ? 0.3 : 1.15, o.z);
     for (const w of crews.who) if (!w.quit && w.rig.root.visible) consider(w.x, 1.1, w.z);
     for (const l of locals) if (l.rig.root.visible && l.rig.root.parent === scene) consider(l.rig.root.position.x, 1.1, l.rig.root.position.z);
     for (const c of traffic.cars) if (c.model.root.userData.riderRig && !c.spill) consider(c.x, 1.25, c.z);
@@ -3493,8 +3554,9 @@ async function boot() {
   }
   // the swing itself is a pose over time (hands.ts); it connects partway through, as the bat comes across the front
   function batSwing() {
-    if (!moves.swing()) return;
-    fireT = BAT_DUR;
+    const down = !!downedAhead(2.8) && !standingAhead(2.4);
+    if (!moves.swing(down)) return;
+    fireT = down ? CHOP_DUR : BAT_DUR;
     setTimeout(() => Sound.sfx('whiff', 0.55, 0.75), 120);
     P.vx += Math.sin(P.yaw) * 1.4; P.vz += Math.cos(P.yaw) * 1.4; // a stride into it
   }
@@ -3776,8 +3838,9 @@ async function boot() {
     }
     for (const v of vehicles) if (h.y < 1.7 && insideCar(h.x, h.z, v.x, v.z, v.yaw, 0)) return true;
     for (const o of heat.officers) {
-      if (o.down > 0 || h.y > 2.1 || Math.hypot(o.x - h.x, o.z - h.z) > (burst ? h.r : 0.55)) continue;
+      if (h.y > 2.1 || Math.hypot(o.x - h.x, o.z - h.z) > (burst ? h.r : 0.55)) continue;
       mark(o.x, o.z);
+      if (o.down > 0) { heat.knock(o, P.x, P.z, Math.max(o.down, burst ? 3 : 1)); if ((soakSaid.get(o) ?? 0) < now) { soakSaid.set(o, now + 2500); addHeat(1); } if (!burst) return true; continue; }
       wetLook.soak(o.rig); const n = (o.rig.root.userData.soaks ?? 0) + 1; o.rig.root.userData.soaks = n; if (n >= 12) dropCarry(o.rig, o.x, o.z);
       // fight back: a big splash knocks an officer flat, and so does every third hit of the stream. Down is down:
       // whatever grip they had on you is gone, and if you're long gone by the time they're up, they lose you
@@ -3885,6 +3948,13 @@ async function boot() {
   const TIP = ['OK OK! HERE, TAKE IT! I GIVE UP!', 'HA! YOU WIN, MANE. HERE GO A FEW DOLLARS.', 'THAT\'S THE BEST I FELT ALL DAY. KEEP THE CHANGE!', 'MY POCKETS SOAKED! IT\'S ALL FALLING OUT!'];
   function soak(p: Ped, burst = false) {
     wetLook.soak(p.rig); // dark, shiny clothes and drips, drying off over the next 16 seconds or so
+    // down already: the stream keeps them there (and jolts them), a splash keeps them there longer
+    if (p.down > 0) {
+      traffic.pile(p, burst ? 2.2 : 0.7);
+      const now = performance.now();
+      if ((soakSaid.get(p) ?? 0) < now) { soakSaid.set(p, now + 2200); addHeat(0.5); say('', DOWN_GROAN[Math.floor(Math.random() * DOWN_GROAN.length)], () => new THREE.Vector3(p.x, 1.4, p.z), 1200); }
+      return;
+    }
     if (p.rig.root.userData.carry !== undefined && Math.random() < 0.08) dropCarry(p.rig, p.x, p.z); // a good soaking and they let go of it
     if (litter && litter.ped === p) { caughtLitterbug(); return; }
     const now = performance.now();

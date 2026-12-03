@@ -263,6 +263,8 @@ export class Water {
     this.splash(x, y, z, Math.round(18 + r * 8), true);
     this.wet(x, y, z, r * 0.8);
   }
+  // just the spray, no wet spot left behind (a swimmer's stroke)
+  splashAt(x: number, y: number, z: number, n: number) { this.splash(x, y, z, n, false); }
   private splash(x: number, y: number, z: number, n: number, big: boolean) {
     for (let i = 0; i < n && this.drops.length < this.MAX; i++) {
       const a = Math.random() * Math.PI * 2, sp = (big ? 5 : 2.5) * Math.random();
