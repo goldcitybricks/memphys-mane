@@ -92,6 +92,27 @@
     #prompt { position: absolute; left: 50%; bottom: 26%; transform: translateX(-50%); background: rgba(7,10,28,0.8); border: 2px solid var(--gold); padding: 6px 12px; display: none; white-space: nowrap; color: var(--goldHi); }
     #toast { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); font-size: 26px; color: var(--goldHi); text-align: center; opacity: 0; transition: opacity 0.4s; width: 90vw; }
     #toast small { display: block; font-size: 14px; color: #fff; margin-top: 6px; }
+    /* discoveries (Vinyl Records and the rest): one banner at a time, queued, fading on its own */
+    #exNote { position: absolute; left: 50%; top: 16%; transform: translateX(-50%); text-align: center; opacity: 0; transition: opacity 0.35s; pointer-events: none; padding: 8px 22px; border-radius: 10px; background: rgba(8,14,34,0.55); max-width: 90vw; }
+    #exNote b { display: block; font-size: 24px; letter-spacing: 1px; text-shadow: 0 2px 0 #000; }
+    #exNote small { display: block; font-size: 14px; color: #fff; margin-top: 4px; }
+    /* the exploration pages in the pause menu: card album, card shop */
+    #exBox { display: none; height: min(86vh, 58vw); aspect-ratio: 3 / 2; max-width: 72vw; box-sizing: border-box; border: 3px solid var(--gold); overflow-y: auto; background: rgba(8,14,34,0.92); border-radius: 12px; padding: 14px; color: #e8eefc; font-size: 13px; text-align: left; }
+    #exBox h3 { margin: 0 0 6px; font-size: 20px; color: #fff; } #exBox h4 { margin: 12px 0 6px; color: #f5c542; font-size: 14px; }
+    .exHead { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; margin-bottom: 8px; } .exHead > b { font-size: 20px; color: #f5c542; } .exHead span { font-size: 12px; color: #bcd; }
+    .exChips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+    #exBox button { min-width: 0; text-transform: none; }
+    #exBox .exChip { font: inherit; font-size: 10px; padding: 4px 8px; border-radius: 12px; border: 1px solid #3a5a8a; background: #10203e; color: #cde; cursor: pointer; } #exBox .exChip.on { background: #f5c542; color: #10203e; border-color: #f5c542; }
+    .exGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 8px; }
+    #exBox .exSlot { position: relative; aspect-ratio: 5 / 7; border: 2px solid #3a4a6a; border-radius: 8px; background: #0c1830; padding: 0; cursor: pointer; overflow: hidden; color: #8aa; font: inherit; }
+    .exSlot img { width: 100%; height: 100%; display: block; } .exSlot i { position: absolute; right: 3px; bottom: 2px; font-style: normal; font-size: 11px; color: #fff; background: rgba(0,0,0,0.6); padding: 0 4px; border-radius: 6px; }
+    .exSlot.locked span { position: absolute; top: 8px; left: 0; right: 0; text-align: center; font-size: 13px; } .exSlot.locked small { position: absolute; top: 40%; left: 0; right: 0; text-align: center; font-size: 26px; color: #3a5a8a; }
+    .exSlot.big { width: 180px; }
+    .exCard { display: flex; gap: 16px; flex-wrap: wrap; } .exCard img { width: 250px; max-width: 100%; border-radius: 14px; } .exCard > div { flex: 1; min-width: 200px; }
+    .exMeta { font-size: 12px; color: #bcd; } .exSrc { font-size: 11px; color: #9ab; } .exSrc a { color: #7fd8ff; } .exFoot { font-size: 10px; color: #789; margin-top: 12px; } .exMsg { color: #7bd848; font-weight: bold; }
+    #exBox .exBtn { font: inherit; font-size: 11px; padding: 5px 10px; border-radius: 6px; border: 0; background: #f5c542; color: #10203e; cursor: pointer; } #exBox .exBtn:disabled { background: #3a4a5a; color: #789; cursor: default; }
+    .exRows { display: flex; flex-direction: column; gap: 4px; } .exRow { display: flex; align-items: center; gap: 8px; background: #10203e; padding: 5px 8px; border-radius: 6px; } .exRow span { flex: 1; } .exRow small { color: #9ab; }
+    .exMarker { max-width: 640px; line-height: 1.5; font-size: 15px; } #exBox button.exRow { font: inherit; color: inherit; border: 0; text-align: left; cursor: pointer; }
     /* RESPECT +: chunky rounded green letters with a dark outline, popping in under the money */
     #respect { position: absolute; right: 18px; top: 128px; font-family: 'Arial Black', 'Arial Rounded MT Bold', sans-serif; font-weight: 900; font-size: 34px; letter-spacing: 0; text-transform: none; color: #7bd848; -webkit-text-stroke: 2px #12300a; paint-order: stroke fill; text-shadow: 0 3px 0 #1d4a10, 0 0 10px rgba(120,230,80,0.45); opacity: 0; transform: scale(0.6); pointer-events: none; transition: opacity 0.25s, transform 0.25s; }
     #respect.pop { opacity: 1; transform: scale(1); animation: respectPulse 0.6s ease-out 2; }
@@ -179,6 +200,7 @@
     <div id="prompt"></div>
     <div id="respect">Respect +</div>
   <div id="toast"></div>
+  <div id="exNote"></div>
     <div id="radio"></div>
     <div id="trick"></div>
     <div id="bal"><i></i></div>
@@ -229,11 +251,14 @@
   </div>
   <div class="overlay" id="menu">
     <div id="statsBox"></div>
+    <div id="exBox"></div>
     <div id="mapBox"><canvas id="bigmap"></canvas><div id="mapZoom"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">&minus;</button><button id="zMe" aria-label="Find me">&#9673;</button><button id="zPin" aria-label="Pin a note">&#9873;</button></div><div id="mapInfo"></div><div id="noteBox"><div id="noteHead">PIN A NOTE HERE</div><input id="noteText" maxlength="20" autocomplete="off" placeholder="WHAT'S HERE?"><div id="noteChips"></div><div id="noteBtns"><button id="noteSave">PIN IT</button><button id="noteDel">REMOVE</button><button id="noteCancel">CANCEL</button></div></div><div id="mapLegend"></div></div>
     <div id="mSide">
       <h1>PAUSED</h1>
       <button id="mResume">RESUME</button>
       <button id="mStats">STATS</button>
+      <button id="mCards">CARD ALBUM</button>
+      <button id="mJournal">HISTORY JOURNAL</button>
       <button id="mSound">SOUND ON</button>
       <button id="mGfx">GRAPHICS: HIGH</button>
       <button id="padOpen2">PHONE CONTROLLER</button>

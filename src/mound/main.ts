@@ -1,6 +1,6 @@
 // OPEN WORLD: "MEMPHYS TN". A 3D Memphis (Orange Mound, Midtown and more) you unlock by beating the game: walk around as Mane, drive
 // Big Blue (or ask anybody for a ride), soak the block with water blasters, skate the plaza, run ribs for Uncle T,
-// find the gold cans. Three.js, its own page, loaded only when you go there.
+// find the Vinyl Records. Three.js, its own page, loaded only when you go there.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -46,6 +46,9 @@ import { streetClock } from './traffic';
 import { Crews } from './crews';
 import { Potholes, classicPotholes, realPotholes } from './potholes';
 import { PARTNERS, REAL_WASHES, SAVE_SPOTS, roadSpot, sideToward } from './places';
+import { Explore } from './explore';
+import { VINYL } from './explore/vinyl';
+import type { ExSave } from './explore/state';
 
 declare const __BUILD__: string;
 const $ = (id: string) => document.getElementById(id)!;
@@ -56,6 +59,7 @@ interface MoundSave {
   owned: string[]; home: string; clock: number; garage: Record<string, { kind: string; body: string; dmg: number; id?: string } | null>; driven: string[]; fares?: number; meterKing?: boolean;
   played: number; walked: number; drove: number; rides: number; writeups: number; washes: number; earned: number;
   stunts: number[]; bestAir: number; bestJump: number; jumps: number; notes: { x: number; z: number; text: string }[]; goldBlue: boolean; helped: number; litter: number; tips: number;
+  ex?: ExSave; // exploration: Vinyl Records and the rest (explore/state.ts). `cans` is the old Golden Can list, kept as is
 }
 const EMPTY: MoundSave = { cans: [], bestRun: 0, runs: 0, bestJam: 0, bestCombo: 0, soaked: 0, cash: 0, carried: [0], fit: '', maxHeat: 0, owned: ['pendleton'], home: '', clock: -1, garage: {}, played: 0, walked: 0, drove: 0, rides: 0, writeups: 0, washes: 0, earned: 0, driven: [], stunts: [], bestAir: 0, bestJump: 0, jumps: 0, notes: [], goldBlue: false, helped: 0, litter: 0, tips: 0 };
 // places to live: the first one's yours; the others are for sale. door = where you rest, bay = the garage spot at the curb
@@ -496,6 +500,7 @@ async function boot() {
   if (new URLSearchParams(location.search).has('dev')) (window as unknown as { __dev: unknown }).__dev = {
     P, mane, moves, guns, handL, handR,
     freeze: (on: boolean) => { devFreeze = on; },
+    get ex() { return explore?.dev(); },
     cam: (c: number[] | null) => { devCam = c; },
     give: (b: number) => { if (!carried.includes(b)) carried.push(b); ammo[b] = BLASTERS[b].max; equip(b, false); drawT = 0; },
     aim: () => { aimT = 0.5; aimBlend = 1; },
@@ -535,18 +540,15 @@ async function boot() {
   const board = makeBoard(); board.root.visible = false; scene.add(board.root);
   const sk = new Skater();
 
-  // ---------- markers: Rib Run start, delivery beam, gold cans, the skate jam
+  // ---------- markers: Rib Run start, delivery beam, the skate jam
   const runMarker = makeBeam('#d43a3a'); runMarker.position.set(world.runStart.x, 0, world.runStart.z); scene.add(runMarker);
   const runTag = makeTag('RIB RUN', '#ff9a7a'); runTag.position.set(runMarker.position.x, 3.2, runMarker.position.z); scene.add(runTag);
   const jamMarker = makeBeam('#b07cff'); jamMarker.position.set(JAM_SPOT.x, 0, JAM_SPOT.z); scene.add(jamMarker);
   const jamTag = makeTag('SKATE JAM', '#d8b8ff'); jamTag.position.set(JAM_SPOT.x, 3.2, JAM_SPOT.z); scene.add(jamTag);
   const dropBeam = makeBeam('#f5c542'); dropBeam.visible = false; scene.add(dropBeam);
-  const cans = world.canSpots.map(([x, z], i) => {
-    const p = { x, z }; C.resolve(p, 0.6);
-    const y = heightAt(p.x, p.z), got = save.cans.includes(i);
-    const g = makeGoldCan(); g.position.set(p.x, y, p.z); g.visible = !got; scene.add(g);
-    return { g, x: p.x, z: p.z, y, i, got };
-  });
+  // the exploration layer (Vinyl Records and the systems after it): real map only. Built further down, once the
+  // home rewards it hands out are ready (see VINYL TIERS)
+  let explore: Explore | null = null;
 
   // smoke from Uncle T's smoker
   // a soft round puff for all the smoke
@@ -603,7 +605,7 @@ async function boot() {
     void Sound.music(STATIONS[station][1], 0.32);
   }
   function stats() {
-    const bits = [`GOLD CANS ${save.cans.length}/${cans.length}`];
+    const bits = explore ? [`VINYL ${explore.vinylCount}/${VINYL.length}`, `CARDS ${explore.cardCount}/50`] : [];
     if (save.bestRun) bits.push(`BEST RUN $${save.bestRun}`);
     if (save.bestJam) bits.push(`BEST JAM ${save.bestJam.toLocaleString()}`);
     $('stats').textContent = bits.join('  ·  ');
@@ -694,8 +696,8 @@ async function boot() {
   }
 
   // ---------- talk lines
-  const UNCLE_T = ['Smoker been goin\' since four this morning.', 'You find all them gold cans yet? Malik say there\'s a hundred.', 'Orange Mound been here since 1890. Built it ourselves.', 'Bring Big Blue back without a scratch. I mean it.', 'Hydrants on every corner if your blaster run dry. Don\'t tell the city.'];
-  const MALIK = ['There\'s a can under the water tower. I\'m just sayin\'.', 'Somebody left a can on the fifty-yard line at Mound High.', 'Check the trestle on Cooper. Look UP, then look DOWN.', 'The Square got a can by the 901 wall, mane.', 'Pothole found one on the train tracks. He won\'t share.', 'Skate plaza at the Fairgrounds. Hold left in the air to spin.'];
+  const UNCLE_T = ['Smoker been goin\' since four this morning.', 'You find all them records yet? Malik say there\'s ninety-nine.', 'Orange Mound been here since 1890. Built it ourselves.', 'Bring Big Blue back without a scratch. I mean it.', 'Hydrants on every corner if your blaster run dry. Don\'t tell the city.'];
+  const MALIK = ['Records turn up under the overpasses. Look in the shade.', 'Somebody left a record out on Mud Island, by the river.', 'Check the alleys behind Beale. Musicians drop stuff back there.', 'Ninety-nine records, mane. A grand a piece.', 'Pothole found one in a parking lot. He won\'t share.', 'Skate plaza at the Fairgrounds. Hold left in the air to spin.'];
   const DODGE = ['AYE, WATCH IT!', 'MANE!', 'SLOW DOWN, CAN!', 'I SAW THAT!', 'IS THAT BIG BLUE?!', 'NOT TODAY!', 'BOY!'];
   const SOAKED = ['AYE! I JUST GOT MY HAIR DID!', 'IT\'S A HUNDRED DEGREES. THANK YOU!', 'NOT THE NEW SHOES, MANE!', 'OK... THAT FELT GOOD.', 'I\'M TELLING YOUR UNCLE!', 'STAY HYDRATED, I GUESS!', 'COLD! COLD! COLD!', 'YOU GOT JOKES, HUH?'];
   const RIDE = ['Take it, Mane! Just bring it back with gas in it.', 'You need it more than me. Go \'head!', 'Long as you don\'t touch my radio presets.', 'Mane on a mission? Say less.', 'Keys in it. I was walkin\' to get wings anyway.', 'Drive it like it\'s yours. It\'s not, but still.'];
@@ -731,7 +733,7 @@ async function boot() {
     const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
     if (isTouch) { try { void (el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.()); } catch { /* not allowed */ } }
   });
-  const openMenu = () => { paused = true; Input.resetStick(); $('menu').style.display = 'flex'; $('mSound').textContent = Sound.muted ? 'SOUND OFF' : 'SOUND ON'; Sound.engine(false); Sound.siren(0); Sound.rain(0); $('statsBox').style.display = 'none'; $('mapBox').style.display = 'block'; $('mStats').textContent = 'STATS'; showBigMap(); };
+  const openMenu = () => { paused = true; Input.resetStick(); $('menu').style.display = 'flex'; $('mSound').textContent = Sound.muted ? 'SOUND OFF' : 'SOUND ON'; Sound.engine(false); Sound.siren(0); Sound.rain(0); $('statsBox').style.display = 'none'; $('exBox').style.display = 'none'; $('mapBox').style.display = 'block'; $('mStats').textContent = 'STATS'; showBigMap(); };
   const closeMenu = () => { paused = false; $('menu').style.display = 'none'; Input.clearPressed(); };
   $('mResume').addEventListener('click', closeMenu);
   $('mapwrap').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (!paused) openMenu(); });
@@ -1000,6 +1002,8 @@ async function boot() {
       if (patient) prompt = 'GIVE A COLD ONE';
       const vend = vendors.find((v) => near(v.x, v.z, 2.6));
       if (vend) prompt = `${vend.what} $${vend.price}`;
+      const exAct = explore?.interact(P.x, P.z) ?? null;
+      if (exAct) prompt = exAct.label;
       if (near(uncleT.root.position.x, uncleT.root.position.z, 3.2)) prompt = 'TALK TO UNCLE T';
       else if (near(malik.root.position.x, malik.root.position.z, 3.2)) prompt = 'TALK TO MALIK';
       // up on the I-40 bridge: any of its trucks and cars, 18-wheelers too
@@ -1007,7 +1011,8 @@ async function boot() {
       if (brg && !prompt) prompt = brg.semi ? 'TAKE THE 18-WHEELER' : 'GET IN';
       if (downT > 0) prompt = '';
       if (Input.consume('action') && !jack && downT <= 0) {
-        if (prompt === 'TALK TO UNCLE T') say('UNCLE T', UNCLE_T[tIdx++ % UNCLE_T.length], () => headPos(uncleT.root, 2.4));
+        if (exAct && prompt === exAct.label) exAct.run();
+        else if (prompt === 'TALK TO UNCLE T') say('UNCLE T', UNCLE_T[tIdx++ % UNCLE_T.length], () => headPos(uncleT.root, 2.4));
         else if (prompt === 'TALK TO MALIK') say('MALIK', MALIK[mIdx++ % MALIK.length], () => headPos(malik.root, 2.1));
         else if (patient && prompt === 'GIVE A COLD ONE') services.help(patient);
         else if (vend && prompt.startsWith(vend.what)) buyVend(vend);
@@ -1138,23 +1143,8 @@ async function boot() {
       if (jam.time <= 0) endJam();
     }
 
-    // gold cans
-    for (const c of cans) {
-      if (c.got) continue;
-      const d = Math.hypot(c.x - actor.x, c.z - actor.z);
-      c.g.visible = d < 170;
-      if (d > 120) continue;
-      c.g.rotation.y += dt * 2.4; c.g.position.y = c.y + Math.sin(now / 300 + c.i) * 0.15;
-      if (d < (mode === 'car' ? 3 : 1.4) && Math.abs((mode === 'car' ? cur.y : P.y) - c.y) < 2) {
-        c.got = true; c.g.visible = false; save.cans.push(c.i); writeSave(save); stats();
-        maneMode = 10; hyd = 100; Sound.sfx('sip', 0.7); Sound.sfx('maneMode', 0.4);
-        const n = save.cans.length, tier = CAN_REWARDS.find((r) => r.at === n);
-        if (n === cans.length) toast(`ALL ${cans.length} GOLD CANS!`, 'THE WATER REMEMBERS. ROYAL BY NATURE. +$1000 AND A GOLD BIG BLUE', 4200);
-        else if (tier) toast(`${n} GOLD CANS!`, `NEW AT YOUR PLACE: ${tier.text}`, 3600);
-        else toast(`GOLD CAN ${n}/${cans.length}`, `MANE MODE: 10 SECONDS OF EXTRA SPEED · ${10 - (n % 10)} MORE FOR THE NEXT REWARD`);
-        if (tier) { Sound.sfx('ding', 0.7); canReward(tier, true); }
-      }
-    }
+    // Vinyl Records and the rest of the exploration layer
+    explore?.step(dt);
 
     // Pothole: trots after Mane when he's close, otherwise naps by the Pit
     {
@@ -1499,7 +1489,7 @@ async function boot() {
 
   let hudKey = '';
   function hud() {
-    if (hyd < 25 && !lowWarned && !dry.on) { lowWarned = true; toast('THIRSTY!', 'GRAB A MEMPHYS CAN, A GOLD CAN, OR HIT A MEMPHYS MACHINE', 2200); }
+    if (hyd < 25 && !lowWarned && !dry.on) { lowWarned = true; toast('THIRSTY!', 'GRAB A MEMPHYS CAN OR HIT A MEMPHYS MACHINE', 2200); }
     if (hyd > 40) lowWarned = false;
     const hh = Math.floor(gameMin / 60), mm = Math.floor(gameMin % 60);
     const icon = nightK > 0.6 && weather !== 'rain' ? '\u263E' : WEATHER_ICON[weather];
@@ -1515,7 +1505,7 @@ async function boot() {
   }
 
   // ---------- pickups: MEMPHYS Water cans (ammo), blasters out in the city, sno-balls (ice), MEMPHYS machines (buy)
-  type Pick = { kind: 'ammo' | 'blaster' | 'ice' | 'stand' | 'mane' | 'fit'; t?: AmmoType; b?: number; free?: boolean; shop?: string; x: number; z: number; obj: THREE.Object3D; back: number };
+  type Pick = { kind: 'ammo' | 'blaster' | 'ice' | 'stand' | 'mane' | 'fit'; t?: AmmoType; b?: number; free?: boolean; shop?: string; amt?: number; name?: string; x: number; z: number; obj: THREE.Object3D; back: number };
   const picks: Pick[] = [];
   const STAND_COST = 3; // a MEMPHYS machine power-up (Jack, 1 Dec 2026)
   const addPick = (k: Omit<Pick, 'obj' | 'back'>, obj: THREE.Object3D, nudge = true) => {
@@ -1593,12 +1583,12 @@ async function boot() {
         toast(AMMO[t].name, fed.length ? `+WATER FOR ${fed.map((i) => BLASTERS[i].name).join(', ')}` : `NOTHING YOU CARRY TAKES ${AMMO[t].water}. +10 HYDRATION`, 1600);
         Sound.sfx('sip', 0.5); k.back = now + 45000; showWeapon();
       } else if (k.kind === 'mane') {
-        maneMode = 10; hyd = 100; toast('MANE MODE', 'A GOLD CAN FROM THE STASH AT HOME: 10 SECONDS OF EXTRA SPEED', 1600); Sound.sfx('maneMode', 0.5); k.back = now + 90000;
+        maneMode = 10; hyd = 100; toast('MANE MODE', 'A GOLD CAN FROM THE STASH AT HOME: FULL HYDRATION AND 10 SECONDS OF EXTRA SPEED', 1600); Sound.sfx('maneMode', 0.5); k.back = now + 90000;
       } else if (k.kind === 'fit') {
         if (mode === 'car') continue;
         wearFit(); k.back = now + 120000;
       } else if (k.kind === 'ice') {
-        ice = 100; toast('SNO-BALL!', 'ICE SHIELD: CRASHES AND BAILS COST LESS', 1600); Sound.sfx('hydrate', 0.5); k.back = now + 60000;
+        ice = Math.max(ice, k.amt ?? 100); toast(k.name ?? 'SNO-BALL!', `ICE SHIELD${(k.amt ?? 100) < 100 ? ` +${k.amt}` : ''}: CRASHES AND BAILS COST LESS`, 1600); Sound.sfx('hydrate', 0.5); k.back = now + 60000;
       } else if (k.kind === 'blaster') {
         const b = k.b!;
         if (carried.includes(b)) { ammo[b] = BLASTERS[b].max; toast(BLASTERS[b].name, 'TANK TOPPED OFF', 1200); }
@@ -1970,7 +1960,9 @@ async function boot() {
         const fix = cur.dmg > 5 || cur.flat >= 0 || cur.dead;
         if (!heat.level && !fix) toast('MANE ST SUDS', 'FREE RINSE. LOOKING CLEAN, MANE.', 1600);
         else if (!heat.level) {
-          if (save.cash < WASH_COST) toast(`NEED $${WASH_COST} FOR THE DELUXE`, 'RUN RIBS FOR UNCLE T OR WIN A SKATE JAM', 1800);
+          // 60 Vinyl Records: repairs are on the house
+          if (vinylHave() >= 60) { repair(cur); toast('GOOD AS NEW', 'MANE ST SUDS DELUXE · DENTS OUT, TIRES AIRED UP · FREE FOR A RECORD COLLECTOR', 2200); Sound.sfx('ding', 0.6); }
+          else if (save.cash < WASH_COST) toast(`NEED $${WASH_COST} FOR THE DELUXE`, 'RUN RIBS FOR UNCLE T OR WIN A SKATE JAM', 1800);
           else { save.cash -= WASH_COST; writeSave(save); repair(cur); toast('GOOD AS NEW', `MANE ST SUDS DELUXE · DENTS OUT, TIRES AIRED UP · -$${WASH_COST}`, 2200); Sound.sfx('ding', 0.6); }
         }
         else if (heat.units.some((u) => !u.leave && Math.hypot(u.x - a.x, u.z - a.z) < 30)) toast('THEY SAW YOU PULL IN!', 'LOSE THE PATROL FIRST, THEN COME BACK', 1800);
@@ -2110,19 +2102,22 @@ async function boot() {
   }
   homes.forEach(tagHome);
 
-  // ---------- gold can rewards: every 10 you find puts something new outside each place you own
-  type CanReward = { at: number; text: string; kind?: Pick['kind']; t?: AmmoType; b?: number; cash?: number };
+  // ---------- VINYL TIERS: every 10 records you find puts something new outside each place you own (they replaced the
+  // Golden Can rewards; the cash and vehicles come once, the pickups at home come back after a while)
+  type CanReward = { at: number; text: string; kind?: Pick['kind']; t?: AmmoType; b?: number; amt?: number; name?: string; cash?: number; unlock?: 'repair' | 'velari' | 'royal' };
   const CAN_REWARDS: CanReward[] = [
-    { at: 10, text: AMMO.still.grab, kind: 'ammo', t: 'still' },
-    { at: 20, text: AMMO.case.grab, kind: 'ammo', t: 'case' },
-    { at: 30, text: AMMO.iced.grab, kind: 'ammo', t: 'iced' },
-    { at: 40, text: 'A SNO-BALL (ICE SHIELD)', kind: 'ice' },
-    { at: 50, text: 'A RIVER PACK BLASTER', kind: 'blaster', b: 4 },
-    { at: 60, text: 'A GOLD CAN FOR MANE MODE', kind: 'mane' },
-    { at: 70, text: 'A FRESH FIT RACK', kind: 'fit' },
-    { at: 80, text: '$500 UNDER THE MATTRESS', cash: 500 },
-    { at: 90, text: 'YOUR OWN FREE MEMPHYS MACHINE', kind: 'stand' },
-    { at: 100, text: '$1000 AND A GOLD BIG BLUE', cash: 1000 },
+    { at: 10, text: 'YOUR OWN FREE MEMPHYS MACHINE (HYDRATION)', kind: 'stand' },
+    { at: 20, text: 'A SNO-CONE (A LITTLE ICE SHIELD)', kind: 'ice', amt: 50, name: 'SNO-CONE' },
+    { at: 30, text: 'A GOLD CAN: FULL HYDRATION', kind: 'mane' },
+    { at: 40, text: 'A SPRINKLER BLASTER', kind: 'blaster', b: 2 },
+    { at: 50, text: 'AN ICE VEST (FULL ICE SHIELD)', kind: 'ice', amt: 100, name: 'ICE VEST' },
+    { at: 60, text: 'FREE REPAIRS AT EVERY MANE ST SUDS', unlock: 'repair' },
+    { at: 70, text: 'A STORM RIFLE', kind: 'blaster', b: 9 },
+    { at: 80, text: 'THE VINYL VELARI, PARKED AT HOME', unlock: 'velari' },
+    { at: 90, text: 'A SUPPLY DROP: STILL, A CASE AND ICED', kind: 'ammo', t: 'still' },
+    { at: 90, text: '', kind: 'ammo', t: 'case' },
+    { at: 90, text: '', kind: 'ammo', t: 'iced' },
+    { at: 99, text: 'ROYAL GOLD EDITION: $100,000, A GOLD BIG BLUE AND THE ROYAL FURNACE GT', cash: 100000, unlock: 'royal' },
   ];
   const homePicks = new Set<string>();
   function rewardObj(r: CanReward): THREE.Object3D {
@@ -2131,8 +2126,9 @@ async function boot() {
     if (r.kind === 'blaster') { const m = makeBlaster(BLASTERS[r.b!].kind); m.scale.setScalar(2.4); m.position.y = 1.2; g.add(m); const beam = makeBeam('#5ce1ff'); beam.scale.set(0.35, 0.12, 0.35); g.add(beam); return g; }
     if (r.kind === 'mane') { const c = makeGoldCan(); c.scale.setScalar(0.8); return c; }
     if (r.kind === 'ice') {
-      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.15, 0.36, 14), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6 })); cup.position.y = 0.95; g.add(cup);
-      const top = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), new THREE.MeshStandardMaterial({ color: '#dff4ff', emissive: '#9fe0ff', emissiveIntensity: 0.4, roughness: 0.3 })); top.position.y = 1.18; g.add(top);
+      const vest = (r.amt ?? 100) >= 100;
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(vest ? 0.3 : 0.22, vest ? 0.2 : 0.15, 0.36, 14), new THREE.MeshStandardMaterial({ color: vest ? '#9fe0ff' : '#ffffff', roughness: 0.6 })); cup.position.y = 0.95; g.add(cup);
+      const top = new THREE.Mesh(new THREE.SphereGeometry(vest ? 0.32 : 0.24, 14, 10), new THREE.MeshStandardMaterial({ color: '#dff4ff', emissive: '#9fe0ff', emissiveIntensity: vest ? 0.8 : 0.4, roughness: 0.3 })); top.position.y = 1.18; g.add(top);
       return g;
     }
     if (r.kind === 'fit') {
@@ -2153,30 +2149,45 @@ async function boot() {
     const o = away * (1.8 + 1.5 * k);
     return { x: h.door.x + fx * 1.1 + sx * o, z: h.door.z + fz * 1.1 + sz * o };
   }
+  // the exclusive rides the records unlock, parked by your first place (once a session; they're yours for good)
+  const unlockedRides = new Set<string>();
+  function parkUnlock(id: string, body: string, name: string) {
+    if (unlockedRides.has(id) || !SPEC.get(id)) return;
+    const h = homes.find((q) => save.owned.includes(q.id)); if (!h) return;
+    unlockedRides.add(id);
+    const yaw = bayYaw(h.bay), off = id === 'velari' ? 8 : 15;
+    const v = rosterVeh(id, h.bay.x + Math.sin(yaw) * off, h.bay.z + Math.cos(yaw) * off, yaw, body);
+    v.name = name; v.home = false;
+  }
   function canReward(r: CanReward, fresh: boolean) {
-    if (r.cash) {
-      if (fresh) { save.cash += r.cash; save.earned += r.cash; }
-      if (r.at === 100 && !save.goldBlue) { save.goldBlue = true; paintGold(); }
-      writeSave(save); return;
-    }
-    const k = CAN_REWARDS.filter((q) => q.kind && q.at <= r.at).length - 1;
+    if (r.cash && fresh) { save.cash += r.cash; save.earned += r.cash; }
+    if (r.unlock === 'royal' && !save.goldBlue) { save.goldBlue = true; paintGold(); }
+    if (r.unlock === 'royal') parkUnlock('furnace-gt', '#e8b830', 'ROYAL FURNACE GT');
+    if (r.unlock === 'velari') parkUnlock('velari', '#141418', 'VINYL VELARI');
+    if (!r.kind) { writeSave(save); return; }
+    const k = CAN_REWARDS.filter((q) => q.kind).indexOf(r);
     for (const h of HOME_DEFS) {
-      const key = `${h.id}:${r.at}`;
+      const key = `${h.id}:${r.at}:${k}`;
       if (!save.owned.includes(h.id) || homePicks.has(key)) continue;
       homePicks.add(key);
       const q = homeSpot(h, k), obj = rewardObj(r);
       if (r.kind === 'stand') { obj.rotation.y = h.faceYaw; C.addBox(q.x - 0.6, q.z - 0.6, q.x + 0.6, q.z + 0.6, 1.8); }
-      addPick({ kind: r.kind!, t: r.t, b: r.b, free: r.kind === 'stand', x: q.x, z: q.z }, obj, r.kind !== 'stand');
+      addPick({ kind: r.kind, t: r.t, b: r.b, amt: r.amt, name: r.name, free: r.kind === 'stand', x: q.x, z: q.z }, obj, r.kind !== 'stand');
     }
+  }
+  // 60% Knowledge: Big Blue in deep aquifer blue with a pearl finish (the gold paint, if you have it, wins)
+  function paintAquifer() {
+    const c = '#14708e';
+    if (blue.paint) { blue.paint.color.set(c); blue.paint.metalness = 0.5; blue.paint.roughness = 0.3; }
+    blue.paintBase.set(c);
   }
   function paintGold() {
     const c = '#e8b830';
     if (blue.paint) { blue.paint.color.set(c); blue.paint.metalness = 0.7; blue.paint.roughness = 0.25; }
     blue.paintBase.set(c);
   }
-  const homeRewards = () => { for (const r of CAN_REWARDS) if (save.cans.length >= r.at) canReward(r, false); };
-  homeRewards();
-  if (save.goldBlue) paintGold();
+  const vinylHave = () => explore?.vinylCount ?? 0;
+  const homeRewards = () => { for (const r of CAN_REWARDS) if (vinylHave() >= r.at) canReward(r, false); };
 
   // ---------- stunt ramps: hit one fast, fly, land it. Each spot pays once more the first time you clear it.
   for (const r of RAMPS) scene.add(makeRamp(r));
@@ -2260,6 +2271,36 @@ async function boot() {
     const sp = SPEC.get(id)!;
     return addVeh(makeVehicle({ ...styleOf(sp), ...(body ? { body } : {}) }), x, z, yaw, sp.name);
   };
+  // the exploration layer and the record rewards at home (here, once rosterVeh can park the unlocked rides)
+  if (REAL) {
+    explore = new Explore({
+      scene, save, write: () => writeSave(save),
+      actor: () => mode === 'car' ? { x: cur.x, z: cur.z, h: cur.y + liftOf(cur.model.root, cur.x, cur.z), mode } : mode === 'board' ? { x: sk.x, z: sk.z, h: sk.y + liftOf(mane.root, sk.x, sk.z), mode } : { x: P.x, z: P.z, h: P.y + liftOf(mane.root, P.x, P.z), mode },
+      resolve: (p, r) => C.resolve(p, r),
+      water: world.waterAt ? (x, z) => world.waterAt!(x, z) : undefined,
+      pay: (n) => { save.cash += n; save.earned += n; },
+      spend: (n) => { if (save.cash < n) return false; save.cash -= n; writeSave(save); return true; },
+      sidewalk: (x, z) => realTraffic ? realTraffic.sidewalkAt(x, z) : { x, z },
+      knowTier: (u) => { if (u === 'livery:aquifer' && !save.goldBlue) paintAquifer(); stats(); },
+      openPanel: () => {
+        if (!paused) openMenu();
+        $('mapBox').style.display = 'none'; $('statsBox').style.display = 'none'; $('exBox').style.display = 'block'; $('mStats').textContent = 'MAP';
+        return $('exBox');
+      },
+      tier: (at, fresh) => {
+        const rs = CAN_REWARDS.filter((r) => r.at === at);
+        for (const r of rs) canReward(r, fresh);
+        const head = rs.find((r) => r.text);
+        if (fresh && head) explore?.notify(`${at} VINYL RECORDS!`, at === 99 ? head.text : `NEW AT YOUR PLACE: ${head.text}`, '#ffe9a0', 3800);
+        stats();
+      },
+      changed: () => stats(),
+      teleport: (x, z) => { if (mode === 'car') { cur.x = x; cur.z = z; cur.v = 0; } else { if (mode === 'board') boardOff(); P.x = x; P.z = z; P.y = groundAt(x, z); P.vx = P.vz = 0; } },
+    });
+    stats();
+  }
+  homeRewards();
+  if (save.goldBlue) paintGold();
   // the Porchlight: one parked where you'll find it early (Beale on the real map, the Square on the old one), more in
   // evening traffic. Any Porchlight you get in has its hydraulics
   {
@@ -3233,7 +3274,7 @@ async function boot() {
     const t = Math.floor(save.played), hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60);
     const rows: [string, string][] = [
       ['TIME IN THE CITY', `${hh}H ${String(mm).padStart(2, '0')}M`], ['WALKED', `${(save.walked / 1609).toFixed(1)} MI`], ['DROVE', `${(save.drove / 1609).toFixed(1)} MI`],
-      ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['RIDES LIST', `${save.driven.filter((d) => COLLECTIBLE.some((c) => c.id === d)).length}/${COLLECTIBLE.length}`], ['GOLD CANS', `${save.cans.length}/${cans.length}`], ['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`], ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)], ['TIPS PICKED UP', `$${save.tips}`], ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`],
+      ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['RIDES LIST', `${save.driven.filter((d) => COLLECTIBLE.some((c) => c.id === d)).length}/${COLLECTIBLE.length}`], ['VINYL RECORDS', `${explore?.vinylCount ?? 0}/${VINYL.length}`], ['AQUIFER CARDS', `${explore?.cardCount ?? 0}/50`], ['KNOWLEDGE', `${Math.round(((explore?.cardCount ?? 0) / 50) * 100)}%`], ['HISTORICAL MARKERS', `${explore?.markerCount ?? 0}/${explore?.markers.length ?? 0}`], ['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`], ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)], ['TIPS PICKED UP', `$${save.tips}`], ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`],
       ['RIB RUNS', String(save.runs)], ['BEST RIB RUN', `$${save.bestRun}`], ['BEST SKATE JAM', save.bestJam.toLocaleString()], ['BEST COMBO', save.bestCombo.toLocaleString()],
       ['HIGHEST HEAT', String(save.maxHeat)], ['TIMES WRITTEN UP', String(save.writeups)], ['CAR WASHES', String(save.washes)],
       ['PLACES OWNED', `${homes.filter((h) => save.owned.includes(h.id)).length}/${homes.length}`], ['CASH EARNED', `$${save.earned}`], ['CASH ON HAND', `$${save.cash}`],
@@ -3242,10 +3283,14 @@ async function boot() {
   }
   $('mStats').addEventListener('click', () => {
     const on = $('statsBox').style.display !== 'grid';
-    $('statsBox').style.display = on ? 'grid' : 'none'; $('mapBox').style.display = on ? 'none' : 'block';
+    $('statsBox').style.display = on ? 'grid' : 'none'; $('mapBox').style.display = on ? 'none' : 'block'; $('exBox').style.display = 'none';
     $('mStats').textContent = on ? 'MAP' : 'STATS';
     if (on) $('statsBox').innerHTML = statsHtml(); else { bigmap.fit(); refreshMap(); }
   });
+
+  // the AQUIFER CARD ALBUM (pause menu)
+  $('mCards').addEventListener('click', () => { if (explore) explore.openAlbum(); else toast('CARDS', 'THE CARD ALBUM IS ON THE REAL MAP', 1600); });
+  $('mJournal').addEventListener('click', () => { if (explore) explore.openJournal(); else toast('JOURNAL', 'THE HISTORY JOURNAL IS ON THE REAL MAP', 1600); });
 
   // ---------- the blaster wheel
   let wheelOpen = false, wheelSel = -1, swapHeld = 0;
@@ -5123,7 +5168,7 @@ async function boot() {
   requestAnimationFrame((t) => { last = t; frame(t); });
   // a hook for testing
   (window as unknown as { __mound: unknown }).__mound = {
-    P, get car() { return cur; }, run, jam, cans, sk, vehicles, traffic, ammo, picks, save, get carried() { return carried; }, get wpn() { return wpn; }, get hyd() { return hyd; }, set hyd(v: number) { hyd = v; }, get wheelOpen() { return wheelOpen; }, get mode() { return mode; },
+    P, get car() { return cur; }, run, jam, get explore() { return explore; }, sk, vehicles, traffic, ammo, picks, save, get carried() { return carried; }, get wpn() { return wpn; }, get hyd() { return hyd; }, set hyd(v: number) { hyd = v; }, get wheelOpen() { return wheelOpen; }, get mode() { return mode; },
     give: (b: number) => { if (!carried.includes(b)) carried.push(b); ammo[b] = BLASTERS[b].max; equip(b, false); }, get thrown() { return thrown.length; }, get dropped() { return dropped.length; }, get scope() { return scope; }, get lock() { return lockOn; },
     enterCar: () => enterCar(blue), enterVeh: (v: Veh) => enterCar(v), exitCar, startRun, startJam, boardOn, boardOff, takeRide, camera, renderer, scene,
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },

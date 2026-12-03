@@ -1,0 +1,272 @@
+// The open world's exploration layer: one object, one step() a frame, for every collectible and challenge system.
+// main.ts builds it with a few hooks (where Mane is, how to pay him, what a milestone does) and calls step().
+// Systems: Vinyl Records (vinyl.ts), Aquifer Cards + Knowledge + GamesOver (cards.ts, cardfacts.ts, ui.ts),
+// historical markers + MEMPHIS HISTORY JOURNAL (markers.ts).
+// The save block and the reward ledger are in state.ts.
+import * as THREE from 'three';
+import { Sound } from '../sound';
+import { makeBeam, makeTag } from '../models';
+import { Grid, duplicates, type Entry } from './registry';
+import { achieve, addMoney, claim, exOf, mark, unlock, type ExSave, type HostSave } from './state';
+import { VINYL, VINYL_TIERS, VinylField } from './vinyl';
+import { CARDS, CARD_ECON, CARD_ENTRIES, CardField, KNOW_TIERS, MERCHANTS, RARITIES, cardNo, emptyBook, knowledge, rankOf, restock, type CardBook, type Merchant } from './cards';
+import { RARITY } from './cardfacts';
+import { CardUI } from './ui';
+import { JournalUI, MARKERS, MARKER_CASH, MarkerField } from './markers';
+
+export interface ExHost {
+  scene: THREE.Scene;
+  save: HostSave;
+  write(): void;
+  // where Mane (or whatever he's riding) is, and how high off the ground
+  actor(): { x: number; z: number; h: number; mode: 'foot' | 'car' | 'board' };
+  resolve(p: { x: number; z: number }, r: number): void;
+  sidewalk(x: number, z: number): { x: number; z: number };
+  water?(x: number, z: number): boolean;
+  pay(n: number): void;
+  spend(n: number): boolean;
+  tier(at: number, fresh: boolean): void;
+  knowTier(unlock: string | undefined, fresh: boolean): void;
+  teleport(x: number, z: number): void;
+  changed(): void; // a count on the HUD moved
+  openPanel(): HTMLElement; // pauses and shows the menu's exploration page
+}
+
+type Spot = Entry & { i: number; y: number };
+
+export class Explore {
+  readonly ex: ExSave;
+  readonly vinyl: Spot[];
+  readonly cards: Spot[];
+  readonly markers: (Spot & { yaw: number })[];
+  private mGrid: Grid<Spot>; private journal: JournalUI | null = null;
+  readonly merchants: (Merchant & { mx: number; mz: number })[];
+  private vGrid: Grid<Spot>; private cGrid: Grid<Spot>;
+  private vField: VinylField; private cField: CardField;
+  private vGot = new Set<string>(); private cGot = new Set<string>();
+  private near: Spot[] = [];
+  private t = 0;
+  private queue: { big: string; small: string; color: string; ms: number }[] = [];
+  private noteT = 0;
+  private el = document.getElementById('exNote');
+  private ui: CardUI | null = null;
+
+  constructor(private host: ExHost) {
+    this.ex = exOf(host.save, VINYL.length);
+    this.ex.cards = { ...emptyBook(), ...(this.ex.cards ?? {}) };
+    // each record nudged clear of any wall the city put on its spot
+    this.vinyl = VINYL.map((e, i) => { const p = { x: e.x, z: e.z }; host.resolve(p, 0.8); return { ...e, x: p.x, z: p.z, i, y: 0 }; });
+    this.vGrid = new Grid(this.vinyl);
+    for (const id of this.ex.found.V) this.vGot.add(id);
+    // milestones already reached by carried-over Golden Cans count as claimed (their unlocks still switch on in
+    // main.ts; their cash is never paid for cans)
+    for (const at of VINYL_TIERS) if (this.ex.found.V.length >= at) claim(this.ex, `vinyl:tier${at}`);
+    this.vField = new VinylField(this.vinyl);
+    host.scene.add(this.vField.root);
+    // cards: on the sidewalk by the place each one is about
+    this.cards = CARD_ENTRIES.map((e, i) => { const p = host.sidewalk(e.x, e.z); host.resolve(p, 0.8); return { ...e, x: p.x, z: p.z, i, y: 0 }; });
+    this.cGrid = new Grid(this.cards);
+    for (const id of this.ex.found.C) this.cGot.add(id);
+    this.cField = new CardField(this.cards);
+    host.scene.add(this.cField.root);
+    // merchants: a beam and a sign out front
+    this.merchants = MERCHANTS.map((m) => { const p = host.sidewalk(m.x, m.z); host.resolve(p, 0.6); return { ...m, mx: p.x, mz: p.z }; });
+    for (const m of this.merchants) {
+      const b = makeBeam('#e84b56'); b.scale.set(0.5, 0.25, 0.5); b.position.set(m.mx, 0, m.mz); host.scene.add(b);
+      const t = makeTag(`${m.name} · CARDS`, '#ff9aa2'); t.position.set(m.mx, 2.9, m.mz); host.scene.add(t);
+    }
+    // historical markers: on their real spot; one the map puts in the river goes to the nearest walk. Each faces
+    // the walk it stands by
+    this.markers = MARKERS.map((e, i) => {
+      let p = { x: e.x, z: e.z };
+      if (host.water?.(p.x, p.z)) p = host.sidewalk(p.x, p.z);
+      host.resolve(p, 0.4);
+      const q = { ...p }; host.resolve(q, 0.3);
+      if (host.water?.(p.x, p.z) || Math.hypot(q.x - p.x, q.z - p.z) > 0.01) { p = host.sidewalk(e.x, e.z); host.resolve(p, 0.4); }
+      // the river's edge on the game map sits a little east of the real bank: walk inland to dry ground
+      if (host.water?.(p.x, p.z)) { for (let k = 0; k < 200 && host.water(p.x, p.z); k++) p.x += 2; p.x += 3; host.resolve(p, 0.4); }
+      const w = host.sidewalk(p.x, p.z), yaw = (w.x - p.x) ** 2 + (w.z - p.z) ** 2 > 0.04 ? Math.atan2(w.x - p.x, w.z - p.z) : 0;
+      return { ...e, x: p.x, z: p.z, i, y: 0, yaw };
+    });
+    this.mGrid = new Grid(this.markers);
+    host.scene.add(new MarkerField(this.markers.map((m) => ({ x: m.x, z: m.z, tpl: m.meta!.tpl as string, yaw: m.yaw }))).root);
+    // Knowledge milestones re-apply their unlocks every load (cash only the first time, through claim)
+    for (const k of KNOW_TIERS) if (knowledge(this.ex.found.C.length) >= k.at) { claim(this.ex, `know:${k.at}`); host.knowTier(k.unlock, false); }
+    host.write();
+  }
+
+  get vinylCount() { return this.ex.found.V.length; }
+  get cardCount() { return this.ex.found.C.length; }
+  get markerCount() { return this.ex.found.H.length; }
+  get book() { return this.ex.cards as CardBook; }
+
+  // a discovery banner: queued, one at a time, each fades on its own (never a pile of windows)
+  notify(big: string, small = '', color = '#ffd84a', ms = 2800) {
+    if (this.queue.length > 4) this.queue.shift();
+    this.queue.push({ big, small, color, ms });
+  }
+  private noteStep(dt: number) {
+    if (!this.el) return;
+    this.noteT -= dt * 1000;
+    if (this.noteT > 0) { if (this.noteT < 400) this.el.style.opacity = '0'; return; }
+    const n = this.queue.shift();
+    if (!n) return;
+    this.el.innerHTML = `<b style="color:${n.color}">${n.big}</b>${n.small ? `<small>${n.small}</small>` : ''}`;
+    this.el.style.opacity = '1'; this.noteT = n.ms;
+  }
+
+  step(dt: number) {
+    this.t += dt;
+    const a = this.host.actor();
+    const r = a.mode === 'foot' ? 1.5 : a.mode === 'board' ? 2 : 3.2;
+    // Vinyl Records: show the ones within sight; pick one up on foot, on a board, or by driving or riding over it
+    let near = this.vGrid.near(a.x, a.z, 160, this.near);
+    this.vField.update(this.t, near.map((s) => s.i), (i) => this.vGot.has(this.vinyl[i].id));
+    for (const s of near) if (!this.vGot.has(s.id) && Math.abs(a.h - s.y) < 2.6 && (s.x - a.x) ** 2 + (s.z - a.z) ** 2 < r * r) this.takeVinyl(s);
+    // Aquifer Cards: the same
+    near = this.cGrid.near(a.x, a.z, 160, this.near);
+    this.cField.update(this.t, near.map((s) => s.i), (i) => this.cGot.has(this.cards[i].id));
+    for (const s of near) if (!this.cGot.has(s.id) && Math.abs(a.h - s.y) < 2.6 && (s.x - a.x) ** 2 + (s.z - a.z) ** 2 < r * r) this.addCard(s.i, 'found');
+    this.noteStep(dt);
+  }
+
+  takeVinyl(s: Spot) {
+    if (!mark(this.ex, 'V', s.id)) return;
+    this.vGot.add(s.id);
+    const n = this.ex.found.V.length;
+    let paid = 0;
+    if (claim(this.ex, `vinyl:${s.id}`)) { paid = s.reward.cash ?? 0; this.host.pay(paid); addMoney(this.ex, 'vinyl', paid); }
+    Sound.jingle('vinyl', 0.6);
+    this.notify('VINYL RECORD FOUND', `${s.name} · ${n}/${VINYL.length}${paid ? ` · +$${paid.toLocaleString()}` : ''}`, '#ffd84a');
+    for (const at of VINYL_TIERS) if (n >= at && claim(this.ex, `vinyl:tier${at}`)) { this.host.tier(at, true); Sound.jingle('milestone', 0.5); }
+    this.host.write(); this.host.changed();
+  }
+
+  // a card into the binder: found out in the city, bought, or traded for. A first copy is a discovery
+  // (+$25, Knowledge +2%); any other copy is a duplicate
+  addCard(i: number, how: 'found' | 'bought' | 'traded') {
+    const c = CARDS[i], book = this.book;
+    const fresh = mark(this.ex, 'C', c.id);
+    if (how === 'found' && !fresh) return; // a world spot only gives its card once
+    book.own[c.id] = (book.own[c.id] ?? 0) + 1;
+    if (fresh) {
+      this.cGot.add(c.id);
+      let paid = 0;
+      if (claim(this.ex, `card:${c.id}`)) { paid = 25; this.host.pay(25); addMoney(this.ex, 'cards', 25); }
+      Sound.jingle('card', 0.6);
+      const n = this.ex.found.C.length;
+      this.notify(`${c.rarity} CARD DISCOVERED!`, `#${cardNo(i)} · ${c.title} · KNOWLEDGE +2% (${knowledge(n)}%)${paid ? ' · CASH +$25' : ''} · CARD VALUE $${c.value} · ${n}/50`, RARITY[c.rarity].color, 3600);
+      this.knowCheck();
+    }
+    this.host.write(); this.host.changed();
+  }
+  private knowCheck() {
+    const n = this.ex.found.C.length, k = knowledge(n);
+    for (const t of KNOW_TIERS) {
+      if (k < t.at || !claim(this.ex, `know:${t.at}`)) continue;
+      if (t.cash) { this.host.pay(t.cash); addMoney(this.ex, 'cards', t.cash); }
+      if (t.unlock) unlock(this.ex, t.unlock);
+      if (t.ach) achieve(this.ex, t.ach);
+      this.host.knowTier(t.unlock, true);
+      Sound.jingle('milestone', 0.5);
+      this.notify(`KNOWLEDGE ${t.at}%`, `${rankOf(n)} · ${t.text}`, '#9fe0ff', 3800);
+    }
+  }
+
+  // ---------- the card economy
+  private stockNow(m: Merchant) {
+    const book = this.book, n = Math.floor(Date.now() / (CARD_ECON.restockMin * 60000));
+    if (book.stockAt !== n) { book.stockAt = n; book.stock = {}; }
+    book.stock[m.id] ??= restock(this.cGot, n * 31 + m.id.length);
+    return book.stock[m.id];
+  }
+  buy(m: Merchant, id: string, price: number) {
+    const shelf = this.stockNow(m), k = shelf.indexOf(id);
+    if (k < 0 || !this.host.spend(price)) return false;
+    shelf.splice(k, 1);
+    const b = this.book; b.bought++; b.cashOut += price;
+    this.addCard(CARDS.findIndex((c) => c.id === id), 'bought');
+    return true;
+  }
+  sell(id: string, price: number) {
+    const b = this.book; if ((b.own[id] ?? 0) < 1) return false;
+    b.own[id]--; b.sold++; b.cashIn += price; this.host.pay(price); addMoney(this.ex, 'cards', price);
+    this.host.write(); this.host.changed();
+    return true;
+  }
+  // give duplicates of one rarity; get a card (of that rarity you don't have yet if there is one, else any), or one
+  // rarity up. Returns the card number you got
+  trade(r: string, up: boolean) {
+    const b = this.book, need = up ? CARD_ECON.tradeUp : CARD_ECON.tradeSame;
+    const ri = RARITIES.indexOf(r as never); if (ri < 0 || (up && ri === RARITIES.length - 1)) return null;
+    const dups = CARDS.filter((c) => c.rarity === r && (b.own[c.id] ?? 0) > 1);
+    if (dups.reduce((a, c) => a + (b.own[c.id] - 1), 0) < need) return null;
+    let left = need;
+    for (const c of dups) while (left > 0 && b.own[c.id] > 1) { b.own[c.id]--; left--; }
+    const want = up ? RARITIES[ri + 1] : r;
+    const pool = CARDS.filter((c) => c.rarity === want), fresh = pool.filter((c) => !this.cGot.has(c.id));
+    const pick = (fresh.length ? fresh : pool)[Math.floor(Math.random() * (fresh.length || pool.length))];
+    b.traded++;
+    this.addCard(pick.i, 'traded');
+    return cardNo(pick.i);
+  }
+
+  // something to do right here (on foot): a card shop, or a historical marker to read
+  interact(x: number, z: number) {
+    const m = this.merchants.find((q) => (q.mx - x) ** 2 + (q.mz - z) ** 2 < 2.6 ** 2);
+    if (m) return { label: `${m.name}: BUY, SELL, TRADE CARDS`, run: () => this.openShop(m) };
+    let best: Spot | null = null, bd = 2.4 ** 2;
+    for (const s of this.mGrid.near(x, z, 4, this.near)) { const d = (s.x - x) ** 2 + (s.z - z) ** 2; if (d < bd) { bd = d; best = s; } }
+    if (!best) return null;
+    const h = best, seen = this.ex.found.H.includes(h.id);
+    return { label: `READ HISTORICAL MARKER${seen ? '' : ` (+$${MARKER_CASH})`}: ${h.name.toUpperCase()}`, run: () => this.readMarker(h) };
+  }
+  readMarker(s: Spot) {
+    const fresh = mark(this.ex, 'H', s.id);
+    let paid = 0;
+    if (fresh && claim(this.ex, `marker:${s.id}`)) { paid = MARKER_CASH; this.host.pay(paid); addMoney(this.ex, 'markers', paid); }
+    Sound.jingle('marker', fresh ? 0.6 : 0.25);
+    if (fresh) this.notify('HISTORICAL MARKER READ', `${s.name} · ${this.ex.found.H.length}/${this.markers.length}${paid ? ` · +$${paid}` : ''}`, '#e9c37a');
+    this.journalUI().marker(s, fresh);
+    this.host.write(); this.host.changed();
+  }
+  private journalUI() {
+    const box = this.host.openPanel();
+    return this.journal ??= new JournalUI(box, { read: () => new Set(this.ex.found.H), open: (id) => { const m = this.markers.find((q) => q.id === id); if (m) this.journal!.marker(m, false); } });
+  }
+  openJournal() { this.journalUI().journal(this.markers); }
+  private cardUI() {
+    const box = this.host.openPanel();
+    return this.ui ??= new CardUI(box, {
+      found: () => this.cGot, book: () => this.book, cash: () => (this.host.save as { cash: number }).cash,
+      buy: (id, p) => this.buy(this.merchants[0], id, p), sell: (id, p) => this.sell(id, p), trade: (r, up) => this.trade(r, up),
+      stock: (m) => this.stockNow(m), nextRestock: () => CARD_ECON.restockMin * 60000 - (Date.now() % (CARD_ECON.restockMin * 60000)),
+    });
+  }
+  openShop(m: Merchant) { this.cardUI().shop(m); Sound.jingle('card', 0.3); }
+  openAlbum() { this.cardUI().album(); }
+
+  // ---------- ?dev: window.__dev.ex
+  dev() {
+    const all = (): Spot[] => [...this.vinyl, ...this.cards, ...this.markers];
+    const got = (e: Entry) => this.vGot.has(e.id) || this.cGot.has(e.id) || this.ex.found.H.includes(e.id);
+    return {
+      list: (cat?: string) => all().filter((e) => !cat || e.cat === cat).map((e) => ({ id: e.id, name: e.name, district: e.district, x: Math.round(e.x), z: Math.round(e.z), got: got(e), reward: e.reward, meta: e.meta })),
+      tp: (id: string) => { const e = all().find((q) => q.id === id); if (e) this.host.teleport(e.x + 3, e.z); return !!e; },
+      collect: (id: string) => { const s = this.vinyl.find((q) => q.id === id); if (s) this.takeVinyl(s); const c = this.cards.find((q) => q.id === id); if (c) this.addCard(c.i, 'found'); const h = this.markers.find((q) => q.id === id); if (h) this.readMarker(h); return this.ex.found.V.length + this.ex.found.C.length + this.ex.found.H.length; },
+      dupes: () => duplicates(all()),
+      // spots that are still in the water or inside a wall after the nudge
+      validate: (inWall: (x: number, z: number) => boolean) => all().filter((e) => this.host.water?.(e.x, e.z) || inWall(e.x, e.z)).map((e) => e.id),
+      save: () => JSON.parse(JSON.stringify(this.ex)) as ExSave,
+      shop: () => this.openShop(this.merchants[0]),
+      album: () => this.openAlbum(),
+      journal: () => this.openJournal(),
+      buy: (id: string) => { const c = CARDS.find((q) => q.id === id); return !!c && this.buy(this.merchants[0], id, Math.round(c.value * CARD_ECON.buyMult)); },
+      stock: () => this.stockNow(this.merchants[0]),
+      sell: (id: string) => { const c = CARDS.find((q) => q.id === id); return !!c && this.sell(id, Math.round(c.value * CARD_ECON.sellMult)); },
+      trade: (r: string, up = false) => this.trade(r, up),
+      merchants: () => this.merchants.map((m) => ({ id: m.id, x: Math.round(m.mx), z: Math.round(m.mz) })),
+      completion: () => ({ vinyl: `${this.ex.found.V.length}/${VINYL.length}`, cards: `${this.ex.found.C.length}/50`, knowledge: knowledge(this.ex.found.C.length), markers: `${this.ex.found.H.length}/${this.markers.length}` }),
+    };
+  }
+}
