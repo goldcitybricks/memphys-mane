@@ -1,0 +1,449 @@
+# HMDB "Memphis, Tennessee" place search, all 446 entries (5 pages of 100), retrieved 2026-12-03 from
+# https://www.hmdb.org/results.asp?DP=.A&Search=Place&State=Tennessee&Town=Memphis (&Page=2..5)
+# N|dbID|Title|lat|lon|HMDB neighborhood|marker code|status note
+1|221384|19th Century Architecture|35.14222939|-90.05468794|Downtown Memphis|A-1|
+2|74802|128 Court Street|35.1464|-90.0513|Downtown Memphis||
+3|84464|1862 Post Office|35.147212|-90.04861|Downtown Memphis||
+4|117114|1866 Memphis Massacre|35.132871|-90.056656|Downtown Memphis||
+5|147551|The 1960 Memphis Sit-In Movement|35.11873333|-90.03528611|South Memphis|4E 179|
+6|144319|The 1969 Miss Memphis Review|35.14272222|-90.00377778|Midtown||
+7|269574|Alexis De Tocqueville|35.13969107|-90.06045744|Downtown Memphis||
+8|204480|Alma H. Law|35.14590419|-90.05501802|Downtown Memphis||
+9|115525|American Cutoff Mile/Greenville, Mississippi/Tarpley Cutoff|35.14807025|-90.0593899||38|
+10|148621|American Studios / Elvis Presley at American Studios|35.16386111|-90.03691944|North Memphis||
+11|83793|Annesdale Park Subdivision|35.130823|-90.02083|Annesdale Park|4E 92|
+12|147605|The Antenna Club|35.1374856|-90.00874433|Midtown||
+13|221375|Arcade Restaurant|35.13271097|-90.05886448|South Main||
+14|148957|Architectural Innovation|35.1445072|-90.05404406|Downtown Memphis|15|
+15|115008|Arkansas & White Rivers|||||Reported permanently removed
+16|255067|Arkansas & White Rivers|35.14839351|-90.05944249|||
+17|221425|Armstrong Field|||||Reported missing
+18|148964|Artesian Water|35.14398611|-90.04403611|Downtown Memphis||
+19|115526|Ashbrook Cutoff/Eunice Landing, Arkansas/Arkansas City, Arkansas|35.14817966|-90.05946843||39|
+20|116183|The Atchafalaya Problem|35.14688863|-90.05973772||22|
+21|148962|Barboro Grocery|35.14266184|-90.05400107|Downtown Memphis|A-3|
+22|148915|Baseball|35.14421389|-90.04941667|Downtown Memphis|67|
+23|114996|Baton Rouge, Louisiana|35.14664385|-90.05943794||17|
+24|114922|The Battle of New Orleans|35.14637125|-90.05882129||7|
+25|107601|Beale Street #1|35.13999754|-90.05381316|Downtown Memphis||
+26|108221|Beale Street #2|35.13996667|-90.05385|Downtown Memphis||
+27|107598|Beale Street #3|35.13977422|-90.05275369|Downtown Memphis||
+28|107596|Beale Street #4|35.13987036|-90.05268931|Downtown Memphis||
+29|148899|Beale Street Baptist Church|35.13931688|-90.04878135|Downtown Memphis||
+30|47904|Beale Street Historic District|35.13910743|-90.05150378|Downtown Memphis||
+31|214295|The Beginning|35.10510872|-89.93003553|Audubon Park||
+32|114921|Belle Chasse, Louisiana/English Turn Bend/Caernarvon Crevasse/Poydras Crevasse|35.14628702|-90.05879423||6|
+33|84445|Benjamin Albert Imes|35.119545|-90.03628|South Memphis|4E 100|
+34|162725|Benjamin Franklin Booth|35.13984038|-90.05324662|Downtown Memphis|4E 126|
+35|83844|Bettis Family Cemetery|35.139442|-90.00632|Midtown||
+36|106487|Birthplace of Aretha Franklin|35.11413838|-90.04875183|South Memphis||
+37|89000|Bishop Charles Harrison Mason|35.121695|-90.04953|South Memphis|4E 142|
+38|178699|Blair T. Hunt, Sr. / Blair T. Hunt, Jr.|35.137544|-90.043875|Medical District|4E 129|
+39|254624|Blues at the Overton Park Shell|35.14550077|-89.99497672|Midtown||
+40|63288|The Blues Foundation|35.134953|-90.058808|Downtown Memphis|154|
+41|82863|The Blues Trail From Mississippi to Memphis|35.13859417|-90.05224407|Downtown Memphis|72|
+42|114925|Bonnet Carre Spillway/Lake Pontchartrain|35.14641228|-90.05907363||10|
+43|89014|Booker T. Washington High School|35.127752|-90.0447|New Pathways|4E 111|
+44|148612|The Brick Church|35.16309|-90.03861|North Memphis||
+45|118471|Bridgewater School|35.16213482|-89.82857466|Cordova||
+46|148949|Brodnax Jewelers|35.14421516|-90.05345873|Downtown Memphis|18|
+47|254274|Building Mounds|35.06334415|-90.13049039|||
+48|148611|Burkle Estate|35.16467|-90.04348|North Memphis|4E 99|
+49|148948|Business Men's Club|35.14437778|-90.05359722|Downtown Memphis|17|
+50|114728|Cairo, Illinois|35.14992788|-90.058401||65|
+51|19032|Calvary Cemetery|35.101353|-90.019312|||
+52|32515|Calvary Protestant Episcopal Church|35.14768754|-90.05024314|Downtown Memphis||
+53|136490|Campbell Clinic|35.14044853|-90.03265859|Medical District||
+54|51442|Capt. J. Harvey Mathes|35.146536|-90.054065|Downtown Memphis||
+55|84572|Captain Kit Dalton|35.123208|-90.026661|South Memphis||
+56|256822|Caruthersville, Missouri/Gayoso, Missouri/Little Cypress Bend|35.14954736|-90.05854266||58|
+57|6862|Casey Jones|35.15075|-90.05225|Downtown Memphis|4E 33|
+58|87367|Central Gardens Historic District|35.131819|-90.00529|Midtown||
+59|254257|The Central Plaza|35.06269125|-90.13052127|||
+60|204746|Charl Ormond Williams|35.14564632|-90.05509262|Downtown Memphis||
+61|86448|Chew C. Sawyer|35.109346|-90.01511||4E 145|
+62|221363|Chickasaw Heritage Park|35.12232222|-90.07505833|French Fort||
+63|63286|Chickasaw Trail|35.14656667|-90.04401667|Midtown||
+64|221362|Chisca Mound|35.12234444|-90.07496667|French Fort||
+65|147552|Chop Suey Café / Chinese Merchants on Beale Street|35.13943056|-90.04978889|Downtown Memphis||
+66|148989|Christian Brothers College|35.14520556|-90.04015278|Midtown||
+67|63274|Christian Brothers High School / Christian Brothers Band|35.131064|-89.863211||4E 169|
+68|254260|Chucalissa in Historic Times|35.06327313|-90.13086559|||
+69|254253|Chucalissa Site|35.06235047|-90.12985375|||
+70|82845|Church Park|35.139028|-90.047631|Downtown Memphis|4E 67|
+71|107386|Church Park Auditorium|35.13897391|-90.04815236|Downtown Memphis||
+72|116300|Civil War Capitol|35.144948|-90.051411|Downtown Memphis||
+73|116721|Civil War Hospital|35.143586|-90.055295|Downtown Memphis|2|
+74|55313|Civil War in Tennessee|35.149253|-90.054602|Downtown Memphis||
+75|114995|Claiborne Landing / Carville, Louisiana / Belle Grove|35.14650508|-90.05942179||15|
+76|74831|Clarence Saunders' "Pink Palace"|35.1242|-89.96|Chickasaw Gardens||
+77|148963|Clayborn Temple|35.13663889|-90.05133056|Downtown Memphis||
+78|88262|Cobblestone Landing|35.146919|-90.05552|Downtown Memphis||
+79|148901|Cobblestones|35.14375|-90.055825|Downtown Memphis|1|
+80|63368|Collins Chapel Christian Methodist Episcopal Church|35.145577|-90.037488|Midtown|4E 108|
+81|255546|Commerce, Mississippi/Buck Island No. 53/Norfolk Landing, Mississippi|35.14885563|-90.05898996||48|
+82|55377|The Commercial Appeal / Publishing Locations|35.139213|-90.041462|Medical District||
+83|115159|Commercial Barge Traffic|35.1494596|-90.0584507||66|
+84|82848|Confederate History of Memphis|35.146524|-90.054375|Downtown Memphis||
+85|82849|Confederate Park|35.1469|-90.0544|Downtown Memphis||
+86|51628|Confederate Soldiers Rest|35.123286|-90.026577|South Memphis||
+87|82850|Confederate States of America|35.14429245|-90.05943775|||
+88|84648|Congregation B'Nai Israel|35.151236|-90.050377|Downtown Memphis||
+89|221385|Cora James|35.14252302|-90.05372751|Downtown Memphis|A-4|
+90|116725|Cotton Exchange Building|35.143456|-90.054764|Downtown Memphis|4|
+91|148966|Court Square Saved|35.14585|-90.051225|Downtown Memphis|49|
+92|255548|Cow Islands No. 47 and No. 48/West Memphis, Arkansas/President's Island No. 45|35.14897015|-90.05889887||49|
+93|149033|Crump Home|35.13213333|-89.996125|Midtown||
+94|88312|Crystal Shrine Grotto|35.10544912|-89.87559439|East Memphis||
+95|154265|Danny Thomas|35.13956196|-90.05151737|Downtown Memphis|4E 183|
+96|115167|Davis Island, Mississippi/Kents Island|35.14752703|-90.05938301||30|
+97|221364|De Soto Viewed the Mississippi|35.12235|-90.07498889|French Fort||
+98|149024|Deaderick Family Cemetery|35.10846667|-89.9815|Orange Mound|4E 139|
+99|221410|Dermon Building|35.14581856|-90.04969503|Downtown Memphis||
+100|114731|Donaldson Point, Missouri/Island No. 8/Hickman, Kentucky/Dorena Crevasse||||RETRIEVAL GAP: coordinates not retrieved
+101|114994|Donaldsonville, Louisiana/Bayou Lafourche/Geismar, Louisiana|35.14643856|-90.05940595||14|
+102|205427|Dorothy "Happy" Snowden Jones|35.14563694|-90.05508436|Downtown Memphis||
+103|116287|Dr. Joseph Edison Walker|35.116674|-90.037553|South Memphis|4E 143|
+104|148974|D.T. Porter Building|35.14566553|-90.05253669|Downtown Memphis|42|
+105|88498|Eastland Presbyterian Church|35.178893|-89.93644|||
+106|121433|Edward Shaw|35.119324|-90.03584|South Memphis|4E 101|
+107|55308|Elizabeth Avery Meriwether|35.147159|-90.053969|Downtown Memphis|4E 75|
+108|21334|Elmwood Cemetery|35.124191|-90.029561|South Memphis|4E 72|
+109|9509|Elvis Aaron Presley|35.0463153|-90.02494051|Whitehaven|4E-77|
+110|37261|Elvis Presley and Sun Records / Sun Records|35.139162|-90.037932|Medical District||
+111|200798|Elvis Presley House|35.10341784|-89.92015107|Audubon Park||
+112|203851|Equality Trailblazers|35.14575833|-90.05502222|Downtown Memphis||
+113|114545|Ernest C. Withers House|35.06383154|-90.07995711|Walker Homes|4E 180|
+114|83572|Eudora Baptist Church|35.116161|-89.90644|East Memphis||
+115|132039|Eudora Baptist Church|35.11642897|-89.90546789|East Memphis||
+116|32518|Eugene Magevney|35.14735857|-90.04830122|Downtown Memphis|4E 61|
+117|221388|Face-off|35.14405028|-90.05287933|Downtown Memphis|20|
+118|102327|Fargason Fields|35.157032|-89.99023|Midtown||
+119|148904|Farnsworth Building|35.14329444|-90.05375|Downtown Memphis|6|
+120|148907|The Fire of 1872|35.14295278|-90.05246667|Downtown Memphis|9|
+121|86577|First Baptist Church|35.140395|-89.9824|Lea's Woods||
+122|55466|First Baptist Church / Mt. Olive CME Church|35.136686|-90.04346|Medical District|4E 130|
+123|89009|First Baptist Church, Lauderdale|35.128666|-90.04436|New Pathways|4E 155|
+124|116723|First Black Radio Station|35.143128|-90.05298|Downtown Memphis|8|
+125|88064|First Congregational Church|||Midtown||Reported missing
+126|148633|First Court House, First Newspaper|35.15235833|-90.04911111|Downtown Memphis||
+127|63364|First Holiday Inn|35.14875|-89.89611667|||
+128|82864|The First Lee House|35.146888|-90.047201|Downtown Memphis|4E 71|
+129|116298|First Memphis Waterfront|35.154677|-90.050594|Uptown||
+130|8125|The First Railroad in West Tennessee|35.13975|-90.0407|Medical District|4E 84|
+131|116720|First "Talkies"|35.143292|-90.054227|Downtown Memphis|5|
+132|116296|First Tavern|35.153345|-90.049706|Uptown||
+133|148967|First Tennessee Bank|35.14580833|-90.05123056|Downtown Memphis|4E 176|
+134|63366|Former Criminal Courts Building|35.148748|-90.049304|Downtown Memphis||
+135|117144|Forrest and the Memphis Slave Trade|||Downtown Memphis||Reported damaged
+136|116276|Forrest's Artillery Positions|35.112085|-90.035593|South Memphis|4E 39|
+137|115931|Forrest's Early Home|35.14720724|-90.04874647|Downtown Memphis|4E 38|
+138|74828|Fort Adams / Fort Pike|35.1572|-90.0483|Uptown|4E 29|
+139|115004|Fort Adams, Mississippi/Old River Control Structure/Homochitto Cutoff|35.14697488|-90.05961997||23|
+140|221371|Fort Pickering|35.12456827|-90.07316745|French Fort||
+141|148649|Fort San Fernando|35.15748333|-90.04803333|Uptown|4E 28|
+142|120798|Fort San Fernando de Las Barrancas|||Uptown|4E 28|Reported permanently removed
+143|221365|Fortress of Chisca|35.1223|-90.07501111|French Fort||
+144|297012|Founders Park|35.13461396|-90.05808032|||
+145|297011|Founders Park Banners|35.13459212|-90.05806337|||
+146|53731|France|35.14427491|-90.05930901|||
+147|205021|Frances Grant Loring|35.14570835|-90.05513508|Downtown Memphis||
+148|149022|G. P. Hamilton|35.106725|-90.01835||4E 109|
+149|254321|Gardening|35.06298458|-90.13021429|||
+150|254983|Gauges and Navigation Lights|35.14710989|-90.05970776||69|
+151|255063|Gauges and Navigation Lights|35.14810894|-90.05955611||69|
+152|221383|Gayoso Hotel|||Downtown Memphis||Reported unreadable
+153|84660|Gen. James M. Kennedy Hospital|35.10546|-89.93|Audubon Park||
+154|162727|George Jackson|35.13934911|-90.05042014|Downtown Memphis|4E 96|
+155|55501|George W. Lee|35.138851|-90.043964|Medical District|4E 144|
+156|147558|The Gillis Brothers|35.13943611|-90.050225|Downtown Memphis|4E 122|
+157|296985|Gold Star Families Memorial Monument|35.12146541|-89.97930055|East Memphis||
+158|256807|Golddust, Tennessee/Daniel's Point, Arkansas/Ashport, Tennessee/Canadian Reach|35.14928395|-90.05864359||54|
+159|84423|Grace-St. Luke's Episcopal Church|35.132276|-90.00444|Midtown||
+160|138|Graceland|35.046792|-90.024633|Whitehaven||
+161|254282|Graceland|35.04593004|-90.02304165|Whitehaven||
+162|115164|Grand Gulf, Mississippi / Yucatan Cutoff / Big Black River|35.14741851|-90.05935553||29|
+163|115524|Grand Lake Cutoff/Worthington Cutoff/Kentucky Bend|35.14798605|-90.05944189||37|
+164|148900|The Grand Opera House / The New Orpheum Theatre|35.14026114|-90.05493311|Downtown Memphis||
+165|82852|Great Britain|35.14427052|-90.05930901|||
+166|148958|Greek Influence|35.14392942|-90.05200612|Downtown Memphis|22|
+167|84680|Griffin House|35.136773|-89.99078|East Parkway||
+168|148971|Hattie Manely|35.14566667|-90.05129167|Downtown Memphis|50|
+169|114914|Head of Passes/Pilottown, Louisiana|35.1459351|-90.05845212||1|
+170|87996|Heiskell Farm|||Castalia Heights||Reported missing
+171|255119|Helena, Arkansas / Prairie Point|35.14869211|-90.05911456||46|
+172|183598|Here, on April 4, 1968 … / … Today, a Place of Remembrance|35.134594|-90.05774|Downtown Memphis||
+173|221386|Heroic Hooker|35.14193844|-90.05344447|Downtown Memphis|A-6|
+174|86723|The Hiker|35.125501|-89.9858|Cooper-Young||
+175|115003|Hog Point, Louisiana/Raccourci Cutoff/Caernarvon Crevasse|35.14687602|-90.05964869||21|
+176|148960|The Hole in the Wall|35.14384264|-90.05164216|Downtown Memphis|23|
+177|83826|Hollis Freeman Price, Sr.|35.119542|-90.03611|South Memphis|4E 141|
+178|32512|Hooks Brothers Photography|35.13969745|-90.05246401|Downtown Memphis|4E 159|
+179|255549|Hopefield Point, Arkansas/Chicken Island/Redman Point|35.1490327|-90.0588624||50|
+180|255084|Horseshoe Cutoff/Friars Point, Mississippi/Yazoo Pass|35.14865185|-90.05913692||45|
+181|221387|Hotel Claridge|35.14824167|-90.05207778|Downtown Memphis||
+182|148624|Humes High School|35.15856575|-90.0330848|North Memphis|4E 171|
+183|55514|The Hunt-Phelan Home|35.1386833|-90.0438333|Medical District||
+184|87083|Hutchison School|35.134786|-89.99728|Midtown|4E 175|
+185|200789|Hutchison School|35.09210681|-89.85846695|||
+186|114926|Hymelia Crevasse/Bonnet Carre Crevasse/Laplace, Louisiana/Reserve, Louisiana|35.14638032|-90.05915977||11|
+187|256502|Ida B. Wells|35.13906011|-90.04903526|Downtown Memphis||
+188|204391|Ida B. Wells|35.145944|-90.05499837|Downtown Memphis||
+189|9306|Ida B. Wells|35.139379|-90.051116|Downtown Memphis|4E 85|
+190|149035|Idlewild Presbyterian Church|35.13618333|-90.00379167|Midtown|4E 167|
+191|61800|Illinois Monument|35.174823|-89.938961|Nutbush||
+192|240729|In 1994 the University's name was changed|35.11854167|-89.93898889|University||
+193|262035|In Memory of W.C. Handy|35.13983963|-90.05138138|Downtown Memphis||
+194|87970|Isaac Hayes|35.170667|-90.03187|North Memphis|4E 124|
+195|114737|Island No. 20/Cottonwood Point/Booth Point, Tennessee/Linwood Bend|35.1494596|-90.0584507||57|
+196|255563|Island No. 25/Forked Deer River/Tomato, Arkansas|35.14936599|-90.05870297||55|
+197||Island No. 40 and No. 41/Centennial Cutoff/Chickasaw Bluff No. 3|35.14910581|-90.05879969||51|RETRIEVAL GAP: database ID not retrieved
+198|||||||RETRIEVAL GAP: entry not retrieved (list page cut off)
+199|||||||RETRIEVAL GAP: entry not retrieved (list page cut off)
+200|||||||RETRIEVAL GAP: entry not retrieved (list page cut off)
+201|107458|It was a Struggle for Freedom For Dignity and For Equality|35.13878624|-90.04554123|Medical District||
+202|86688|J. Millard "Jack" Smith|35.117145|-89.93776|University|4E 107|
+203|193158|James A. Hyter, "Ol' Man River"|35.13971014|-90.06041605|Downtown Memphis||
+204|74800|James H. Malone|35.1459|-90.0513|Downtown Memphis||
+205|86566|Jane Terrell Hospital|35.140368|-90.02133|Midtown||
+206|221380|The John Alexander Austin House|35.13876183|-90.05749675|Downtown Memphis||
+207|84836|John B. Weatherall|35.120718|-89.99223|Cooper-Young||
+208|116357|John Grisham|35.143361|-90.054498|Downtown Memphis||
+209|193148|John James Audubon|35.13973764|-90.06039554|Downtown Memphis|4E 51|
+210|200807|John Willard Brister Library|35.11811076|-89.93958673|University||
+211|163943|Johnny Cash|35.11820726|-89.99122197|Cooper-Young||
+212|102825|Johnny Cash's First Performance / Johnny Cash and the Tennessee Two|35.118055|-89.99126|Cooper-Young||
+213|204807|Joseph Hanover|35.14559782|-90.05515715|Downtown Memphis||
+214|214696|Joseph Hanover|35.14790554|-90.05529164|Binghampton|199|
+215|149042|Joseph "Joe" C. Warren|35.16184722|-89.97247222|Hyde Park||
+216|225704|Josiah T. Settle|35.150148|-90.050303|Downtown Memphis|4E 158|
+217|114920|Junior Crevasse/Poverty Point, Louisiana/Jesuits Bend|35.14617909|-90.05882479||5|
+218|114924|Kenner, Louisiana/Davis Crevasse/Ormand Landing, Louisiana|35.14637882|-90.05898078||9|
+219|89358|Kuni Wada Bakery Remembrance|35.139217|-90.01771|Midtown||
+220|115522|Lake Providence, Louisiana/Stack Island|35.14778984|-90.05944325||35|
+221|63367|Lansky Brothers|35.14006|-90.053616|Downtown Memphis||
+222|87028|Lauderdale Courts / Presley Family at Lauderdale Courts|35.152113|-90.04709|Downtown Memphis||
+223|129505|The Lee Sisters|35.14178777|-90.05414812|Downtown Memphis||
+224|149018|LeMoyne-Owen College|35.11927766|-90.03369464|South Memphis|4E 103|
+225|147547|LeMoyne Owen College|35.11840556|-90.03438611|South Memphis||
+226|115917|Let Freedom Ring|35.14746976|-90.04818118|Downtown Memphis||
+227|254452|The Levitt Era|35.14548638|-89.99522072|Midtown||
+228|204206|Lide Smith Meriwether|35.14576667|-90.05502222|Downtown Memphis||
+229|87091|The Lindenwood Christian Church|35.133637|-89.98148|Green Meadows||
+230|82865|The Lorraine Motel|35.1345|-90.0578|Downtown Memphis|4E 95|
+231|297009|Lorraine Motel Vintage Cars|35.13457894|-90.05775108|||
+232|74816|Lowenstein Mansion|35.142935|-90.035398|Midtown|4E 114|
+233|89011|Lucie Eddie Campbell|35.127653|-90.04471|New Pathways|4E 153|
+234|148986|Luke Edward Wright|35.14362778|-90.03735278|Midtown|4E 72|
+235|204266|Lulu Colyar Reese|35.14581|-90.05503|Downtown Memphis||
+236|221392|Lung Kong Tin Yee Association / The Chinese Exclusion Act of 1882|35.13833611|-90.05258056|Downtown Memphis||
+237|114928|Lutcher, Louisiana/Oak Alley/St. James Landing, Louisiana|35.14639276|-90.05927412||12|
+238|240732|Luther C. McClellan|35.11825833|-89.93804167|University||
+239|103638|The Lynching of Ell Persons|35.160275|-89.88086|||
+240|105947|The Lynching of Ell Persons|35.1630207|-89.87770468|Meadow Brook||
+241|121570|The Lynching of Lee Walker|35.15805986|-90.04925119|Uptown||
+242|146805|The Lynching of Wash Henley|35.17734348|-89.84329072|||
+243|221415|Malcolm Rice Patterson|35.14849064|-90.04901066|Downtown Memphis|4E 73|
+244|63369|Mallory-Neely House|35.14478333|-90.03871667|Midtown|4E 132|
+245|87974|Manassas High School / The Cora P. Taylor Auditorium|35.170741|-90.03187|North Memphis|4E 146|
+246|116283|Marcus Winchester|||Uptown|4E 58|Reported missing
+247|149021|Marion Scudder Griffin|35.12038889|-90.02808333|South Memphis||
+248|204740|Marion Scudder Griffin|35.14583109|-90.05504812|Downtown Memphis||
+249|116302|Marion Scudder Griffin|35.144505|-90.050516|Downtown Memphis|4E 152|
+250|148628|Market Square|35.15219167|-90.04929444|Downtown Memphis|4E 68|
+251|296992|Martin Luther King, Jr.|35.13454743|-90.05774379|||
+252|148990|Martin Stadium|35.12443056|-90.04576111|South Memphis|4E 148|
+253|63342|Mary Church Terrell|35.139013|-90.047524|Downtown Memphis|4E 123|
+254|213321|Mary Church Terrell|35.14587516|-90.0550624|Downtown Memphis||
+255|89004|Mason Temple|35.121419|-90.04959|South Memphis||
+256|205158|Maxine Atkins Smith|35.1456637|-90.05514338|Downtown Memphis||
+257|84457|Maxwelton (Circa 1855-1860)|35.115182|-89.958688|Messick Buntyn||
+258|254680|Meditation Garden|35.04531575|-90.02291076|Whitehaven||
+259|317213|Melrose School|35.10981904|-89.97536849|Orange Mound|4E 163|
+260|89501|The Memphis 13 / Springdale Elementary School|35.159589|-89.97569|Hyde Park||
+261|89522|The Memphis 13/Bruce Elementary|35.131441|-90.02218|New Pathways||
+262|89503|The Memphis 13/Gordon Elementary School|35.161005|-90.02479|North Memphis||
+263|89524|The Memphis 13/Rozelle Elementary School|35.118392|-90.00897|Rozelle||
+264|88260|Memphis and Shelby County Medical Society|35.146831|-90.05411|Downtown Memphis||
+265|85160|Memphis Belle|35.147484|-89.99405|Midtown||
+266|74826|Memphis City Hospital|35.1406|-90.0347|Medical District||
+267|148921|The Memphis Daily Appeal|35.145261|-90.05351|Downtown Memphis|4E 27|
+268|256306|Memphis Heritage Trail/Ida B. Wells|35.13918669|-90.04927487|Downtown Memphis||
+269|3240|The Memphis Home of W.C. Handy|35.13943586|-90.04968687|Downtown Memphis||
+270|7583|Memphis Martyrs|35.1285|-90.0704||4E 63|
+271|299501|Memphis Municiple Employees Federal Credit Union|35.13635696|-90.04235815|Medical District|4E 189|
+272|107637|Memphis National Cemetery|35.17392|-89.94101|Nutbush||
+273|88257|Memphis Queen II|35.144922|-90.05602|Downtown Memphis|4E 164|
+274|86685|Memphis State Eight|35.118568|-89.93743|University||
+275|87087|Memphis University School|35.099076|-89.858767|||
+276|115006|Memphis,Tennessee / Mud Island|35.14895059|-90.05863955|||
+277|132048|Mertie's Lake and the Buckman Water Science Trail|35.09139167|-89.86235|||
+278|129978|Metropolitan Inter~Faith Association|35.13364202|-90.03147332|Medical District||
+279|205784|Minerva J. Johnican|35.14575751|-90.05512039|Downtown Memphis||
+280|200812|Miriam DeCosta Sugarmon|35.11930621|-89.93878133|University||
+281|88264|Mississippi River Park|35.147234|-90.05547|Downtown Memphis||
+282|114725|The Mississippi Riverwalk|35.14913567|-90.05871734|||
+283|254278|Mississippian House Life|35.06380586|-90.13015041|||
+284|254258|Mississippian Mounds|35.06281286|-90.13088619|||
+285|116289|Modern Movie~Making In Memphis|35.132747|-90.058807|Downtown Memphis||
+286|200794|Mosby-Bennett House|35.10129028|-89.85465241|||
+287|115528|Mounds Landing Crevasse/Cypress Bend/Caulk Neck Cutoff|35.1482361|-90.05937989||40|
+288|89017|The Mount Nebo Baptist Church|35.134535|-90.04338|New Pathways|4E 156|
+289|83960|Mt. Moriah Baptist Church|35.112736|-89.97443|Orange Mound|4E 137|
+290|200819|Mt. Pisgah C.M.E. Church|35.10857241|-89.97944609|Orange Mound|4E 178|
+291|88265|Mud Island|35.1474|-90.0555|Downtown Memphis||
+292|115000|Mulatto Bend/Springfield Bend/Profit Island|35.14666335|-90.0595445||18|
+293|84551|Mullins United Methodist Church|35.130834|-89.89799|East Memphis||
+294|82854|N. B. Forrest Camp 215 Sons of Confederate Veterans|35.138839|-90.035007|Medical District||
+295|85673|Nashoba|35.172085|-89.86818||4E 10|
+296|13748|Nat D. Williams|35.139446|-90.050402|Downtown Memphis|4E 104|
+297|115162|Natchez Island / Vidalia, Louisiana / Giles Cutoff|35.14718201|-90.0596198||25|
+298|||||||RETRIEVAL GAP: entry not retrieved (list page cut off)
+299|||||||RETRIEVAL GAP: entry not retrieved (list page cut off)
+300|||||||RETRIEVAL GAP: entry not retrieved (list page cut off)
+301|116185|Naval Battle of Memphis, 1862|35.1467|-90.0544|Downtown Memphis||
+302|119871|Nelson-Kirby House|35.082781|-89.83641|Greentrees||
+303|114732|New Madrid, Missouri/Cates Casting Field/Island No. 10|35.1497192|-90.05851376||61|
+304|114923|New Orleans, Louisiana|35.14631848|-90.05893755||8|
+305|148978|New Winchester Burying Ground|35.15188611|-90.03597222|North Memphis|4E 89|
+306|149020|No Man's Land Memorial|35.12383333|-90.02811389|South Memphis||
+307|84112|Normal Depot|35.116356|-89.93836|University||
+308|87434|Normal Station Neighborhood|35.113385|-89.93797|Normal Station||
+309|53732|North Carolina|35.14431|-90.05935192|||
+310|87930|North Memphis Driving Park|35.174958|-90.03427|North Memphis|4E 54|
+311|88310|Oak Grove Baptist Church|35.203823|-89.81936|Bartlett Corporate Park||
+312|87271|Oakville Missionary Baptist Church|35.062415|-89.9106|Parkway Village||
+313|256813|Obion River/Hale's Point, Tennessee/Needham Cutoff|35.14934952|-90.05858943||56|
+314|114727|Ohio River|35.1494596|-90.0584507|||
+315|89711|The Omlie Tower|35.050533|-89.98222|||
+316|148961|Opera House Fire|35.14280864|-90.05450398|Downtown Memphis|A-2|
+317|83993|Orange Mound|35.108399|-89.97674|Orange Mound|4E 97|
+318|114916|Ostrica Lock/Buras, Louisiana/Empire Lock/Nairn, Louisiana|35.14606251|-90.05864329||3|
+319|82857|Overton Park|35.1469|-89.9822|Lea's Woods||
+320|254453|The Overton Park Shell|35.14550407|-89.99495739|Midtown||
+321|99173|The Overton Park Shell/The Levitt Shell At Overton Park|35.14514682|-89.99491963|Midtown||
+322|116680|Overton Square|35.13644152|-89.9900242|Midtown||
+323|107447|Owen College|35.13409442|-90.03948212|Medical District||
+324|255065|Ozark Island No. 75 / Napoleon, Arkansas / Rosedale, Mississippi|35.14833327|-90.05941739||41|
+325|115158|Palmetto Bend/Jackson Point/St. Catherine's Creek/Ellis Cliffs|35.14705387|-90.05965449||24|
+326|148910|Peabody Hotel|35.14281447|-90.05185431|Downtown Memphis|11|
+327|148956|The Peabody Legacy|35.14440897|-90.05379139|Downtown Memphis|19|
+328|148912|Peabody Lobby|35.14278339|-90.05159263|Downtown Memphis|12|
+329|148914|Peabody Revitalization|35.14268522|-90.0512325|Downtown Memphis|13|
+330|9302|Pee Wee Saloon|35.13937|-90.050905|Downtown Memphis|4E 83|
+331|116288|People's Grocery|35.119387|-90.038596|South Memphis|4E 106|
+332|63343|Phi Beta Sigma/Abram Langston Taylor|35.139007|-90.047419|Downtown Memphis||
+333|141307|Phillips Cottage|35.124168|-90.0292|South Memphis||
+334|149039|Pigeon Roost Road|35.13125556|-90.02518333|New Pathways|4E 31|
+335|88646|Piggly Wiggly|35.14675763|-90.0508976|Downtown Memphis|4E 110|
+336|254399|Plant Use in the Southeast|35.06267289|-90.13025491|||
+337|114992|Plaquemine, Louisiana/Manchac Bend|35.14655364|-90.05952114||16|
+338|149041|Plastic Products Record Plant|||||Reported missing
+339|254264|Platform Mound|35.06318142|-90.1305319|||
+340|214303|The Player|35.10510556|-89.93008249|Audubon Park||
+341|254222|Pleasure Boating and the Mud Island Marina|35.15069317|-90.05776673||68|
+342|255558|Plum Point/Osceola, Arkansas|35.14930102|-90.0587839||53|
+343|114919|Point a La Hache, Louisiana/ Magnolia Plantation, Louisiana|35.14615339|-90.05871933||4|
+344|87025|Poplar Tunes / One-Stop Shop|35.148565|-90.04393|Downtown Memphis||
+345|115001|Port Hudson, Louisiana/Fausse River Cutoff|35.14676786|-90.05953957||19|
+346|148614|Porter-Leath Children's Center|35.16425278|-90.03208889|North Memphis||
+347|148626|Pre-Civil War Lynching at Market Square|35.15227778|-90.04872222|Downtown Memphis||
+348|148903|Promenade|35.14368333|-90.05491667|Downtown Memphis|3|
+349|256780|Racquetball Building|35.04551475|-90.02251683|Whitehaven||
+350|255556|Randolph, Tennessee / Hatchie River / Fort Pillow, Tennessee|35.14924954|-90.05877739||52|
+351|114736|Reelfoot Lake|35.14960231|-90.05847847||59|
+352|87354|Rhodes College|35.152147|-89.99175|Midtown|4E 79|
+353|149016|Robert Karriem|35.11575|-90.03777222|South Memphis|4E 172|
+354|140747|Robert R. Church|35.12008024|-90.02926874|South Memphis||
+355|149044|Rock of Ages Christian Methodist Episcopal Church|35.145335|-89.967098|Binghampton|4E 181|
+356|115165|Rodney Cutoff/Bayou Pierre|35.14735227|-90.05949749||28|
+357|107481|Rose Garden|35.174056|-89.940737|Nutbush||
+358|107484|R.S. Lewis & Sons Funeral Home|35.13529183|-90.04937276|Downtown Memphis||
+359|9303|Rufus Thomas, Jr.|35.139466|-90.0505|Downtown Memphis|4E 119|
+360|116293|Russwood Park|35.140399|-90.03031|Medical District|4E 149|
+361|84700|St. Agnes Academy|35.131071|-89.90101|East Memphis|4E 150|
+362|255545|St. Francis River/Hardin Cutoff/Whitehall Crevasse|35.1487969|-90.05910189||47|
+363|164127|St. John Baptist Church|35.1344568|-90.04021791|Medical District|4E 184|
+364|83789||35.13265|-90.02105|||RETRIEVAL GAP: title not retrieved
+365|88167|St. Mary's Cathedral Chapel and Diocesan House|35.146623|-90.03687|North Memphis||
+366|87022|St. Mary's Catholic Church|35.151262|-90.04766|Downtown Memphis||
+367|86306|St. Mary's Episcopal School|35.13004|-89.90854|East Memphis|4E 136|
+368|254407|St. Maurice, Louisiana/Morganza Floodway|35.14675021|-90.05966993||20|
+369|32516|St. Peter Catholic Church|35.14752086|-90.04892349|Downtown Memphis||
+370|63290|Sara Roberta Church|35.139039|-90.04772|Downtown Memphis|4E 138|
+371|116305|The Saturday Night Jamboree|35.144596|-90.050838|Downtown Memphis|4E 168|
+372|82858|Schools For Freedmen|35.140353|-90.054626|Downtown Memphis||
+373|83841|Second Congregational Church|35.119544|-90.03628|South Memphis||
+374|63365|Second Presbyterian Church|35.12363333|-89.92613333|University||
+375|82859|Shelby County / Memphis|35.100996|-89.853784||4E 47|
+376|116295|Shelby County Archives and Hall of Records / Former Criminal Courts Building|35.148752|-90.049304|Downtown Memphis||
+377|82860|Shelby County Courthouse|35.14784106|-90.04991591|Downtown Memphis||
+378|149046|Shelby County Hospital / Shelby County Center|35.15542222|-89.85475833|||
+379|148946|The Shrine Building|35.14453114|-90.05420853|Downtown Memphis|16|
+380|116291|Site of First Memphis Telephone|35.132791|-90.06095|Downtown Memphis||
+381|84850|Site of the former Union Avenue United Methodist Church|35.134077|-89.99049|Midtown||
+382|116150|Skipwith Crevasse/Sara Cutoff/Island No. 89|35.14790915|-90.05938563||36|
+383|48758|Solvent Savings Bank|35.139294|-90.048347|Downtown Memphis||
+384|102270|Southwestern Alumni World War II Memorial|35.156695|-89.98992|Midtown||
+385|53733|Spain|35.14426613|-90.05948067|||
+386|82861|Statuary at the Shelby County Courthouse|35.14773469|-90.04948273|Downtown Memphis||
+387|116284|Stax Recording Studios|35.115601|-90.031415|South Memphis|4E 102|
+388|149017|Steele Hall|35.11935556|-90.03541667|South Memphis||
+389|213129|St.Jude Children's Research Hospital Memphis to Peoria Run|35.1541308|-90.04034579|Uptown||
+390|116282|The Sultana Disaster|35.14796|-90.05504|Downtown Memphis|4E 93|
+391|256777|Sunflower Cutoff/Jackson Cutoff|35.1484715|-90.05923119||43|
+392|89007|T. H. Hayes and Sons Funeral Home|35.128876|-90.04434|New Pathways|4E 127|
+393|82862|Tennessee|35.14426613|-90.05937338|||
+394|74805|Tennessee Club|35.1464|-90.0511|Downtown Memphis||
+395|114726|Tennessee River/Cumberland River|35.14994368|-90.05775802|||
+396|87436|Tennessee Williams' First Play|35.11057|-90.00284|Glenview||
+397|87440|Tennessee Williams Play|||Rhodes View||RETRIEVAL GAP: coordinates not retrieved
+398|||||||RETRIEVAL GAP: entry not retrieved (list page cut off)
+399|||||||RETRIEVAL GAP: entry not retrieved (list page cut off)
+400|||||||RETRIEVAL GAP: entry not retrieved (list page cut off)
+401|107461|This Plaque is Dedicated to Father and Son, Leaders of Their Race|35.13904215|-90.04826501|Downtown Memphis||
+402|74808|Thomas Alva Edison|35.146437|-90.0514|Downtown Memphis|4E 69|
+403|141200|Thomas Moss ~ Calvin McDowell ~ William Henry Stewart|35.10953332|-90.01416396|||
+404|114735|Tiptonville, Tennessee/Bixby Towhead|35.14963301|-90.05856955||60|
+405|86718|Tom|35.117696|-89.93775|University||
+406|308714|Tom Lee|35.16382995|-90.0111261|North Memphis|4E 191|
+407|4947|Tom Lee Memorial|35.137142|-90.062916|Downtown Memphis||
+408|82866|Tom Lee Monument|35.135317|-90.064701|Downtown Memphis||
+409|83491|Tragic Accident Sparks Sanitation Strike|35.09319|-89.90324|Colonial Acres|4E 173|
+410|256503|The Tree of Strange Fruit|35.13911758|-90.04901659|Downtown Memphis||
+411|151241|Union Avenue|35.14310083|-90.05349097|Downtown Memphis|7|
+412|63289|Universal Life Insurance Building / Universal Life Insurance Company|35.13693333|-90.04595|Medical District|4E 131|
+413|74832|The University of Memphis|35.1233|-89.9411|University|4E 64|
+414|240734|The University of Memphis 9-11 Memorial Tree|35.11828611|-89.93855278|University||
+415|106486|The University of West Tennessee|35.11553379|-90.03606498|South Memphis|4E 128|
+416|118987|U.S. Colored Troops and the Battle of Fort Pillow / Remember Fort Pillow|||Nutbush||Reported damaged
+417|221370|U.S. Marine Hospital|35.12332798|-90.07411261|French Fort||
+418|37713|U.S. Supreme Court Rules On Overton Park and I-40|35.14909993|-90.05468488|Downtown Memphis||
+419|114915|Venice Louisiana/Fort Jackson, Louisiana/Fort St. Phillip|35.14601765|-90.05853681||2|
+420|115168|Vicksburg, Mississippi|35.14757979|-90.05926729||31|
+421|255079|Victoria Bend/Montgomery Post, Arkansas/Arkansas Post/Concordia Bend|35.14844105|-90.05933569||42|
+422|221419|Vietnam Honor Roll|35.23621397|-90.01453026|Frayser||
+423|55309|Virginia ("Ginnie") Bethel Moon|35.147235|-90.053895|Downtown Memphis|4E 76|
+424|115226|Washburn's Quarters|||Downtown Memphis|4E 42|Reported missing
+425|115163|Waterproof, Louisiana/Ashland Landing, Mississippi|35.14730898|-90.05956906||27|
+426|55317|WDIA|35.14312|-90.053021|Downtown Memphis|4E 118|
+427|254401|Welcome to Chucalissa|35.06262872|-90.13017053|||
+428|234880|Welcome To The National Civil Rights Museum|35.13414723|-90.05792222|Downtown Memphis||
+429|170442|WHER - The Nation's First All Girl Radio Station|35.121|-90.05488333|South Memphis||
+430|114993|White Hall Plantation/Union, Louisiana/Point Houmas|35.14641461|-90.05935076||13|
+431|148977|Wildcats|35.14549018|-90.0513624|Downtown Memphis|48|
+432|83801|William G. Leftwich, Jr. Memorial|35.115393|-89.92195|University District Alliance||
+433|148623|William Herbert Brewster, Sr.|35.16046111|-90.02792222|North Memphis|4E 154|
+434|221391|William Len|35.14415184|-90.05275147|Downtown Memphis|21|
+435|221389|William Len Hotel|35.14415498|-90.0526804|Downtown Memphis||
+436|102328|William Neely Mallory|35.156628|-89.99003|Midtown||
+437|116353|Willie Mitchell's Royal Studios|35.111083|-90.043583|South Memphis|4E 166|
+438|115521|Willow Cutoff/Salem Crevasse/Goodrich Landing,Louisiana|35.14773765|-90.05935474||34|
+439|88161|Winchester Cemetery|35.152095|-90.03613|North Memphis||
+440|13819|WLOK Radio Station|35.135773|-90.056312|Downtown Memphis|4E 135|
+441|98306|WMC Radio Station|35.14571|-90.051099|Downtown Memphis||
+442|145375|Woodruff - Fontaine House|35.1449246|-90.0383717|Midtown|4E 182|
+443|256775|Yazoo River/Centennial Cutoff|35.14759558|-90.05927577||32|
+444|115169|Young's Point / Milliken's Bend / Omega Landing|35.14764178|-90.05941655||33|
+445|86450|Zion Cemetery|35.109405|-90.01463|East Memphis|4E 94|
+446|106354|Zippin Pippin / Libertyland|35.119603|-89.984148|East Memphis||
