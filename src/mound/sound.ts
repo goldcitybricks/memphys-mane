@@ -64,6 +64,33 @@ export const Sound = {
     musicSrc = s;
   },
   musicVolume(v: number) { if (ctx) musicGain.gain.setTargetAtTime(v, ctx.currentTime, 0.3); },
+  // a short synthesized jingle for each kind of discovery, so you know what you found by ear:
+  // vinyl: a needle-drop scratch and a bluesy arpeggio; card: a bright shimmer; marker: a soft bell; gate: a watery
+  // rising sweep; stunt: a brassy hit; mayhem: a buzzy arcade stab; fail: two falling notes; milestone: a fanfare
+  jingle(kind: 'vinyl' | 'card' | 'marker' | 'gate' | 'stunt' | 'mayhem' | 'fail' | 'milestone', vol = 0.5) {
+    if (!ctx || muted) return;
+    const c = ctx, t0 = c.currentTime + 0.01;
+    const note = (f: number, at: number, dur: number, type: OscillatorType, v: number, slide = 0) => {
+      const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(f, t0 + at);
+      if (slide) o.frequency.exponentialRampToValueAtTime(f * slide, t0 + at + dur);
+      g.gain.setValueAtTime(0, t0 + at); g.gain.linearRampToValueAtTime(v * vol, t0 + at + 0.012); g.gain.exponentialRampToValueAtTime(0.0008, t0 + at + dur);
+      o.connect(g); g.connect(master); o.start(t0 + at); o.stop(t0 + at + dur + 0.05);
+    };
+    const noise = (at: number, dur: number, f: number, v: number) => {
+      const len = Math.floor(c.sampleRate * dur), b = c.createBuffer(1, len, c.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      const s = c.createBufferSource(), bp = c.createBiquadFilter(), g = c.createGain(); s.buffer = b; bp.type = 'bandpass'; bp.frequency.setValueAtTime(f, t0 + at); bp.frequency.exponentialRampToValueAtTime(f * 2.5, t0 + at + dur); bp.Q.value = 2;
+      g.gain.value = v * vol; s.connect(bp); bp.connect(g); g.connect(master); s.start(t0 + at);
+    };
+    if (kind === 'vinyl') { noise(0, 0.12, 700, 0.5); [392, 466, 523, 587, 698].forEach((f, i) => note(f, 0.1 + i * 0.07, 0.35, 'triangle', 0.22)); note(196, 0.1, 0.6, 'sine', 0.2); }
+    else if (kind === 'card') [1047, 1319, 1568, 2093].forEach((f, i) => { note(f, i * 0.05, 0.4, 'sine', 0.16); note(f * 2, i * 0.05 + 0.02, 0.25, 'sine', 0.05); });
+    else if (kind === 'marker') { note(660, 0, 1.2, 'sine', 0.2); note(990, 0, 0.8, 'sine', 0.07); note(495, 0.18, 1.1, 'sine', 0.12); }
+    else if (kind === 'gate') { note(220, 0, 0.7, 'sine', 0.25, 3); noise(0, 0.6, 400, 0.25); note(880, 0.35, 0.5, 'triangle', 0.12); }
+    else if (kind === 'stunt') { [262, 330, 392].forEach((f) => note(f, 0, 0.5, 'sawtooth', 0.08)); [523, 659, 784].forEach((f) => note(f, 0.18, 0.6, 'sawtooth', 0.07)); }
+    else if (kind === 'mayhem') { note(110, 0, 0.3, 'square', 0.16, 2); note(220, 0.12, 0.3, 'square', 0.12, 2); note(880, 0.25, 0.25, 'square', 0.08); }
+    else if (kind === 'fail') { note(392, 0, 0.3, 'square', 0.12); note(294, 0.22, 0.5, 'square', 0.12, 0.9); }
+    else { [523, 659, 784, 1047].forEach((f, i) => note(f, i * 0.12, 0.5, 'triangle', 0.18)); note(1047, 0.48, 0.9, 'square', 0.06); }
+  },
   // a footstep: a short, soft thump of filtered noise (a sneaker on pavement). k 0..1 how hard, run: a heavier slap
   step(k: number, run = false) {
     if (!ctx || muted) return;
