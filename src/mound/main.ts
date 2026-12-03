@@ -3274,7 +3274,7 @@ async function boot() {
     const t = Math.floor(save.played), hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60);
     const rows: [string, string][] = [
       ['TIME IN THE CITY', `${hh}H ${String(mm).padStart(2, '0')}M`], ['WALKED', `${(save.walked / 1609).toFixed(1)} MI`], ['DROVE', `${(save.drove / 1609).toFixed(1)} MI`],
-      ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['RIDES LIST', `${save.driven.filter((d) => COLLECTIBLE.some((c) => c.id === d)).length}/${COLLECTIBLE.length}`], ['VINYL RECORDS', `${explore?.vinylCount ?? 0}/${VINYL.length}`], ['AQUIFER CARDS', `${explore?.cardCount ?? 0}/50`], ['KNOWLEDGE', `${Math.round(((explore?.cardCount ?? 0) / 50) * 100)}%`], ['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`], ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)], ['TIPS PICKED UP', `$${save.tips}`], ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`],
+      ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['RIDES LIST', `${save.driven.filter((d) => COLLECTIBLE.some((c) => c.id === d)).length}/${COLLECTIBLE.length}`], ['VINYL RECORDS', `${explore?.vinylCount ?? 0}/${VINYL.length}`], ['AQUIFER CARDS', `${explore?.cardCount ?? 0}/50`], ['KNOWLEDGE', `${Math.round(((explore?.cardCount ?? 0) / 50) * 100)}%`], ['HISTORICAL MARKERS', `${explore?.markerCount ?? 0}/${explore?.markers.length ?? 0}`], ['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`], ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)], ['TIPS PICKED UP', `$${save.tips}`], ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`],
       ['RIB RUNS', String(save.runs)], ['BEST RIB RUN', `$${save.bestRun}`], ['BEST SKATE JAM', save.bestJam.toLocaleString()], ['BEST COMBO', save.bestCombo.toLocaleString()],
       ['HIGHEST HEAT', String(save.maxHeat)], ['TIMES WRITTEN UP', String(save.writeups)], ['CAR WASHES', String(save.washes)],
       ['PLACES OWNED', `${homes.filter((h) => save.owned.includes(h.id)).length}/${homes.length}`], ['CASH EARNED', `$${save.earned}`], ['CASH ON HAND', `$${save.cash}`],
@@ -3290,6 +3290,7 @@ async function boot() {
 
   // the AQUIFER CARD ALBUM (pause menu)
   $('mCards').addEventListener('click', () => { if (explore) explore.openAlbum(); else toast('CARDS', 'THE CARD ALBUM IS ON THE REAL MAP', 1600); });
+  $('mJournal').addEventListener('click', () => { if (explore) explore.openJournal(); else toast('JOURNAL', 'THE HISTORY JOURNAL IS ON THE REAL MAP', 1600); });
 
   // ---------- the blaster wheel
   let wheelOpen = false, wheelSel = -1, swapHeld = 0;

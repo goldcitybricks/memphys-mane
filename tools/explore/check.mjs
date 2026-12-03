@@ -119,6 +119,29 @@ ok((await ex(() => window.__dev.ex.completion().knowledge)) === 100, 'Knowledge 
 if (process.argv[3]) { await ex(() => window.__dev.ex.album()); await page.waitForTimeout(800); await page.screenshot({ path: process.argv[3] }); }
 if (process.argv[4]) { await ex(() => window.__dev.ex.shop()); await page.waitForTimeout(500); await page.screenshot({ path: process.argv[4] }); }
 
+// ---------- historical markers
+const ml = await ex(() => window.__dev.ex.list('marker'));
+ok(ml.length === 331, `${ml.length} real HMDB markers registered`);
+ok(ml.every((m) => /^H\d+$/.test(m.id)), 'marker ids are H + HMDB id');
+ok((await ex(() => window.__dev.ex.dupes().length)) === 0, 'no duplicate IDs with markers');
+const casey = ml.find((m) => m.id === 'H6862');
+await ex((m) => { const P = window.__mound.P; P.x = m.x + 1.2; P.z = m.z; }, casey);
+await page.waitForTimeout(300);
+const act = await ex(() => { const P = window.__mound.P; return window.__mound.explore.interact(P.x, P.z)?.label ?? null; });
+ok(!!act && act.startsWith('READ HISTORICAL MARKER (+$100): CASEY JONES'), `prompt: ${act}`);
+const mc0 = await ex(() => window.__mound.save.cash);
+await ex(() => { const P = window.__mound.P; window.__mound.explore.interact(P.x, P.z).run(); });
+ok((await ex(() => window.__mound.save.cash)) === mc0 + 100, 'first read +$100');
+ok(await ex(() => document.getElementById('exBox').textContent.includes('Casey Jones')), 'reading panel shows the marker');
+if (process.argv[6]) { await page.waitForTimeout(300); await page.screenshot({ path: process.argv[6] }); }
+await ex(() => { const P = window.__mound.P; window.__mound.explore.interact(P.x, P.z).run(); });
+ok((await ex(() => window.__mound.save.cash)) === mc0 + 100, 'reading again pays nothing');
+await ex(() => window.__dev.ex.journal());
+ok(await ex(() => document.getElementById('exBox').textContent.includes('1/331 MARKERS READ')), 'History Journal counts 1/331');
+await boot(undefined);
+ok((await ex(() => window.__dev.ex.completion().markers)) === '1/331' && (await ex(() => window.__mound.save.cash)) === mc0 + 100, 'marker read survives reload, no double pay');
+if (process.argv[5]) { await ex((m) => { const P = window.__mound.P; P.x = m.x + 3; P.z = m.z + 3; }, casey); await page.waitForTimeout(1500); await page.screenshot({ path: process.argv[5] }); }
+
 ok(errors.length === 0, `no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
 await browser.close();
 console.log(fail.length ? `${fail.length} FAILED` : 'ALL OK');

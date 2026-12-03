@@ -1,6 +1,7 @@
 // The open world's exploration layer: one object, one step() a frame, for every collectible and challenge system.
 // main.ts builds it with a few hooks (where Mane is, how to pay him, what a milestone does) and calls step().
-// Systems: Vinyl Records (vinyl.ts), Aquifer Cards + Knowledge + GamesOver (cards.ts, cardfacts.ts, ui.ts).
+// Systems: Vinyl Records (vinyl.ts), Aquifer Cards + Knowledge + GamesOver (cards.ts, cardfacts.ts, ui.ts),
+// historical markers + MEMPHIS HISTORY JOURNAL (markers.ts).
 // The save block and the reward ledger are in state.ts.
 import * as THREE from 'three';
 import { Sound } from '../sound';
@@ -11,6 +12,7 @@ import { VINYL, VINYL_TIERS, VinylField } from './vinyl';
 import { CARDS, CARD_ECON, CARD_ENTRIES, CardField, KNOW_TIERS, MERCHANTS, RARITIES, cardNo, emptyBook, knowledge, rankOf, restock, type CardBook, type Merchant } from './cards';
 import { RARITY } from './cardfacts';
 import { CardUI } from './ui';
+import { JournalUI, MARKERS, MARKER_CASH, MarkerField } from './markers';
 
 export interface ExHost {
   scene: THREE.Scene;
@@ -36,6 +38,8 @@ export class Explore {
   readonly ex: ExSave;
   readonly vinyl: Spot[];
   readonly cards: Spot[];
+  readonly markers: (Spot & { yaw: number })[];
+  private mGrid: Grid<Spot>; private journal: JournalUI | null = null;
   readonly merchants: (Merchant & { mx: number; mz: number })[];
   private vGrid: Grid<Spot>; private cGrid: Grid<Spot>;
   private vField: VinylField; private cField: CardField;
@@ -71,6 +75,21 @@ export class Explore {
       const b = makeBeam('#e84b56'); b.scale.set(0.5, 0.25, 0.5); b.position.set(m.mx, 0, m.mz); host.scene.add(b);
       const t = makeTag(`${m.name} · CARDS`, '#ff9aa2'); t.position.set(m.mx, 2.9, m.mz); host.scene.add(t);
     }
+    // historical markers: on their real spot; one the map puts in the river goes to the nearest walk. Each faces
+    // the walk it stands by
+    this.markers = MARKERS.map((e, i) => {
+      let p = { x: e.x, z: e.z };
+      if (host.water?.(p.x, p.z)) p = host.sidewalk(p.x, p.z);
+      host.resolve(p, 0.4);
+      const q = { ...p }; host.resolve(q, 0.3);
+      if (host.water?.(p.x, p.z) || Math.hypot(q.x - p.x, q.z - p.z) > 0.01) { p = host.sidewalk(e.x, e.z); host.resolve(p, 0.4); }
+      // the river's edge on the game map sits a little east of the real bank: walk inland to dry ground
+      if (host.water?.(p.x, p.z)) { for (let k = 0; k < 200 && host.water(p.x, p.z); k++) p.x += 2; p.x += 3; host.resolve(p, 0.4); }
+      const w = host.sidewalk(p.x, p.z), yaw = (w.x - p.x) ** 2 + (w.z - p.z) ** 2 > 0.04 ? Math.atan2(w.x - p.x, w.z - p.z) : 0;
+      return { ...e, x: p.x, z: p.z, i, y: 0, yaw };
+    });
+    this.mGrid = new Grid(this.markers);
+    host.scene.add(new MarkerField(this.markers.map((m) => ({ x: m.x, z: m.z, tpl: m.meta!.tpl as string, yaw: m.yaw }))).root);
     // Knowledge milestones re-apply their unlocks every load (cash only the first time, through claim)
     for (const k of KNOW_TIERS) if (knowledge(this.ex.found.C.length) >= k.at) { claim(this.ex, `know:${k.at}`); host.knowTier(k.unlock, false); }
     host.write();
@@ -78,6 +97,7 @@ export class Explore {
 
   get vinylCount() { return this.ex.found.V.length; }
   get cardCount() { return this.ex.found.C.length; }
+  get markerCount() { return this.ex.found.H.length; }
   get book() { return this.ex.cards as CardBook; }
 
   // a discovery banner: queued, one at a time, each fades on its own (never a pile of windows)
@@ -191,12 +211,30 @@ export class Explore {
     return cardNo(pick.i);
   }
 
-  // something to do right here (on foot): a card shop
+  // something to do right here (on foot): a card shop, or a historical marker to read
   interact(x: number, z: number) {
     const m = this.merchants.find((q) => (q.mx - x) ** 2 + (q.mz - z) ** 2 < 2.6 ** 2);
-    if (!m) return null;
-    return { label: `${m.name}: BUY, SELL, TRADE CARDS`, run: () => this.openShop(m) };
+    if (m) return { label: `${m.name}: BUY, SELL, TRADE CARDS`, run: () => this.openShop(m) };
+    let best: Spot | null = null, bd = 2.4 ** 2;
+    for (const s of this.mGrid.near(x, z, 4, this.near)) { const d = (s.x - x) ** 2 + (s.z - z) ** 2; if (d < bd) { bd = d; best = s; } }
+    if (!best) return null;
+    const h = best, seen = this.ex.found.H.includes(h.id);
+    return { label: `READ HISTORICAL MARKER${seen ? '' : ` (+$${MARKER_CASH})`}: ${h.name.toUpperCase()}`, run: () => this.readMarker(h) };
   }
+  readMarker(s: Spot) {
+    const fresh = mark(this.ex, 'H', s.id);
+    let paid = 0;
+    if (fresh && claim(this.ex, `marker:${s.id}`)) { paid = MARKER_CASH; this.host.pay(paid); addMoney(this.ex, 'markers', paid); }
+    Sound.jingle('marker', fresh ? 0.6 : 0.25);
+    if (fresh) this.notify('HISTORICAL MARKER READ', `${s.name} · ${this.ex.found.H.length}/${this.markers.length}${paid ? ` · +$${paid}` : ''}`, '#e9c37a');
+    this.journalUI().marker(s, fresh);
+    this.host.write(); this.host.changed();
+  }
+  private journalUI() {
+    const box = this.host.openPanel();
+    return this.journal ??= new JournalUI(box, { read: () => new Set(this.ex.found.H), open: (id) => { const m = this.markers.find((q) => q.id === id); if (m) this.journal!.marker(m, false); } });
+  }
+  openJournal() { this.journalUI().journal(this.markers); }
   private cardUI() {
     const box = this.host.openPanel();
     return this.ui ??= new CardUI(box, {
@@ -210,24 +248,25 @@ export class Explore {
 
   // ---------- ?dev: window.__dev.ex
   dev() {
-    const all = (): Spot[] => [...this.vinyl, ...this.cards];
-    const got = (e: Entry) => this.vGot.has(e.id) || this.cGot.has(e.id);
+    const all = (): Spot[] => [...this.vinyl, ...this.cards, ...this.markers];
+    const got = (e: Entry) => this.vGot.has(e.id) || this.cGot.has(e.id) || this.ex.found.H.includes(e.id);
     return {
       list: (cat?: string) => all().filter((e) => !cat || e.cat === cat).map((e) => ({ id: e.id, name: e.name, district: e.district, x: Math.round(e.x), z: Math.round(e.z), got: got(e), reward: e.reward, meta: e.meta })),
       tp: (id: string) => { const e = all().find((q) => q.id === id); if (e) this.host.teleport(e.x + 3, e.z); return !!e; },
-      collect: (id: string) => { const s = this.vinyl.find((q) => q.id === id); if (s) this.takeVinyl(s); const c = this.cards.find((q) => q.id === id); if (c) this.addCard(c.i, 'found'); return this.ex.found.V.length + this.ex.found.C.length; },
+      collect: (id: string) => { const s = this.vinyl.find((q) => q.id === id); if (s) this.takeVinyl(s); const c = this.cards.find((q) => q.id === id); if (c) this.addCard(c.i, 'found'); const h = this.markers.find((q) => q.id === id); if (h) this.readMarker(h); return this.ex.found.V.length + this.ex.found.C.length + this.ex.found.H.length; },
       dupes: () => duplicates(all()),
       // spots that are still in the water or inside a wall after the nudge
       validate: (inWall: (x: number, z: number) => boolean) => all().filter((e) => this.host.water?.(e.x, e.z) || inWall(e.x, e.z)).map((e) => e.id),
       save: () => JSON.parse(JSON.stringify(this.ex)) as ExSave,
       shop: () => this.openShop(this.merchants[0]),
       album: () => this.openAlbum(),
+      journal: () => this.openJournal(),
       buy: (id: string) => { const c = CARDS.find((q) => q.id === id); return !!c && this.buy(this.merchants[0], id, Math.round(c.value * CARD_ECON.buyMult)); },
       stock: () => this.stockNow(this.merchants[0]),
       sell: (id: string) => { const c = CARDS.find((q) => q.id === id); return !!c && this.sell(id, Math.round(c.value * CARD_ECON.sellMult)); },
       trade: (r: string, up = false) => this.trade(r, up),
       merchants: () => this.merchants.map((m) => ({ id: m.id, x: Math.round(m.mx), z: Math.round(m.mz) })),
-      completion: () => ({ vinyl: `${this.ex.found.V.length}/${VINYL.length}`, cards: `${this.ex.found.C.length}/50`, knowledge: knowledge(this.ex.found.C.length) }),
+      completion: () => ({ vinyl: `${this.ex.found.V.length}/${VINYL.length}`, cards: `${this.ex.found.C.length}/50`, knowledge: knowledge(this.ex.found.C.length), markers: `${this.ex.found.H.length}/${this.markers.length}` }),
     };
   }
 }
