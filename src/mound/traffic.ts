@@ -36,9 +36,40 @@ export function kickStep(c: Car, dt: number, solid?: (p: { x: number; z: number 
 }
 
 export type PedKind = 'resident' | 'skater' | 'fan';
-export interface Ped { rx?: Reaction; kind: PedKind; rig: Rig; road: Road; side: 1 | -1; t: number; dir: 1 | -1; speed: number; x: number; z: number; yaw: number; hop: number; hopX: number; hopZ: number; phase: number; say: number; wet: number; flee: number; down: number; knX: number; knZ: number }
+export interface Ped { rx?: Reaction; kind: PedKind; rig: Rig; road: Road; side: 1 | -1; t: number; dir: 1 | -1; speed: number; x: number; z: number; yaw: number; hop: number; hopX: number; hopZ: number; phase: number; say: number; wet: number; flee: number; down: number; knX: number; knZ: number; pace?: number; jost?: number; jx?: number; jz?: number }
 
 const R = rng(240);
+// ---- feel: people have weight too. They turn at a walking pace instead of snapping round a corner, ease up to a
+// run when they flee (and ease back down), and a shoulder check or a dive out of the road leaves them staggering
+const JOST = 0.55;
+export function turnTo(p: Ped, yaw: number, dt: number, rate = 7) {
+  let d = yaw - p.yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+  p.yaw += d * Math.min(1, dt * rate);
+}
+export function paceTo(p: Ped, want: number, dt: number) {
+  const c = p.pace ?? want;
+  p.pace = c + (want - c) * Math.min(1, dt * (want > c ? 2.6 : 4.5));
+  return p.pace;
+}
+// bumped from (fromX, fromZ), k how hard: false if they're busy already (down, hopping, soaked, still staggering)
+export function jostle(p: Ped, fromX: number, fromZ: number, k: number) {
+  if ((p.jost ?? 0) > 0 || p.down > 0 || p.hop > 0 || p.wet > 0) return false;
+  const dx = p.x - fromX, dz = p.z - fromZ, d = Math.hypot(dx, dz) || 1;
+  p.jost = JOST; p.jx = (dx / d) * k; p.jz = (dz / d) * k;
+  return true;
+}
+// one frame of a stagger: a step or two the way they were pushed, the body tipping with it and swinging back
+export function jostleStep(p: Ped, dt: number) {
+  const j = p.jost ?? 0; if (j <= 0) return;
+  p.jost = Math.max(0, j - dt);
+  const u = 1 - p.jost / JOST, jx = p.jx ?? 0, jz = p.jz ?? 0;
+  p.x += jx * dt * (1 - u) * 2.2; p.z += jz * dt * (1 - u) * 2.2;
+  const k = Math.hypot(jx, jz) || 1, cy = Math.cos(p.yaw), sy = Math.sin(p.yaw);
+  const lx = (jx * cy - jz * sy) / k, lz = (jx * sy + jz * cy) / k; // the push in their own frame: right, forward
+  const e = Math.sin(u * Math.PI) * Math.min(1, k / 1.5) * (1 - u * 0.4);
+  p.rig.body.rotation.z = -lx * 0.32 * e; p.rig.body.rotation.x = lz * 0.26 * e;
+  if (p.jost <= 0) { p.rig.body.rotation.z = 0; p.rig.body.rotation.x = 0; }
+}
 const KNOCK = 2.6;
 // lying there: the rigged people idle (legs still), the simple ones keep still
 // a skater back up on the board (it's put away while they're knocked down or soaked, so nobody stands in it)
@@ -286,22 +317,24 @@ export class Traffic {
         p.x += p.hopX * dt; p.z += p.hopZ * dt;
         p.rig.root.position.set(p.x, Math.sin(u * Math.PI) * 1.0, p.z);
         p.rig.armL.rotation.x = p.rig.armR.rotation.x = -2.6;
-        if (p.hop === 0) { p.t = p.road.axis === 'x' ? p.x : p.z; }
+        if (p.hop === 0) { p.t = p.road.axis === 'x' ? p.x : p.z; p.rig.root.position.y = 0; jostle(p, p.x - p.hopX, p.z - p.hopZ, 0.9); }
         continue;
       }
       if (p.wet > 0) { this.wetStep(p, dt); continue; } // just got soaked: their reaction, then they hurry along
       p.flee = Math.max(0, p.flee - dt);
-      p.t += p.dir * p.speed * (p.flee > 0 ? 3 : 1) * dt;
+      const pace = paceTo(p, p.flee > 0 ? 3 : 1, dt);
+      p.t += p.dir * p.speed * pace * dt;
       if (p.t < p.road.a + 4 || p.t > p.road.b - 4) p.dir = (p.dir * -1) as 1 | -1;
       const off = p.road.w / 2 + SIDEWALK / 2;
       const tx = p.road.axis === 'x' ? p.t : p.road.c + p.side * off;
       const tz = p.road.axis === 'x' ? p.road.c + p.side * off : p.t;
       p.x += (tx - p.x) * Math.min(1, dt * 3); p.z += (tz - p.z) * Math.min(1, dt * 3);
-      p.yaw = p.road.axis === 'x' ? (p.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : p.dir > 0 ? 0 : Math.PI;
-      p.phase += dt * p.speed * (p.flee > 0 ? 11 : 5);
+      turnTo(p, p.road.axis === 'x' ? (p.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : p.dir > 0 ? 0 : Math.PI, dt, 6);
+      p.phase += dt * p.speed * (3 + pace * 2.7);
       // skaters just ride, one foot forward
       if (p.kind === 'skater') skateRide(p, dt);
-      else animateWalk(p.rig, p.phase, p.flee > 0 ? 1.4 : 1, 0.04);
+      else animateWalk(p.rig, p.phase, 0.7 + pace * 0.23, 0.04);
+      jostleStep(p, dt);
       p.rig.root.position.set(p.x, 0, p.z);
       p.rig.root.rotation.y = p.yaw;
       // something fast coming at me? hop aside

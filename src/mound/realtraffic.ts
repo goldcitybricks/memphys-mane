@@ -7,7 +7,7 @@ import { ROADS } from './layout';
 import { animateWalk, type CarModel, type Rig } from './models';
 import { addRider, isTwo, makeVehicle } from './vehicles';
 import { rng } from './textures';
-import { kickStep, pickStyle, rideBoard, skateRide, Traffic, type Car, type Ped, type PedKind } from './traffic';
+import { jostle, jostleStep, kickStep, paceTo, pickStyle, rideBoard, skateRide, Traffic, turnTo, type Car, type Ped, type PedKind } from './traffic';
 import { REAL_ZONES, type RealData } from './real';
 import { nearestZone } from './roster';
 import type { Pt, StreetNav } from './nav';
@@ -443,6 +443,7 @@ export class RealTraffic extends Traffic implements StreetNav {
         p.x += p.hopX * dt; p.z += p.hopZ * dt;
         p.rig.root.position.set(p.x, Math.sin(u * Math.PI) * 1.0, p.z);
         p.rig.armL.rotation.x = p.rig.armR.rotation.x = -2.6;
+        if (p.hop === 0) { p.rig.root.position.y = 0; jostle(p, p.x - p.hopX, p.z - p.hopZ, 0.9); } // lands off balance
         continue;
       }
       if (p.wet > 0) { this.wetStep(p, dt); continue; }
@@ -477,7 +478,8 @@ export class RealTraffic extends Traffic implements StreetNav {
         } else p.waitT = 0;
       }
       p.lat = (p.lat ?? 0) + (latT - (p.lat ?? 0)) * Math.min(1, dt * 3);
-      p.s += p.speed * (p.flee > 0 ? 3 : 1) * go * dt;
+      const pace = paceTo(p, (p.flee > 0 ? 3 : 1) * go, dt);
+      p.s += p.speed * pace * dt;
       let guard = 0;
       while (guard++ < 4) {
         const total = this.len[p.ri][this.len[p.ri].length - 1];
@@ -490,10 +492,11 @@ export class RealTraffic extends Traffic implements StreetNav {
       }
       const q = this.pedSpot(p), tx = q.x - q.dz * p.lat, tz = q.z + q.dx * p.lat;
       p.x += (tx - p.x) * Math.min(1, dt * 3); p.z += (tz - p.z) * Math.min(1, dt * 3);
-      p.yaw = Math.atan2(q.dx, q.dz);
-      p.phase += dt * p.speed * (p.flee > 0 ? 11 : 5) * go;
+      turnTo(p, Math.atan2(q.dx, q.dz), dt, 6);
+      p.phase += dt * p.speed * (pace > 0.05 ? 3 + pace * 2.7 : 0);
       if (p.kind === 'skater') { if (skateRide(p, dt) && go) p.s += p.speed * 0.5 * dt; } // a kick gives a little shove
-      else animateWalk(p.rig, p.phase, (p.flee > 0 ? 1.4 : 1) * go, 0.04);
+      else animateWalk(p.rig, p.phase, pace > 0.05 ? 0.7 + pace * 0.23 : 0, 0.04);
+      jostleStep(p, dt);
       p.rig.root.position.set(p.x, 0, p.z);
       p.rig.root.rotation.y = p.yaw;
       if (threat) {

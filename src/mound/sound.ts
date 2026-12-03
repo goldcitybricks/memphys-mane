@@ -14,6 +14,7 @@ let engine: { osc: OscillatorNode; osc2: OscillatorNode; gain: GainNode; filter:
 let squealN: { osc: OscillatorNode; lfo: OscillatorNode; noise: AudioBufferSourceNode; gain: GainNode; bp: BiquadFilterNode } | null = null;
 let siren: { osc: OscillatorNode; lfo: OscillatorNode; gain: GainNode } | null = null;
 let rainN: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+let stepBuf: AudioBuffer | null = null;
 let muted = (() => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } })();
 
 function url(name: string) { return `assets/audio/${name}.mp3?v=${__BUILD__}`; }
@@ -63,6 +64,15 @@ export const Sound = {
     musicSrc = s;
   },
   musicVolume(v: number) { if (ctx) musicGain.gain.setTargetAtTime(v, ctx.currentTime, 0.3); },
+  // a footstep: a short, soft thump of filtered noise (a sneaker on pavement). k 0..1 how hard, run: a heavier slap
+  step(k: number, run = false) {
+    if (!ctx || muted) return;
+    if (!stepBuf) { const len = Math.floor(ctx.sampleRate * 0.08); stepBuf = ctx.createBuffer(1, len, ctx.sampleRate); const d = stepBuf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+    const t = ctx.currentTime, src = ctx.createBufferSource(); src.buffer = stepBuf; src.playbackRate.value = (run ? 0.8 : 1) * (0.9 + Math.random() * 0.2);
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = run ? 900 : 1300;
+    const g = ctx.createGain(); g.gain.value = 0.03 + k * 0.05;
+    src.connect(f); f.connect(g); g.connect(master); src.start(t);
+  },
   // rain: filtered noise, looped
   rain(vol: number) {
     if (!ctx) return;

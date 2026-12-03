@@ -24,6 +24,8 @@ export interface Unit {
   road: Road; stuck: number; reverse: number;
   lights: THREE.MeshBasicMaterial[]; officer: Officer | null; parked: boolean; born: number; spray: number; leave: boolean;
   path: { x: number; z: number }[]; pathAt: number;
+  near?: boolean;
+  revN?: number; // times it's had to back up and try again // close enough to drive straight at you (with some give, so it doesn't flip back and forth)
 }
 export interface HeatHooks {
   say(who: string, line: string, x: number, z: number, ms?: number): void;
@@ -274,7 +276,7 @@ export class Heat {
       if (u.leave) continue;
 
       // on foot near a unit: an officer hops out and gives chase
-      if (!s.inCar && d < 22 && !u.officer && !u.parked && Math.abs(u.v) < 4) {
+      if (!s.inCar && (d < 22 || (d < 32 && Math.abs(u.v) < 1.5)) && !u.officer && !u.parked && Math.abs(u.v) < 4) {
         u.officer = this.officerAt(u);
       }
       const o = u.officer;
@@ -295,8 +297,9 @@ export class Heat {
         const y0 = u.kind === 'bastion' ? 2.7 : u.kind === 'guard' ? 2.6 : 2.4;
         if (u.spray <= 0) {
           u.spray = 0.04;
-          const up = 0.12 + d * 0.012;
-          hooks.shoot(u.x + nx * 1.2, y0, u.z + nz * 1.2, nx, up, nz, 24 + d * 0.2, { size: 0.055 * k, spread: 0.06, npc: true });
+          // aimed to land on him (the drop worked out), not over his head
+          const sp = 24 + d * 0.2, up = (1.0 - y0) / d + 4.9 * d / (sp * sp);
+          hooks.shoot(u.x + nx * 1.2, y0, u.z + nz * 1.2, nx, up, nz, sp, { size: 0.055 * k, spread: 0.06, npc: true });
           if (this.R() < 0.06) hooks.sfx('spray', 0.25, 0.8);
         }
         hooks.hosed(u.x, u.z, k * dt * Math.max(0, 1 - d / 24));
@@ -384,7 +387,12 @@ export class Heat {
     let tx = s.x, tz = s.z;
     if (u.leave) { tx = u.x + (u.x - s.x) * 4; tz = u.z + (u.z - s.z) * 4; }
     let want = 1;
-    if (d > 32 || u.leave) {
+    // straight at you once they're close, back to the streets once you've pulled away: two thresholds, so a unit
+    // sitting right at the line doesn't swap targets every frame (that was the back-and-forth shudder)
+    // and only with a clear run at you: with a building in between they keep to the streets, instead of nosing
+    // into the wall, backing up and trying again (that was the other back-and-forth)
+    u.near = !u.leave && d < (u.near ? 38 : 28) && this.C.ray(u.x, 1, u.z, s.x, 1, s.z, 0.6) >= 1;
+    if (!u.near) {
       // follow the streets: work out the corners to go through every so often, then drive corner to corner
       const now = performance.now();
       if (now > u.pathAt || !u.path.length) {
@@ -400,8 +408,19 @@ export class Heat {
       const nx = u.path[0];
       if (nx && Math.hypot(nx.x - u.x, nx.z - u.z) > 4) { tx = nx.x; tz = nx.z; }
     } else if (!s.inCar) {
-      // close to you on foot: pull up and let the officer get out
-      want = d < 16 ? 0 : 0.4;
+      // close to you on foot: ease down and pull up so the officer can get out
+      want = Math.min(0.4, Math.max(0, (d - 14) / 6) * 0.4);
+    } else {
+      // on your bumper: ease off and box you in instead of ramming into you over and over
+      want = Math.min(1, Math.max(0.15, (d - 5) / 6));
+    }
+    // another unit right ahead going the same way: fall in behind it instead of driving into it and getting
+    // shoved back every frame (a shudder in place)
+    const hx = Math.sin(u.yaw), hz = Math.cos(u.yaw);
+    for (const o of this.units) {
+      if (o === u) continue;
+      const ax = o.x - u.x, az = o.z - u.z, ahead = ax * hx + az * hz;
+      if (ahead > 0 && ahead < 10 && Math.abs(ax * hz - az * hx) < 2.6) want = Math.min(want, Math.max(0, (ahead - 4.5) / 5.5));
     }
     const desired = Math.atan2(tx - u.x, tz - u.z);
     let diff = wrap(desired - u.yaw);
@@ -411,11 +430,12 @@ export class Heat {
       u.yaw -= Math.sign(diff || 1) * 1.2 * dt;
     } else {
       const sharp = Math.abs(diff);
-      const target = top * want * (sharp > 1.4 ? 0.3 : sharp > 0.6 ? 0.55 : 1);
+      // slow for a turn by how sharp it is (smoothly, not in steps)
+      const target = top * want * (1 - Math.min(0.7, Math.max(0, (sharp - 0.4) / 1.1) * 0.7));
       u.v += Math.sign(target - u.v) * Math.min(Math.abs(target - u.v), (target > u.v ? 11 : 20) * dt);
+      // the wheel turns at a rate, and eases off as it lines up instead of snapping across the line
       const rate = 2.4 * Math.min(1, 0.35 + Math.abs(u.v) / 8);
-      diff = Math.max(-rate * dt, Math.min(rate * dt, diff));
-      u.yaw += diff;
+      u.yaw += Math.max(-rate * dt, Math.min(rate * dt, diff * Math.min(1, dt * 6)));
     }
     const ox = u.x, oz = u.z;
     u.x += Math.sin(u.yaw) * u.v * dt; u.z += Math.cos(u.yaw) * u.v * dt;
@@ -429,17 +449,29 @@ export class Heat {
     for (const o of this.units) {
       if (o === u) continue;
       const ddx = u.x - o.x, ddz = u.z - o.z, dd = Math.hypot(ddx, ddz);
-      if (dd < 3.6 && dd > 0.01) { u.x += (ddx / dd) * (3.6 - dd) * 0.5; u.z += (ddz / dd) * (3.6 - dd) * 0.5; }
+      if (dd < 3.6 && dd > 0.01) {
+        u.x += (ddx / dd) * (3.6 - dd) * 0.5; u.z += (ddz / dd) * (3.6 - dd) * 0.5;
+        if ((ddx * fx + ddz * fz) * Math.sign(u.v || 1) < 0) u.v *= Math.exp(-dt * 10); // pushed back: it gives way
+      }
     }
     // and out of the traffic
     for (const o of s.obstacles) {
       const ddx = u.x - o.x, ddz = u.z - o.z, dd = Math.hypot(ddx, ddz);
-      if (dd < 3.2 && dd > 0.01) { u.x += (ddx / dd) * (3.2 - dd); u.z += (ddz / dd) * (3.2 - dd); hit = true; }
+      if (dd < 3.2 && dd > 0.01) { u.x += (ddx / dd) * (3.2 - dd) * 0.6; u.z += (ddz / dd) * (3.2 - dd) * 0.6; hit = true; }
     }
     u.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, u.x)); u.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, u.z));
-    if (hit) u.v *= 0.6;
+    if (hit) u.v *= Math.exp(-dt * 10); // contact bleeds speed off over time, not 40% a frame (a stop-go stutter)
     const moved = Math.hypot(u.x - ox, u.z - oz) / Math.max(dt, 1e-3);
-    if (u.reverse <= 0 && want > 0.2 && moved < 1.2) { u.stuck += dt; if (u.stuck > 1.3) { u.reverse = 1.1; u.stuck = 0; } }
+    // stuck close to you on foot: just stop there (the officer gets out) rather than shuffle back and forth
+    if (u.reverse <= 0 && want > 0.2 && moved < 1.2 && !s.inCar && d < 32) { u.v *= Math.exp(-dt * 8); u.stuck = 0; }
+    else if (u.reverse <= 0 && want > 0.2 && moved < 1.2) {
+      u.stuck += dt;
+      if (u.stuck > 1.3) {
+        u.reverse = 1.1; u.stuck = 0; u.revN = (u.revN ?? 0) + 1;
+        // wedged for good somewhere out of sight: it gives up (another one rolls in) instead of rocking there
+        if (u.revN >= 3 && d > 60) u.leave = true;
+      }
+    } else if (u.near) u.revN = 0;
     else u.stuck = Math.max(0, u.stuck - dt);
   }
 }
