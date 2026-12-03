@@ -26,6 +26,7 @@ const loopLen = (L: number) => 2 * (TURN - S0) + 2 * Math.PI * L;
 interface Body { x: number; z: number; y: number; yaw: number; hl: number; hw: number }
 interface Veh {
   L: number; d: number; v: number; max: number; len: number;
+  nose: number; rear: number; // how far its front bumper is ahead of d, and its tail behind it (a semi's trailer runs well past its axles)
   model?: CarModel; liv?: (typeof LIVERIES)[number]; // a car or a box truck (a ride as it is), or an 18-wheeler's livery
   parts: { o: THREE.Object3D; back: number; front: number; hl: number; hw: number }[]; // each piece spans path d-back .. d+front
   bodies: Body[];
@@ -56,11 +57,14 @@ function trailerTex(word: string, band: string, box: string) {
   g.fillStyle = 'rgba(0,0,0,0.08)'; for (let x = 0; x < 1024; x += 20) g.fillRect(x, 0, 2, 128); // the box's ribs
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
-// the tractor: origin at the fifth wheel, nose toward +z
+// the tractor: origin at the fifth wheel, nose toward +z. The cab sits CAB m ahead of the hitch, clear of the trailer's
+// nose (a trailer's front runs a meter past its kingpin): it used to sit right on the hitch, so every trailer's front end
+// was buried in its own tractor's sleeper, and swung through the cab in the turns
+const CAB = 2.0, NOSE = 5.75 + CAB;
 function makeTractor(cab: string, lit: THREE.MeshStandardMaterial[]) {
   const g = new THREE.Group(), cm = lam(cab, { metalness: 0.3, roughness: 0.35 }), dk = lam('#1a1a1e', { roughness: 0.8 }), chrome = lam('#e0e0e8', { metalness: 1, roughness: 0.2 });
-  const box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.castShadow = true; g.add(b); return b; };
-  box(1.0, 0.25, 7.0, 0, 0.95, 1.6, dk); // the frame
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z + CAB); b.castShadow = true; g.add(b); return b; };
+  box(1.0, 0.25, 7.0 + CAB, 0, 0.95, 1.6 - CAB / 2, dk); // the frame, back to the drive axles
   box(2.45, 1.25, 2.1, 0, 1.75, 4.55, cm); // the hood
   box(2.5, 2.2, 2.3, 0, 2.55, 2.45, cm); // the cab
   box(2.5, 2.5, 1.6, 0, 2.7, 0.65, cm); // the sleeper
@@ -68,12 +72,12 @@ function makeTractor(cab: string, lit: THREE.MeshStandardMaterial[]) {
   box(2.1, 0.95, 0.1, 0, 1.75, 5.62, chrome); // the grille
   box(2.6, 0.35, 0.3, 0, 0.85, 5.7, chrome); // the bumper
   for (const sd of [-1, 1]) {
-    const st = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 2.6, 8), chrome); st.position.set(sd * 1.22, 3.6, 1.45); g.add(st); // the stacks
+    const st = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 2.6, 8), chrome); st.position.set(sd * 1.22, 3.6, 1.45 + CAB); g.add(st); // the stacks
     box(0.5, 0.5, 1.3, sd * 1.05, 1.0, 2.2, chrome); // the fuel tanks
     const hl = lam('#fff8e0', { emissive: '#fff4d0', emissiveIntensity: 0 }); lit.push(hl); box(0.42, 0.22, 0.06, sd * 0.95, 1.55, 5.62, hl).userData.head = true;
   }
   box(2.2, 0.12, 0.25, 0, 3.92, 2.3, lam('#ffb020', { emissive: '#ffb020', emissiveIntensity: 0.4 })); // the cab marker lights
-  axle(g, 4.3, false); axle(g, 0.4, true); axle(g, -0.95, true);
+  axle(g, 4.3 + CAB, false); axle(g, 0.4, true); axle(g, -0.95, true); // the drive axles stay under the hitch
   return g;
 }
 // the trailer: origin at the kingpin, running back toward -z
@@ -88,20 +92,22 @@ function makeTrailer(L: (typeof LIVERIES)[number], lit: THREE.MeshStandardMateri
   return g;
 }
 // an 18-wheeler pulled off the bridge to drive: tractor and trailer bolted straight into one ride, centered (the nose
-// sits 5.8 m ahead of the hitch, the trailer's tail 15 m behind it). Only the steer axle and the trailer's tires go
+// sits NOSE m ahead of the hitch, the trailer's tail 15 m behind it). Only the steer axle and the trailer's tires go
 // in the wheel list: the ride code steers every wheel ahead of the middle
-const RIG_MID = 4.6, RIG_L = 21.0;
+const TAIL = 15.05, RIG_MID = (TAIL - NOSE) / 2, RIG_L = NOSE + TAIL;
+/** where the cab door is on a semi taken off the bridge (from the middle of the rig) */
+export const SEMI_DOOR_Z = RIG_MID + 2.45 + CAB + 0.9;
 function rigModel(tr: THREE.Object3D, tl: THREE.Object3D, L: (typeof LIVERIES)[number]): CarModel {
   const root = new THREE.Group(), wheels: THREE.Object3D[] = [], front: THREE.Object3D[] = [];
   const brake = tl.userData.tail as THREE.MeshStandardMaterial;
   for (const g of [tr, tl]) for (const c of [...g.children]) {
     c.position.z += RIG_MID; root.add(c);
     const m = c as THREE.Mesh;
-    if (m.geometry === tireG && (c.position.z > 8 || c.position.z < 0)) wheels.push(c);
+    if (m.geometry === tireG && (c.position.z > RIG_MID + 3 || c.position.z < 0)) wheels.push(c);
     if (c.userData.head) front.push(c);
   }
   wheels.sort((a, b) => b.position.z - a.position.z); // the front ones first
-  root.userData.seat = 2.3; root.userData.doorZ = 7.0; // the cab, up front
+  root.userData.seat = 2.3; root.userData.doorZ = RIG_MID + 2.45 + CAB; // the cab, up front
   return { root, wheels, front, brake, length: RIG_L, width: 2.6, style: { kind: 'truck', body: L.cab, name: `18-WHEELER · ${L.word}` }, top: 22, accel: 4.2 };
 }
 
@@ -123,6 +129,8 @@ export interface BridgeTraffic {
   /** something moving through the work zone at (x, z), speed (vx, vz): any cone it touches goes flying. Returns how many */
   kick(x: number, z: number, r: number, vx: number, vz: number, y: number): number;
   setNight(n: number): void;
+  /** for testing: every vehicle's bodies, and whether it's a semi */
+  bodies(): { semi: boolean; L: number; v: number; bodies: { x: number; z: number; y: number; yaw: number; hl: number; hw: number }[] }[];
 }
 
 // how far a spot is from the sides of a body (0 inside it)
@@ -151,8 +159,8 @@ export function buildBridgeTraffic(lowSpec: boolean): BridgeTraffic {
         const liv = LIVERIES[li++ % LIVERIES.length];
         const tr = makeTractor(liv.cab, lit), tl = makeTrailer(liv, lit);
         root.add(tr, tl);
-        vs.push({ L, d, v: 18, max: 20 + Math.random() * 2, len: 22, liv, bodies: [], parts: [
-          { o: tr, back: 1.2, front: 5.8, hl: 3.5, hw: 1.3 }, // the tractor: rear axle behind the hitch, nose ahead
+        vs.push({ L, d, v: 18, max: 20 + Math.random() * 2, len: NOSE + TAIL, nose: NOSE, rear: TAIL, liv, bodies: [], parts: [
+          { o: tr, back: 1.2, front: NOSE, hl: (NOSE + 1.5) / 2, hw: 1.3 }, // the tractor: rear axle behind the hitch, nose ahead
           { o: tl, back: 13.2, front: 0, hl: 8.0, hw: 1.35 }, // the trailer: the hitch, back to its axles
         ] });
       } else if (kind === 'box') {
@@ -160,10 +168,10 @@ export function buildBridgeTraffic(lowSpec: boolean): BridgeTraffic {
           ? { kind: 'truck' as const, body: ['#e8e8ee', '#f2e6b8', '#d8f0ff'][bi % 3], roof: ['#2a5bb8', '#8a4a2a', '#5ce1ff'][bi % 3] }
           : { kind: 'van' as const, body: ['#e8e8ee', '#d8d8dc', '#2a2a30'][bi % 3] };
         const m = makeVehicle(st); root.add(m.root);
-        vs.push({ L, d, v: 20, max: 22 + Math.random() * 2, len: m.length, model: m, bodies: [], parts: [{ o: m.root, back: m.length / 2, front: m.length / 2, hl: m.length / 2, hw: m.width / 2 }] });
+        vs.push({ L, d, v: 20, max: 22 + Math.random() * 2, len: m.length, nose: m.length / 2, rear: m.length / 2, model: m, bodies: [], parts: [{ o: m.root, back: m.length / 2, front: m.length / 2, hl: m.length / 2, hw: m.width / 2 }] });
       } else {
         const m = makeVehicle({ kind: CARS[ci % CARS.length], body: CARC[ci++ % CARC.length] }); root.add(m.root);
-        vs.push({ L, d, v: 24, max: 25 + Math.random() * 4, len: m.length, model: m, bodies: [], parts: [{ o: m.root, back: m.length / 2, front: m.length / 2, hl: m.length / 2, hw: m.width / 2 }] });
+        vs.push({ L, d, v: 24, max: 25 + Math.random() * 4, len: m.length, nose: m.length / 2, rear: m.length / 2, model: m, bodies: [], parts: [{ o: m.root, back: m.length / 2, front: m.length / 2, hl: m.length / 2, hw: m.width / 2 }] });
       }
     }
   }
@@ -202,13 +210,39 @@ export function buildBridgeTraffic(lowSpec: boolean): BridgeTraffic {
     root,
     step(dt, who, parked = []) {
       dt = Math.min(dt, 0.1);
-      // keep your distance: each lane in order, the one behind slows for the one ahead
+      // keep your distance: each lane in order, the one behind slows for the one ahead (bumper to tail)
+      const blocks = (v: Veh, w: Veh, pad = 0.5) => {
+        // anything of w's in the road just ahead of v's nose, whatever lane it's in: through the turnarounds a semi's
+        // trailer cuts in across the inside lanes, and the box trucks and cars there have to wait for it to clear
+        const b = v.bodies[0], fx = Math.sin(b.yaw), fz = Math.cos(b.yaw);
+        let best = Infinity;
+        for (const o of w.bodies) {
+          if (Math.abs(o.y - b.y) > 3) continue;
+          const ox = Math.sin(o.yaw), oz = Math.cos(o.yaw);
+          for (let k = -1; k <= 1; k++) { // three points down the middle of that body, each a circle as wide as it is
+            const ex = o.x + ox * k * Math.max(0, o.hl - o.hw), ez = o.z + oz * k * Math.max(0, o.hl - o.hw);
+            const dx = ex - b.x, dz = ez - b.z, ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx);
+            if (ahead > -b.hl && ahead < b.hl + 14 && side < b.hw + o.hw + pad) best = Math.min(best, ahead - b.hl - o.hw);
+          }
+        }
+        return best;
+      };
       for (const v of vs) {
         let gap = Infinity;
         const tot = loopLen(v.L);
-        for (const w of vs) if (w !== v && w.L === v.L) { const g = (((w.d - v.d) % tot) + tot) % tot - (w.parts[w.parts.length - 1].back + v.parts[0].front); if (g < gap) gap = g; }
+        for (const w of vs) if (w !== v && w.L === v.L) { const g = (((w.d - v.d) % tot) + tot) % tot - (w.rear + v.nose); if (g < gap) gap = g; }
         let want = v.max;
-        if (gap < 30) want = Math.min(want, Math.max(0, (gap - 4) * 0.9));
+        if (gap < 30) want = Math.min(want, Math.max(0, (gap - 3) * 0.9));
+        // the other lanes, near the turnarounds (where the loops come close): yield to whatever is across the nose. Two
+        // that see each other: the one further round the turn goes first, so they never both sit and wait
+        const [sv] = loopAt(v.L, v.d);
+        if (sv > TURN - 40 || sv < S0 + 40) for (const w of vs) {
+          if (w === v || w.L === v.L) continue;
+          // a semi's trailer swings in wide: give it a lane's width of room
+          const g = blocks(v, w, w.liv && !v.liv ? 1.6 : 0.5); if (g > 12) continue;
+          if (blocks(w, v) <= 12 && v.L > w.L) continue; // both: the outside lane (the semis) has the right of way
+          want = Math.min(want, Math.max(0, (g - 1) * 1.2));
+        }
         // you, in the way: it stops short (and leans on the horn in spirit)
         if (who && who.stop) {
           const b = v.bodies[0], fx = Math.sin(b.yaw), fz = Math.cos(b.yaw), dx = who.x - b.x, dz = who.z - b.z;
@@ -318,6 +352,7 @@ export function buildBridgeTraffic(lowSpec: boolean): BridgeTraffic {
       if (n) flying = 1;
       return n;
     },
+    bodies: () => vs.map((v) => ({ semi: !!v.liv, L: v.L, v: v.v, bodies: v.bodies })),
     setNight(n) { for (const m of lit) m.emissiveIntensity = Math.max(m.color.r > 0.9 && m.color.g < 0.3 ? 0.2 : 0, n * 2.5); },
   };
 }

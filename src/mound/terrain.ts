@@ -253,7 +253,7 @@ export function addDeck(p: number[], ys: number[], hw: number) {
   }
 }
 
-interface DeckData { nodes: number[]; roads: { a: number; b: number; p: number[]; w: number; b2?: 1 }[]; rails: { p: number[]; b?: 1 }[] }
+interface DeckData { nodes: number[]; roads: { a: number; b: number; p: number[]; w: number; b2?: 1 }[]; rails: { p: number[]; b?: 1; t?: number }[] }
 export function setupDecks(D: DeckData) {
   decks.clear(); roadDeck.clear(); railDeck.clear(); nodeDeck.clear();
   if (!M) return;
@@ -291,10 +291,46 @@ export function setupDecks(D: DeckData) {
   // a straight run between the two ends, never under the ground it crosses
   const along = (p: number[], ya: number, yb: number) => { const L = len(p), T = L[L.length - 1] || 1; return L.map((l, i) => Math.max(ya + ((yb - ya) * l) / T, sample(G, p[i * 2], p[i * 2 + 1]))); };
   D.roads.forEach((r, i) => { if (!r.b2) return; const ys = along(r.p, H.get(r.a)!, H.get(r.b)!); roadDeck.set(i, ys); addDeck(r.p, ys, r.w / 2 + 0.6); });
-  D.rails.forEach((r, i) => {
-    if (!r.b) return; const n = r.p.length;
-    const ys = along(r.p, sample(G, r.p[0], r.p[1]), sample(G, r.p[n - 2], r.p[n - 1])); railDeck.set(i, ys); addDeck(r.p, ys, 2.4);
-  });
+  // the rail bridges: the same, with their ends joined where they meet. A long viaduct comes in the map as several
+  // bridge pieces end to end; on its own each one ran from the ground at one end to the ground at the other, so the
+  // track dipped to the street at every joint out in the air and the trains rode down onto the road and back up
+  {
+    const rk = (x: number, z: number) => `${Math.round(x / 3)},${Math.round(z / 3)}`;
+    const ends = new Map<string, { ri: number; bridge: boolean }[]>();
+    const endKeys = (p: number[]) => [rk(p[0], p[1]), rk(p[p.length - 2], p[p.length - 1])];
+    D.rails.forEach((r, ri) => { if (r.p.length < 4) return; for (const k of endKeys(r.p)) (ends.get(k) ?? ends.set(k, []).get(k)!).push({ ri, bridge: !!r.b }); });
+    const RH = new Map<string, number>(), ground = new Set<string>(), rlen = new Map<number, number>();
+    D.rails.forEach((r, ri) => {
+      if (!r.b || r.p.length < 4) return;
+      const L = len(r.p); rlen.set(ri, Math.max(1, L[L.length - 1]));
+      endKeys(r.p).forEach((k, e) => {
+        if (!RH.has(k)) RH.set(k, sample(G, r.p[e ? r.p.length - 2 : 0], r.p[e ? r.p.length - 1 : 1]));
+        // an end on plain track (or the end of the line) sits on the ground; one that only meets more bridge is free
+        const here = ends.get(k)!;
+        if (here.some((o) => !o.bridge) || here.length < 2) ground.add(k);
+      });
+    });
+    // a viaduct with no end on the ground (cut off at the map's edge): held at its highest end
+    const nbr = (k: string) => ends.get(k)!.filter((o) => o.bridge).map((o) => { const p = D.rails[o.ri].p, [a, b] = endKeys(p); return { k: a === k ? b : a, w: 1 / rlen.get(o.ri)! }; });
+    const seen = new Set<string>();
+    for (const k0 of RH.keys()) {
+      if (seen.has(k0)) continue;
+      const list: string[] = [], st = [k0]; seen.add(k0);
+      while (st.length) { const c = st.pop()!; list.push(c); for (const { k } of nbr(c)) if (!seen.has(k)) { seen.add(k); st.push(k); } }
+      if (!list.some((c) => ground.has(c))) { const top = Math.max(...list.map((c) => RH.get(c)!)); for (const c of list) { RH.set(c, top); ground.add(c); } }
+    }
+    for (let it = 0; it < 300; it++) for (const k of RH.keys()) {
+      if (ground.has(k)) continue;
+      let sm = 0, w = 0; for (const o of nbr(k)) { if (o.k === k) continue; sm += RH.get(o.k)! * o.w; w += o.w; }
+      if (w > 0) RH.set(k, sm / w);
+    }
+    D.rails.forEach((r, i) => {
+      if (!r.b || r.p.length < 4) return; const [a, b] = endKeys(r.p);
+      const ys = along(r.p, RH.get(a)!, RH.get(b)!); railDeck.set(i, ys); addDeck(r.p, ys, 2.4);
+    });
+  }
+  // the ground as surveyed, before the underpasses are dug: the railroad keeps to it (below)
+  G0 = G.slice();
   // underpasses: where a street or track runs under a bridge, its ground dips so there's a truck's height of room
   // under the slab (the 10 m survey grid rounds off the real dips), easing back up at an 8% grade
   const ROOM = 6.2, GRADE = 0.08, m = M;
@@ -326,7 +362,30 @@ export function setupDecks(D: DeckData) {
   };
   D.roads.forEach((r) => { if (!r.b2) under(r.p, r.w / 2); });
   D.rails.forEach((r) => { if (!r.b) under(r.p, 2.5); });
+  // where a street's underpass was dug out across the railroad near a bridge (the map's bridge stops short of the dip),
+  // the track doesn't go down into it: it carries straight over at the surveyed height, on a short deck of its own
+  // (real.ts draws it raised, trains.ts runs on it). That was the trains rolling down off their bridge onto the street
+  const g0 = G0;
+  D.rails.forEach((r) => {
+    if (r.b || r.t) return;
+    let run: number[] = [], ys: number[] = [];
+    const flush = () => { if (run.length >= 4) addDeck(run, ys, 2.4); run = []; ys = []; };
+    for (let k = 0; k + 3 < r.p.length; k += 2) {
+      const ax = r.p[k], az = r.p[k + 1], ex = r.p[k + 2], ez = r.p[k + 3], n = Math.max(1, Math.ceil(Math.hypot(ex - ax, ez - az) / 4));
+      for (let q = k ? 1 : 0; q <= n; q++) {
+        const x = ax + ((ex - ax) * q) / n, z = az + ((ez - az) * q) / n;
+        if (railDug(x, z) > 0.3) { if (!run.length && (k || q)) { const px = ax + ((ex - ax) * (q - 1)) / n, pz = az + ((ez - az) * (q - 1)) / n; run.push(px, pz); ys.push(sample(g0, px, pz)); } run.push(x, z); ys.push(sample(g0, x, z)); }
+        else if (run.length) { run.push(x, z); ys.push(sample(g0, x, z)); flush(); }
+      }
+    }
+    flush();
+  });
 }
+let G0: Float32Array | null = null;
+/** the ground under the railroad: as surveyed, not dug out for a street's underpass */
+export const railGround = (x: number, z: number) => (M ? sample(G0 ?? G, x, z) : 0);
+/** how deep the street's underpass was dug at a spot (0 where nothing was) */
+export const railDug = (x: number, z: number) => (M && G0 ? sample(G0, x, z) - sample(G, x, z) : 0);
 // the decks over a spot: their heights
 const deckOut: number[] = [], deckAlign: number[] = [];
 export function decksAt(x: number, z: number, fx = 0, fz = 0): number[] {
