@@ -16,6 +16,7 @@ import { Tiles, site, type SignAtlas, type District } from './kit';
 import type { RealData } from './real';
 import type { Registry } from './registry';
 import type { Colliders } from './collide';
+import { brandSign } from './brands';
 
 export type Kit = 'gas' | 'church' | 'food' | 'store' | 'school' | 'warehouse' | 'auto' | 'parking';
 export const KIT_NAMES: Record<Kit, string> = {
@@ -67,8 +68,9 @@ const area = (p: number[]) => { let s = 0; for (let i = 0, j = p.length - 2; i <
 const inside = (p: number[], x: number, z: number) => { let c = false; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if ((p[i + 1] > z) !== (p[j + 1] > z) && x < p[j] + ((z - p[j + 1]) * (p[i] - p[j])) / (p[i + 1] - p[j + 1])) c = !c; return c; };
 const v3 = (p: P2, y: number) => [p[0], y, p[1]];
 
-// trade words for signs: no real brands (CREDITS.md, "Places and names"); a brand's game name replaces these once
-// Jack approves it
+// trade words for signs, for businesses with no brand; a brand shows its approved game name (brands.ts), never the
+// real one
+const signW = (word: string, min: number) => Math.max(min, Math.min(4.4, word.length * 0.3));
 function tradeWord(cat: string, cuisine = '') {
   const c = cuisine.toLowerCase();
   if (cat === 'fast_food' || cat === 'restaurant') {
@@ -322,8 +324,9 @@ export function makeSiteKits(D: RealData, reg: Registry | null, o: {
         const a = sd * (f.Wf / 2 + 1.5), b = f.Dp / 2 + f.gap - 1.3, p = spot(f, a, b, 0.9, bi);
         if (!p) continue;
         const t: P2 = [-f.n[1], f.n[0]];
-        ops.push((T) => pylon(T, p, t, gas ? 5.4 : 4.6, 2.6, gas ? 'GAS' : tradeWord(cat(bi)), s, rng(bi * 3 + 1), gas)); solid(p[0], p[1], 0.8, 6);
-        pieces.push(gas ? 'price sign (prices made up)' : 'pylon sign'); break;
+        const word = (brandSign(D, bi) ?? (gas ? 'GAS' : tradeWord(cat(bi)))).toUpperCase();
+        ops.push((T) => pylon(T, p, t, gas ? 5.4 : 4.6, signW(word, 2.6), word, s, rng(bi * 3 + 1), gas)); solid(p[0], p[1], 0.8, 6);
+        pieces.push(gas ? `price sign "${word}" (prices made up)` : `pylon sign "${word}"`); break;
       }
     }
     // a dumpster out back
@@ -399,7 +402,7 @@ export function makeSiteKits(D: RealData, reg: Registry | null, o: {
   }
 
   function food(bi: number, c: string, f: Front, R: () => number, s: Style, ops: Draw[], pieces: string[]) {
-    const word = tradeWord(c, cuisineOf(bi)), fb = f.Dp / 2;
+    const word = (brandSign(D, bi) ?? tradeWord(c, cuisineOf(bi))).toUpperCase(), fb = f.Dp / 2;
     if (c === 'fast_food') {
       // the drive-thru: a lane down the side with room, a menu board and speaker, arrows on the pavement
       for (const sd of [1, -1]) {
@@ -438,7 +441,7 @@ export function makeSiteKits(D: RealData, reg: Registry | null, o: {
     if (f.gap >= 7 || (c === 'fast_food' && f.gap >= 3)) {
       for (const sd of [1, -1]) {
         const p = spot(f, sd * (f.Wf / 2 + 1.2), fb + f.gap - 1.3, 0.9, bi); if (!p) continue;
-        ops.push((T) => pylon(T, p, [-f.n[1], f.n[0]], c === 'fast_food' ? 6.5 : 4.5, 3.0, word, s, rng(bi * 3 + 1))); solid(p[0], p[1], 0.8, 7);
+        ops.push((T) => pylon(T, p, [-f.n[1], f.n[0]], c === 'fast_food' ? 6.5 : 4.5, signW(word, 3.0), word, s, rng(bi * 3 + 1))); solid(p[0], p[1], 0.8, 7);
         pieces.push(`pylon sign "${word}"`); break;
       }
     }

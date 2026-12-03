@@ -29,6 +29,7 @@ import { buildSouthUptown } from './southuptown';
 import { makeKitCity } from './kitcity';
 import { makeSiteKits } from './sitekits';
 import { loadRegistry, type Registry } from './registry';
+import { gameName } from './brands';
 import type { InspectSource } from './inspector';
 import { lean } from './lean';
 import { Tiles, kitMats } from './kit';
@@ -1278,7 +1279,8 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   const playerSpawn = { x: bealeMain.x + Math.sin(yawE) * 14, z: bealeMain.z + Math.cos(yawE) * 14, yaw: yawE };
   const carSpawn = { x: bealeMain.x + Math.sin(yawE) * 30 + Math.cos(yawE) * 3, z: bealeMain.z + Math.cos(yawE) * 30 - Math.sin(yawE) * 3, yaw: yawE };
   // deliveries: real named places (local spots keep their names)
-  const deliveries: Spot[] = D.pois.filter((p) => !p.b && (p.a === 'restaurant' || p.a === 'cafe' || p.a === 'bar' || p.s)).slice(0, 40).map((p) => ({ name: p.n.toUpperCase(), x: p.x, z: p.z, who: 'the counter', line: 'Right on time. Thank you!' }));
+  // a brand's name is its approved game name (brands.ts), never the real one
+  const deliveries: Spot[] = D.pois.filter((p) => !p.b && (p.a === 'restaurant' || p.a === 'cafe' || p.a === 'bar' || p.s)).slice(0, 40).map((p) => ({ name: (gameName(p.n) ?? p.n).toUpperCase(), x: p.x, z: p.z, who: 'the counter', line: 'Right on time. Thank you!' }));
   // hydrants and curb parking along the neighborhood streets
   const hydrants: { x: number; z: number }[] = [], parking: { x: number; z: number; yaw: number }[] = [], canSpots: [number, number][] = [];
   {

@@ -7,6 +7,7 @@ import type { RealData } from './real';
 import { CONF, catOf, confOf, loadRegistryTags } from './registry';
 import { KIT_NAMES, KIT_PIECES, type SiteKits } from './sitekits';
 import { groundY } from './terrain';
+import { BRAND_NAMES, realBrandOf } from './brands';
 
 export interface InspectSource {
   D: RealData; sites: SiteKits; taken: (bi: number) => string | null; areaAt: (x: number, z: number) => { district: string; area: string };
@@ -80,6 +81,7 @@ export function makeInspector(src: InspectSource, camera: THREE.Camera, scene: T
       row('Confidence', `<b style="color:${confC}">${CONF[conf]}</b>`) +
       row('District', `${esc(ar.district)} <span style="color:#888">(facade area: ${esc(ar.area)})</span>`) +
       row('Height', `${b.h.toFixed(1)} m`) +
+      (realBrandOf(D, bi) ? row('Brand', `${esc(BRAND_NAMES[realBrandOf(D, bi)] ?? 'no game name yet (sign shows a trade word)')} <span style="color:#888">(OSM: ${esc(realBrandOf(D, bi))})</span>`) : '') +
       row('Site kit', hero ? `<span style="color:#ffd860">none: ${esc(hero)} (kept as built)</span>` : kit ? `${KIT_NAMES[kit]}` : '<span style="color:#888">none (district facade only)</span>');
     if (kit && !hero) html += row('Kit placed', `<span style="color:#ffb030">${esc(src.sites.generated(bi).join(', ') || 'nothing (no room)')}</span><br><span style="color:#888">Generated to suit the category, not real-world data. Kit can add: ${esc(KIT_PIECES[kit])}</span>`);
     html += '</table><div id="insp-tags" style="margin-top:8px;color:#888">Loading the OSM record…</div>';

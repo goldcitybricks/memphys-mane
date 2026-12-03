@@ -262,9 +262,9 @@ def main():
 
     # 4. gas station sites: the fuel evidence (fuel POIs, fuel lots, buildings tagged fuel) and the pump canopies
     C = lambda name: CATS.index(name)
-    fuel = [(q['x'], q['z'], q['id']) for q in pois if q['t'].get('amenity') == 'fuel']
-    fuel += [(p['c'][0], p['c'][1], p['id']) for p in props if p['t'].get('amenity') == 'fuel']
-    fuel += [(o['c'][0], o['c'][1], f"game building {o['bi']}") for o in gb if cat_of[o['bi']] == C('gas_station') or (o['osm'] and o['osm']['t'].get('amenity') == 'fuel')]
+    fuel = [(q['x'], q['z'], q['id'], q['t'].get('brand', '')) for q in pois if q['t'].get('amenity') == 'fuel']
+    fuel += [(p['c'][0], p['c'][1], p['id'], p['t'].get('brand', '')) for p in props if p['t'].get('amenity') == 'fuel']
+    fuel += [(o['c'][0], o['c'][1], f"game building {o['bi']}", o['osm']['t'].get('brand', '') if o['osm'] else '') for o in gb if cat_of[o['bi']] == C('gas_station') or (o['osm'] and o['osm']['t'].get('amenity') == 'fuel')]
     canopies = [o for o in gb if cat_of[o['bi']] == C('canopy') and 40 < o['a'] < 1500]
     sites, used = [], set()
     def store_near(x, z, r):
@@ -286,14 +286,14 @@ def main():
         group = [cn] + [o for o in canopies if o is not cn and o['bi'] not in used and math.hypot(o['c'][0] - cn['c'][0], o['c'][1] - cn['c'][1]) < 30]
         for o in group: used.add(o['bi'])
         if st: used.add(st['bi'])
-        sites.append({'k': 'gas', 'conf': conf, 'why': basis, 'store': st['bi'] if st else -1, 'canopies': [o['bi'] for o in group]})
+        sites.append({'k': 'gas', 'conf': conf, 'why': basis, 'store': st['bi'] if st else -1, 'canopies': [o['bi'] for o in group], 'brand': next((f[3] for f in fx if f[3]), '')})
     # fuel POIs with no canopy mapped: the store alone (the kit puts the pumps out front if there's room)
     for f in fuel:
         if any(math.hypot(gb[s['canopies'][0]]['c'][0] - f[0], gb[s['canopies'][0]]['c'][1] - f[1]) < 70 for s in sites if s['canopies']): continue
         st = store_near(f[0], f[1], 40)
         if st:
             used.add(st['bi'])
-            sites.append({'k': 'gas', 'conf': 3, 'why': 'fuel tagged in OSM (' + f[2] + '), no canopy mapped', 'store': st['bi'], 'canopies': []})
+            sites.append({'k': 'gas', 'conf': 3, 'why': 'fuel tagged in OSM (' + f[2] + '), no canopy mapped', 'store': st['bi'], 'canopies': [], 'brand': f[3]})
     for s in sites:
         for bi in [s['store']] + s['canopies']:
             if bi < 0: continue
@@ -303,10 +303,39 @@ def main():
             else: conf_of[bi] = s['conf']
             why[bi] = (why[bi] + '; ' if why[bi] and not why[bi].startswith('no use') else '') + 'gas station site: ' + s['why']
 
-    # 5. write
+    # 5. brands: the OSM brand tag on the building or a POI inside it; failing that, a name that starts with a known
+    #    brand (only on business buildings, so "AutoZone Park" and "Levitt Shell" stay what they are). Signs show the
+    #    game name Jack approved (src/mound/brands.json), never the real one
+    BRANDS = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src', 'mound', 'brands.json')))['brands']
+    norm = lambda v: ''.join(ch for ch in v.lower().replace('&', ' and ') if ch.isalnum() or ch == ' ').split()
+    by_words = sorted(((norm(k), k) for k in BRANDS), key=lambda kv: -len(kv[0]))
+    BRANDABLE = {C(c) for c in ('gas_station', 'convenience', 'grocery', 'restaurant', 'fast_food', 'cafe', 'bar', 'retail', 'commercial', 'bank', 'atm',
+                                'pharmacy', 'hotel', 'auto', 'car_wash', 'storage', 'office', 'gym', 'clinic', 'mixed_use', 'unknown', 'laundry', 'barber', 'workshop')}
+    def by_name(name):
+        w = norm(name)
+        for kw, k in by_words:
+            if w[:len(kw)] == kw: return k
+        return ''
+    brand = {}
+    for o in gb:
+        bi = o['bi']; t = o['osm']['t'] if o['osm'] else {}
+        b = t.get('brand', '') or next((q['t']['brand'] for q in inside.get(bi, []) if q['t'].get('brand')), '')
+        if not b and cat_of[bi] in BRANDABLE:
+            for nm in [t.get('name', '')] + [q['t'].get('name', '') for q in inside.get(bi, [])]:
+                if nm and (b := by_name(nm)): break
+        if b: brand[bi] = b
+    for st in sites:
+        if st['brand'] and st['store'] >= 0: brand[st['store']] = st['brand']  # the fuel brand, not a food counter inside
+    unknown = sorted({b for b in brand.values() if b not in BRANDS})
+    found = {b for b in brand.values() if b in BRANDS}
+    print(f'brands on buildings: {len(brand)} buildings, {len(found)} of {len(BRANDS)} approved brands; not in brands.json (trade word): {unknown}')
+    print('approved brands with no building in the game (POI only, nothing to sign):', sorted(set(BRANDS) - found))
+
+    # 6. write
     ids = [(gb[i]['osm']['id'] if gb[i]['osm'] else '') for i in range(len(gb))]
     reg = {'credit': '© OpenStreetMap contributors (ODbL)', 'cats': CATS, 'conf': CONF, 'c': cat_of, 'k': conf_of,
-           'sites': [{'k': s['k'], 'f': s['conf'], 's': s['store'], 'c': s['canopies']} for s in sites]}
+           'sites': [{'k': s['k'], 'f': s['conf'], 's': s['store'], 'c': s['canopies']} for s in sites],
+           'br': {str(bi): b for bi, b in sorted(brand.items())}}
     with open(os.path.join(outd, 'registry.json'), 'w') as f: json.dump(reg, f, separators=(',', ':'))
     tags = {'id': ids, 'why': why, 'tags': [], 'pois': {}}
     for i, o in enumerate(gb):
