@@ -129,6 +129,30 @@ export function makeBlaster(kind: BlasterKind) {
   return g;
 }
 
+// how each one sits in a closed fist (the hand socket in models.ts: +y up through the fist, +z the way the knuckles
+// face, the origin in the middle of the grip). The blasters keep the barrel straight down the forearm with the grip
+// in the fist (the fist tips back to match the grip's rake); the bat's handle runs up through the fist with the knob
+// showing below; a balloon or a charge is squeezed in the fingers; a bottle is held by the neck
+const GRIP_Z: Partial<Record<BlasterKind, number>> = { drizzler: -0.02, gulp: -0.08, sprinkler: -0.02, triple: -0.06, pack: -0.04, spritzer: 0.02, storm: -0.02, cannon: -0.04 };
+// the long ones get the other hand up under the barrel when aiming (a point on the blaster, before it's scaled)
+export const FOREGRIP: Partial<Record<BlasterKind, [number, number, number]>> = { gulp: [0, 0, 0.3], triple: [0, 0.04, 0.3], storm: [0, -0.07, 0.2], cannon: [0, 0.0, 0.3], pack: [0, 0.05, 0.22], sprinkler: [0, 0.03, 0.17] };
+export function holdInHand(kind: BlasterKind, obj: THREE.Object3D) {
+  obj.rotation.set(0, 0, 0); obj.scale.setScalar(1.3); obj.userData.rake = 0;
+  const gz = GRIP_Z[kind];
+  if (gz !== undefined) { obj.position.set(0, 0.06 * 1.3, -gz * 1.3); obj.userData.rake = 0.3; return obj; }
+  if (kind === 'slugger') {
+    // grip 10 cm up the handle: the bottom hand goes under it, the knob below that
+    obj.scale.setScalar(1.1); obj.rotation.x = -Math.PI / 2; obj.position.set(0, -0.1 * 1.1, 0);
+  } else if (kind === 'balloon') {
+    obj.position.set(0, -0.06 * 1.3 + 0.02, -0.06 * 1.3 + 0.115); obj.scale.set(1.3, 1.17, 1.4);
+  } else if (kind === 'bottle') {
+    obj.rotation.x = Math.PI / 2; obj.position.set(0, 0.22 * 1.3, -0.04 * 1.3);
+  } else if (kind === 'charge') {
+    obj.position.set(0, -0.03 * 1.3, -0.04 * 1.3 + 0.1);
+  }
+  return obj;
+}
+
 // a MEMPHYS Water can pickup: the real label, a colored band for the kind of water. The CASE is a cardboard box of cans
 export function makeAmmoCan(t: AmmoType, label: THREE.Texture) {
   const g = new THREE.Group();
