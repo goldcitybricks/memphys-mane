@@ -4,7 +4,7 @@ Pointers, not prose. Find the system here, open only those files. Line numbers a
 
 ## Standing rules
 - **Every PR that adds, moves or renames a system updates this file** (same PR). Keep entries one line.
-- Pages: the live site updates only from `main`. Branch pushes build but don't go live, so a PR must merge to ship.
+- Deploy: there is no `main`. The default branch is `claude/project-thread-qitde4`; PRs target it, and the live Pages site ships when a PR merges there. Thread-branch pushes run the build but aren't the live site.
 - Build check: `npm run build` (tsc + vite). Art/audio are generated and committed (`npm run assets`); CI only bundles.
 - Project standard (landmarks, facade kits, testing, brand renames) lives in the project instructions, not here.
 
