@@ -22,7 +22,7 @@ import { PAD_HELP, Pads } from './pads';
 import { Sound } from './sound';
 import { jostle, Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { signTex as signTexture } from './textures';
-import { animateWalk, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, makeMane, makeOfficer, makePerson, makeTag, optimizeCar, setCarQuality, type CarModel, type CarStyle, type Rig } from './models';
+import { animateWalk, handOf, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, makeMane, makeOfficer, makePerson, makeTag, optimizeCar, setCarQuality, type CarModel, type CarStyle, type Rig } from './models';
 import { loadAssets, SUN_DIR } from './assets';
 import { setLean } from './lean';
 import { setPaintScale } from './orangemound';
@@ -32,7 +32,8 @@ import { makeInspector } from './inspector';
 import { CAST, CAST_BY_ID, castLine, districtAt, fits as castFits, pickCast, speedOf, temperArch, type Cast } from './cast';
 import { useClassicPeople } from './models';
 import { setupGraphics } from './graphics';
-import { AMMO, BLASTERS, CARRY, Water, blasterIcons, makeAmmoCan, makeBlaster, makePack, type AmmoType, type WetHit } from './blasters';
+import { AMMO, BLASTERS, CARRY, FOREGRIP, Water, blasterIcons, holdInHand, makeAmmoCan, makeBlaster, makePack, type AmmoType, type WetHit } from './blasters';
+import { BAT_DUR, ManeMoves, reach, relaxHand, setFist } from './hands';
 import { JAM_SPOT, Skater, heightAt, makeBoard } from './skate';
 import { HEAT_MAX, HEAT_TITLES, Heat, nearestRoad, type Officer, type Unit } from './heat';
 import { BigMap, type MapIcon } from './bigmap';
@@ -309,6 +310,7 @@ async function boot() {
     toast: (big, small, ms) => toast(big, small, ms),
     sfx: (n, vol, rate) => Sound.sfx(n, vol, rate),
     spray: (x, y, z, dx, dy, dz, sp) => water.shoot(x, y, z, dx, dy, dz, sp, { npc: true, size: 0.06, spread: 0.06 }),
+    lob: (x, y, z, vx, vy, vz) => { const sp = Math.hypot(vx, vy, vz) || 1; water.shoot(x, y, z, vx / sp, vy / sp, vz / sp, sp, { npc: true, ball: true, size: 0.18, spread: 0 }); },
     soakMane: (n) => hurt(n),
     soakCar: (n) => { if (mode === 'car') damage(cur, n / (HANDLING[cur.model.style.kind]?.tough ?? 1)); },
     shove: (dx, dz) => { if (mode === 'foot') { P.x += dx; P.z += dz; C.resolve(P, 0.42); } },
@@ -484,7 +486,28 @@ async function boot() {
   const D = { x: 366, z: 142, yaw: 0, phase: 0, barkAt: 0, wet: 0 };
 
   // blasters and the board
-  const guns = BLASTERS.map((b) => { const g = makeBlaster(b.kind); g.rotation.x = Math.PI / 2; g.position.y = -0.42; g.visible = false; mane.armR.add(g); return g; });
+  // each one sits in Mane's closed right fist, the grip through the fingers (hands.ts, blasters.ts holdInHand)
+  const handL = handOf(mane.armL), handR = handOf(mane.armR);
+  const guns = BLASTERS.map((b) => { const g = holdInHand(b.kind, makeBlaster(b.kind)); g.visible = false; handR.socket.add(g); return g; });
+  const moves = new ManeMoves();
+  let fistL = false, fistR = false;
+  // ?dev: a handle for testing poses and scenes from the console (freeze stops the clock but keeps posing)
+  let devFreeze = false, devCam: number[] | null = null;
+  if (new URLSearchParams(location.search).has('dev')) (window as unknown as { __dev: unknown }).__dev = {
+    P, mane, moves, guns, handL, handR,
+    freeze: (on: boolean) => { devFreeze = on; },
+    cam: (c: number[] | null) => { devCam = c; },
+    give: (b: number) => { if (!carried.includes(b)) carried.push(b); ammo[b] = BLASTERS[b].max; equip(b, false); drawT = 0; },
+    aim: () => { aimT = 0.5; aimBlend = 1; },
+    hands: () => equip(-1, false),
+    dry: () => { hyd = 0; },
+    dryAt: (t: number) => { dry.t = t; },
+    dryT: () => [dry.on, dry.t],
+    heat: (n: number) => addHeat(n),
+    stars: () => heat.level,
+    crewsN: () => crews.count,
+    crews,
+  };
   const pack = makePack(); pack.visible = false; mane.body.add(pack);
   const icons = blasterIcons(A.env);
   const HAND_IMG = 'assets/img/hands.png'; // Mane's glove, for the HANDS slot
@@ -502,7 +525,7 @@ async function boot() {
   let sq = 0, sqV = 0, footX = 0, footZ = 0, wasFoot = true;
   // ---------- feel on the blasters: recoil that kicks the arm, the body and the camera; heavy shots shove Mane
   // back; the aim pose blends in; a new blaster comes up from the hip; hits show a marker and a tick
-  let rec = 0, climb = 0, aimBlend = 0, drawT = 0, slapPend = 0;
+  let rec = 0, climb = 0, aimBlend = 0, drawT = 0;
   const board = makeBoard(); board.root.visible = false; scene.add(board.root);
   const sk = new Skater();
 
@@ -755,7 +778,7 @@ async function boot() {
     // hit-stop: a crash or a slap freezes the world for a few frames so it lands
     if (hitStop > 0 && !paused) { hitStop -= dt; timeScale *= 0.05; }
     if (paused || mode !== 'car') Sound.squeal(0);
-    if (!paused) step(dt * timeScale, now);
+    if (!paused) step(devFreeze ? 0 : dt * timeScale, now);
     peopleDt = paused ? 0 : dt * timeScale;
     realWorld?.stream(camera.position.x, camera.position.z);
     render(now);
@@ -770,6 +793,10 @@ async function boot() {
   function step(dt: number, now: number) {
     const [cdx, cdy] = Input.takeCam();
     if (bust.on) { bustStep(dt, now); return; }
+    if (dry.on) { dryStep(dt, now); return; }
+    // the hands start each frame open and hanging; the fight moves and the blasters close them (see blasters())
+    relaxHand(handL); relaxHand(handR); fistL = fistR = false;
+    if (mode !== 'foot') moves.cancel();
     camYaw -= cdx * 0.006; camPitch = Math.max(0.05, Math.min(0.9, camPitch + cdy * 0.004));
     camIdle = cdx || cdy || Input.dragging ? 0 : camIdle + dt;
     // controller camera: L1 swings it back behind you, Select steps through near / normal / far
@@ -789,7 +816,7 @@ async function boot() {
     skyStep(dt); crowdStep(dt);
     updatePicks(dt, now);
     heatStep(dt, now); washStep(dt, now); smokeStep(dt); gateStep(dt); wreckStep(dt); homeStep(); autosave(dt); fitStep(dt, now); waypointStep(dt);
-    if (hyd <= 0) thirsty();
+    if (hyd <= 0 && !dry.on) startDry();
     hud();
 
     if (mode === 'foot') {
@@ -947,6 +974,9 @@ async function boot() {
       if (downT > 0) downStep(dt);
       else if (jack) jackStep(dt);
       else if (!swimming) blasters(dt, now);
+      if (downT > 0 || jack || swimming) moves.cancel();
+      const gun = wpn >= 0 && guns[wpn].visible;
+      setFist(handR, fistR || gun, gun ? guns[wpn].userData.rake : 0); setFist(handL, fistL);
 
       // what can I do here?
       const car = nearestCar();
@@ -1207,7 +1237,7 @@ async function boot() {
     $('bSwap').style.display = mode === 'car' && !low ? 'none' : 'flex';
     $('bSwap').textContent = mode === 'board' ? 'GRAB' : low ? 'BACK' : 'SWAP';
     $('bFire').style.display = 'flex';
-    $('bFire').textContent = mode === 'board' ? 'FLIP' : mode === 'car' ? (cur.cannon ? 'HOSE' : low ? 'FRONT' : 'SPRAY') : wpn < 0 ? 'SLAP' : BLASTERS[wpn].kind === 'slugger' ? 'SWING' : BLASTERS[wpn].role === 'THROWN' || BLASTERS[wpn].kind === 'charge' ? 'THROW' : 'FIRE';
+    $('bFire').textContent = mode === 'board' ? 'FLIP' : mode === 'car' ? (cur.cannon ? 'HOSE' : low ? 'FRONT' : 'SPRAY') : wpn < 0 ? 'PUNCH' : BLASTERS[wpn].kind === 'slugger' ? 'SWING' : BLASTERS[wpn].role === 'THROWN' || BLASTERS[wpn].kind === 'charge' ? 'THROW' : 'FIRE';
     $('bBoard').style.display = mode === 'car' ? 'none' : 'flex';
     $('bBoard').textContent = mode === 'board' ? 'WALK' : 'BOARD';
     $('wIcon').style.opacity = mode === 'foot' ? '1' : '0.5';
@@ -1314,7 +1344,8 @@ async function boot() {
     if (hs !== home && realTraffic) { const p = realTraffic.sidewalkAt(hs.x, hs.z); P.x = p.x; P.z = p.z; P.yaw = 0; }
     else { P.x = world.playerSpawn.x; P.z = world.playerSpawn.z; P.yaw = world.playerSpawn.yaw; }
     P.y = 0; C.resolve(P, 0.42);
-    hyd = 100; ice = 0; lowWarned = false; crews.clear();
+    // a clean slate: every wanted star and every crew that was after you is gone
+    hyd = 100; ice = 0; lowWarned = false; crews.clear(); heat.clear(); heatShown = -1; heatHud(performance.now());
     if (hs !== home) {
       toast('DEHYDRATED', `THE NURSES AT ${hs.name} HOOKED YOU UP WITH FLUIDS${lost ? ` · -$${lost}` : ''}`, 3500);
       say('NURSE', 'Drink some water, baby! It\'s hot out there.', () => new THREE.Vector3(P.x + 1, 2.4, P.z), 3500);
@@ -1461,7 +1492,7 @@ async function boot() {
 
   let hudKey = '';
   function hud() {
-    if (hyd < 25 && !lowWarned) { lowWarned = true; toast('THIRSTY!', 'GRAB A MEMPHYS CAN, A GOLD CAN, OR HIT A MEMPHYS MACHINE', 2200); }
+    if (hyd < 25 && !lowWarned && !dry.on) { lowWarned = true; toast('THIRSTY!', 'GRAB A MEMPHYS CAN, A GOLD CAN, OR HIT A MEMPHYS MACHINE', 2200); }
     if (hyd > 40) lowWarned = false;
     const hh = Math.floor(gameMin / 60), mm = Math.floor(gameMin % 60);
     const icon = nightK > 0.6 && weather !== 'rain' ? '\u263E' : WEATHER_ICON[weather];
@@ -1699,6 +1730,126 @@ async function boot() {
       if (bust.own) scene.remove(cop.root);
       bust.cop = null;
       writtenUp();
+      camYaw = P.yaw + Math.PI; camPos.set(P.x + Math.sin(camYaw) * 5.5, 3, P.z + Math.cos(camYaw) * 5.5);
+      setTimeout(() => { $('fade').style.opacity = '0'; }, 250);
+      Input.clearPressed();
+    }
+  }
+  // ---------- DEHYDRATED (Jack, 3 Dec 2026): a beat to see it happen before the cut. Mane's knees go, he wobbles,
+  // topples onto his back in a puff of dust and lies there dried out: X'd-out eyes, stars going round, the last of
+  // his water steaming off. Then the cut to black and he comes to at the hospital (or Uncle T's) with no stars and
+  // nobody after him
+  const dry = { on: false, t: 0, x: 0, z: 0, yaw: 0, cam: 0, fx: null as THREE.Group | null, puffs: [] as THREE.Mesh[], stars: [] as THREE.Mesh[], wisps: [] as THREE.Mesh[] };
+  const dryEl = document.createElement('div');
+  Object.assign(dryEl.style, { position: 'fixed', left: '0', right: '0', top: '14%', textAlign: 'center', pointerEvents: 'none', zIndex: '24', opacity: '0', transition: 'opacity 0.3s, transform 0.3s', transform: 'scale(1.5)' });
+  dryEl.innerHTML = '<div style="font:italic 900 min(14vw,104px)/1 ui-monospace,Menlo,monospace;color:#e8c27a;letter-spacing:4px;-webkit-text-stroke:3px #000;text-shadow:0 6px 0 #7a4a1a,0 10px 18px rgba(0,0,0,.6)">DEHYDRATED</div><div class="dz" style="margin-top:12px;font:800 min(5vw,26px) ui-monospace,Menlo,monospace;color:#fff;-webkit-text-stroke:1px #000;letter-spacing:3px;text-shadow:0 3px 0 #000">BONE DRY</div>';
+  document.body.appendChild(dryEl);
+  // the X'd-out eyes, over the printed ones (where the face sits on the label), on the can itself
+  const xEyes = (() => {
+    const g = new THREE.Group(); g.visible = false;
+    const cream = new THREE.MeshBasicMaterial({ color: '#e6dcc0' }), ink = new THREE.MeshBasicMaterial({ color: '#141010' });
+    for (const u of [0.3975, 0.506]) {
+      const th = Math.PI + u * Math.PI * 2, r = 0.338, e = new THREE.Group();
+      e.position.set(r * Math.sin(th), 0.83, r * Math.cos(th)); e.rotation.y = th;
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.052, 16), cream); e.add(disc);
+      for (const a of [Math.PI / 4, -Math.PI / 4]) { const bar = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.022), ink); bar.rotation.z = a; bar.position.z = 0.002; e.add(bar); }
+      g.add(e);
+    }
+    mane.body.add(g); return g;
+  })();
+  function startDry() {
+    if (dry.on) return;
+    if (mode === 'car') exitCar(); if (mode === 'board') boardOff();
+    if (wheelOpen) closeWheel(false);
+    moves.cancel(); guns.forEach((g) => (g.visible = false)); pack.visible = false; scope = 0; scopeWant = 0; lockRing.visible = false;
+    relaxHand(handL); relaxHand(handR); setFist(handL, false); setFist(handR, false);
+    dry.on = true; dry.t = 0; dry.x = P.x; dry.z = P.z; dry.yaw = P.yaw; dry.cam = camYaw;
+    P.vx = P.vz = 0; P.vy = 0;
+    ($('prompt') as HTMLElement).style.display = 'none'; clearTimeout(toastTimer); $('toast').style.opacity = '0';
+    (dryEl.querySelector('.dz') as HTMLElement).textContent = `${zoneHere(P.x, P.z)} · BONE DRY`;
+    Sound.engine(false); Sound.sfx('drain', 0.6, 0.7);
+    // the effects: dust, stars, steam
+    const fx = new THREE.Group(); scene.add(fx); dry.fx = fx;
+    const dust = new THREE.MeshBasicMaterial({ color: '#c9b48a', transparent: true, opacity: 0, depthWrite: false });
+    dry.puffs = Array.from({ length: 9 }, (_, i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 6), dust.clone()); m.userData.a = (i / 9) * Math.PI * 2; fx.add(m); return m; });
+    const starShape = new THREE.Shape();
+    for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2, r = i % 2 ? 0.045 : 0.11; if (i) starShape.lineTo(Math.sin(a) * r, Math.cos(a) * r); else starShape.moveTo(0, r); }
+    const starGeo = new THREE.ExtrudeGeometry(starShape, { depth: 0.025, bevelEnabled: false });
+    const gold = new THREE.MeshBasicMaterial({ color: '#ffd84a' });
+    dry.stars = Array.from({ length: 4 }, () => { const m = new THREE.Mesh(starGeo, gold); m.visible = false; fx.add(m); return m; });
+    const steam = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false });
+    dry.wisps = Array.from({ length: 6 }, (_, i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), steam.clone()); m.userData.k = i / 6; fx.add(m); return m; });
+  }
+  function dryStep(dt: number, _now: number) {
+    dry.t += dt;
+    const t = dry.t;
+    guns.forEach((g) => (g.visible = false)); pack.visible = false; setFist(handL, false); setFist(handR, false);
+    heatHud(performance.now());
+    const fx = Math.sin(dry.yaw), fz = Math.cos(dry.yaw);
+    mane.root.position.set(dry.x, groundAt(dry.x, dry.z), dry.z); mane.root.rotation.set(0, dry.yaw, 0);
+    for (const l of [mane.legL, mane.legR, mane.armL, mane.armR]) l.rotation.set(0, 0, l.userData.rz ?? 0);
+    const by = mane.root.position.y;
+    if (t < 0.5) {
+      // the knees go: a woozy wobble, sinking, arms hanging heavy
+      const k = t / 0.5;
+      mane.body.rotation.set(-0.08 * k, 0, Math.sin(t * 15) * 0.16 * (1 - k * 0.4));
+      mane.body.position.set(0, -0.1 * k, 0);
+      mane.legL.rotation.x = -0.5 * k; mane.legR.rotation.x = -0.35 * k;
+      mane.armL.rotation.z = (mane.armL.userData.rz ?? 0) * (1 - k); mane.armR.rotation.z = (mane.armR.userData.rz ?? 0) * (1 - k);
+      mane.armL.rotation.x = mane.armR.rotation.x = 0.15 * Math.sin(t * 15);
+    } else {
+      // over backward onto the ground with a little bounce, then flat out, arms and legs splayed
+      const k = Math.min(1, (t - 0.5) / 0.3), fall = k * k;
+      const bounce = t > 0.8 ? Math.max(0, Math.sin((t - 0.8) * 14) * Math.exp(-(t - 0.8) * 9)) * 0.12 : 0;
+      mane.body.rotation.set(-fall * (Math.PI / 2 - 0.06), 0, 0);
+      mane.body.position.set(0, -0.1 + fall * 0.44 + bounce, -fall * 0.3);
+      mane.legL.rotation.x = -0.5 - 0.5 * fall; mane.legR.rotation.x = -0.35 - 0.7 * fall;
+      mane.legL.rotation.z = 0.5 * fall; mane.legR.rotation.z = -0.5 * fall;
+      mane.armL.rotation.z = (mane.armL.userData.rz ?? 0) + 1.2 * fall; mane.armR.rotation.z = (mane.armR.userData.rz ?? 0) - 1.2 * fall;
+      // a last twitch of the foot
+      if (t > 1.35 && t < 1.55) mane.legR.rotation.x += Math.sin((t - 1.35) * 31) * 0.35;
+      if (t - dt < 0.8 && t >= 0.8) { Sound.sfx('land', 0.7, 0.6); Sound.sfx('tonk', 0.4, 0.45); shake = Math.max(shake, 0.18); }
+      // dried out: the can goes a little flat and the X eyes show
+      const dk = Math.min(1, Math.max(0, (t - 0.85) / 0.5));
+      mane.body.scale.set(1 + dk * 0.05, 1 - dk * 0.03, 1 - dk * 0.12);
+      xEyes.visible = t > 0.82;
+    }
+    // where his head is now (the top of the can), for the stars and the steam
+    const hx = dry.x - fx * (t > 0.5 ? 1.2 : 0), hz = dry.z - fz * (t > 0.5 ? 1.2 : 0);
+    const land = t - 0.8;
+    for (const p of dry.puffs) {
+      const m = p.material as THREE.MeshBasicMaterial;
+      if (land < 0) { m.opacity = 0; continue; }
+      const a = p.userData.a as number, r = 0.4 + land * 1.6;
+      p.position.set(dry.x - fx * 0.5 + Math.cos(a) * r, by + 0.12 + land * 0.25, dry.z - fz * 0.5 + Math.sin(a) * r);
+      p.scale.setScalar(1 + land * 2.2); m.opacity = Math.max(0, 0.55 - land * 0.6);
+    }
+    dry.stars.forEach((st, i) => {
+      st.visible = land > 0.1;
+      const a = t * 4.2 + (i / dry.stars.length) * Math.PI * 2;
+      st.position.set(hx + Math.cos(a) * 0.42, by + 0.62 + Math.sin(a * 2) * 0.05, hz + Math.sin(a) * 0.42);
+      st.lookAt(camera.position);
+    });
+    for (const w of dry.wisps) {
+      const m = w.material as THREE.MeshBasicMaterial, k = ((t * 0.9 + (w.userData.k as number)) % 1);
+      if (land < 0.15) { m.opacity = 0; continue; }
+      w.position.set(dry.x - fx * 0.45 + Math.sin(k * 9 + (w.userData.k as number) * 20) * 0.18, by + 0.55 + k * 1.1, dry.z - fz * 0.45 + Math.cos(k * 7) * 0.12);
+      w.scale.setScalar(0.6 + k * 1.6); m.opacity = 0.32 * Math.sin(Math.PI * k);
+    }
+    // the title, then the cut to black
+    dryEl.style.opacity = t > 0.55 && t < 2.35 ? '1' : '0'; dryEl.style.transform = t > 0.55 ? 'scale(1)' : 'scale(1.5)';
+    if (t > 2.05 && t - dt <= 2.05) { const f = $('fade'); f.textContent = ''; f.style.opacity = '1'; }
+    // the camera drifts round and looks down on him
+    const ang = dry.cam + t * 0.35, dist = 3.6 - Math.min(1, t / 1.6) * 0.8;
+    camPos.set(dry.x + Math.sin(ang) * dist, by + 2.9 - Math.min(1, t / 1.6) * 0.6, dry.z + Math.cos(ang) * dist);
+    camera.position.copy(camPos); camera.lookAt(dry.x - fx * 0.8, by + 0.3, dry.z - fz * 0.8);
+    if (t > 2.45) {
+      dry.on = false;
+      xEyes.visible = false; mane.body.scale.set(1, 1, 1); mane.body.rotation.set(0, 0, 0); mane.body.position.set(0, 0, 0);
+      for (const l of [mane.legL, mane.legR, mane.armL, mane.armR]) l.rotation.set(0, 0, l.userData.rz ?? 0);
+      dry.fx?.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } });
+      dry.fx?.removeFromParent(); dry.fx = null; dry.puffs = []; dry.stars = []; dry.wisps = [];
+      thirsty();
       camYaw = P.yaw + Math.PI; camPos.set(P.x + Math.sin(camYaw) * 5.5, 3, P.z + Math.cos(camYaw) * 5.5);
       setTimeout(() => { $('fade').style.opacity = '0'; }, 250);
       Input.clearPressed();
@@ -3111,7 +3262,7 @@ async function boot() {
   function renderWheel() {
     slotEls.forEach((el, i) => { const b = SLOTS[i]; el.classList.toggle('off', b >= 0 && !carried.includes(b)); el.classList.toggle('sel', i === wheelSel); });
     const b = SLOTS[wheelSel];
-    $('wMid').innerHTML = b === undefined ? '' : b < 0 ? `HANDS<small>FIRE TO SLAP · ${carried.length} OF ${BLASTERS.length} FOUND</small>`
+    $('wMid').innerHTML = b === undefined ? '' : b < 0 ? `HANDS<small>FIRE TO PUNCH · TAP FOR A COMBO · ${carried.length} OF ${BLASTERS.length} FOUND</small>`
       : carried.includes(b) ? `${BLASTERS[b].name}<small>${BLASTERS[b].role} · ${ammoText(b)}${BLASTERS[b].max ? ` · ${AMMO[BLASTERS[b].ammo].water}` : ''}<br>${BLASTERS[b].tip}</small>`
       : `${BLASTERS[b].name}<small>${BLASTERS[b].role} · NOT FOUND YET. IT'S OUT IN THE CITY, OR TAKE ONE OFF AN OFFICER.</small>`;
   }
@@ -3132,31 +3283,37 @@ async function boot() {
   function equip(b: number, say_ = true) {
     if (b !== wpn) { drawT = 0.28; fireT = Math.max(fireT, 0.15); }
     wpn = b; charge = 0; jet = 0; showWeapon(); Sound.sfx('clang', 0.3, 1.4);
-    if (say_) toast(b < 0 ? 'HANDS' : BLASTERS[b].name, b < 0 ? (isTouch ? 'SLAP TO SLAP SOMEBODY' : 'F TO SLAP SOMEBODY') : `${BLASTERS[b].tip} · ${AMMO[BLASTERS[b].ammo].water}`, 1400);
+    if (say_) toast(b < 0 ? 'HANDS' : BLASTERS[b].name, b < 0 ? (isTouch ? 'PUNCH: TAP FOR JAB, CROSS, HOOK' : 'F TO PUNCH: TAP FOR JAB, CROSS, HOOK') : `${BLASTERS[b].tip} · ${AMMO[BLASTERS[b].ammo].water}`, 1400);
   }
   function cycleWeapon(dir = 1) { const order = [-1, ...carried]; equip(order[(order.indexOf(wpn) + dir + order.length) % order.length]); }
 
-  // ---------- hands: a cartoon slap. Whoever gets it goes over backward, sees stars, and gets up grumbling.
-  let slapT = 0, swingT = 0;
+  // ---------- hands: punches. Whoever gets one goes over backward, sees stars, and gets up grumbling.
+  let swingT = 0; // a throw's arm swing
   const YELP = ['WHOA!', 'HEY NOW!', 'OOF!', 'MY GOOD SHIRT!', 'WHAT IN THE...'];
-  const GRUMBLE = ['A CAN JUST SLAPPED ME. A CAN.', 'I\'M TELLING YOUR MAMA, MANE.', 'WHAT I EVER DO TO YOU?!', 'THAT\'S IT. I\'M WALKING ON THE OTHER SIDE.', 'ALL RIGHT, ALL RIGHT. I\'M UP.', 'NOBODY SAW THAT. NOBODY.'];
-  const SLAP_REACT = ['OOOH!', 'HE GOT SLAPPED BY A CAN!', 'Y\'ALL SEE THAT?', 'I\'M RECORDING THIS.', 'NOT ME, MANE. NOT ME.'];
+  const GRUMBLE = ['A CAN JUST PUNCHED ME. A CAN.', 'I\'M TELLING YOUR MAMA, MANE.', 'WHAT I EVER DO TO YOU?!', 'THAT\'S IT. I\'M WALKING ON THE OTHER SIDE.', 'ALL RIGHT, ALL RIGHT. I\'M UP.', 'NOBODY SAW THAT. NOBODY.'];
+  const SLAP_REACT = ['OOOH!', 'HE GOT PUNCHED BY A CAN!', 'Y\'ALL SEE THAT?', 'I\'M RECORDING THIS.', 'NOT ME, MANE. NOT ME.'];
   traffic.onUp = (p) => say('', GRUMBLE[Math.floor(Math.random() * GRUMBLE.length)], () => new THREE.Vector3(p.x, 2.4, p.z), 1900);
+  // a real punch now (Jack, 3 Dec 2026): a jab, a cross and a hook from a guard, chained by tapping (hands.ts).
+  // Each lands at full reach, not on the button
   function slap(dt: number) {
-    slapT -= dt;
-    if (swingT > 0) {
-      // a wind-up, the strike, the follow-through: the hand goes back, snaps across, and the body turns with it
-      swingT = Math.max(0, swingT - dt);
-      const u = 1 - swingT / 0.32;
-      mane.armR.rotation.x = u < 0.3 ? (u / 0.3) * 0.8 : u < 0.45 ? 0.8 - ((u - 0.3) / 0.15) * 3 : -2.2 * (1 - (u - 0.45) / 0.55);
-      mane.body.rotation.y = u < 0.3 ? -(u / 0.3) * 0.35 : u < 0.45 ? -0.35 + ((u - 0.3) / 0.15) * 0.7 : 0.35 * (1 - (u - 0.45) / 0.55);
+    if (Input.consume('fire')) {
+      const was = moves.punch;
+      moves.press();
+      if (moves.punch && moves.punch !== was) Sound.sfx('whiff', 0.35, 1.25 + Math.random() * 0.15);
     }
-    // the hand lands at the snap, not on the button
-    if (slapPend > 0) { slapPend -= dt; if (slapPend <= 0) slapHit(); }
-    if (!Input.consume('fire') || slapT > 0) return;
-    slapT = 0.45; swingT = 0.32; slapPend = 0.1;
-    P.vx += Math.sin(P.yaw) * 2.2; P.vz += Math.cos(P.yaw) * 2.2; // a lunge into it
-    Sound.sfx('whiff', 0.4, 1.3);
+  }
+  // the fight moves' clock: a punch landing, the bat connecting. Runs every frame on foot
+  function movesStep(dt: number) {
+    const was = moves.punch;
+    const { landed, batHit } = moves.step(dt);
+    if (moves.punch && moves.punch !== was) {
+      // a step into each punch, more behind the cross
+      const k = moves.punch === 'cross' ? 2.4 : moves.punch === 'hook' ? 1.8 : 1.5;
+      P.vx += Math.sin(P.yaw) * k; P.vz += Math.cos(P.yaw) * k;
+      if (was) Sound.sfx('whiff', 0.35, 1.2 + Math.random() * 0.2);
+    }
+    if (landed) slapHit();
+    if (batHit) batHitNow();
   }
   function slapHit() {
     if (crews.slap(P.x, P.z, P.yaw)) { feelHit(0.3); return; }
@@ -3243,7 +3400,7 @@ async function boot() {
       react(p.x, p.z, p, CAR_REACT);
     }
   }
-  function bonk(p: Ped) {
+  function bonk(p: Ped, _bat = false) {
     P.yaw = Math.atan2(p.x - P.x, p.z - P.z);
     Sound.sfx('tonk', 0.6, 0.7 + Math.random() * 0.2); feelHit(0.28);
     // a litterbug who gets slapped gives up, same as a soaking
@@ -3334,15 +3491,29 @@ async function boot() {
     for (const c of traffic.cars) if (c.model.root.userData.riderRig && !c.spill) consider(c.x, 1.25, c.z);
     return best as { x: number; y: number; z: number } | null;
   }
+  // the swing itself is a pose over time (hands.ts); it connects partway through, as the bat comes across the front
   function batSwing() {
-    swingT = 0.32; fireT = 0.5;
-    Sound.sfx('whiff', 0.5, 0.9);
+    if (!moves.swing()) return;
+    fireT = BAT_DUR;
+    setTimeout(() => Sound.sfx('whiff', 0.55, 0.75), 120);
+    P.vx += Math.sin(P.yaw) * 1.4; P.vz += Math.cos(P.yaw) * 1.4; // a stride into it
+  }
+  function batHitNow() {
     const { fx, fz } = camForward(), mx = Math.sin(P.yaw), mz = Math.cos(P.yaw);
+    if (crews.slap(P.x, P.z, P.yaw, true)) { feelHit(0.36); Sound.sfx('tonk', 0.8, 0.55); return; }
+    for (const o of heat.officers) {
+      if (o.down > 0) continue;
+      const dx = o.x - P.x, dz = o.z - P.z, d = Math.hypot(dx, dz);
+      if (d > 2.4 || dx * mx + dz * mz < d * 0.2) continue;
+      heat.knock(o, P.x, P.z, 6); addHeat(4); Sound.sfx('tonk', 0.8, 0.55); feelHit(0.36);
+      say('OFFICER', ['OFFICER DOWN!', 'WITH A BAT, MANE?!', 'MY BADGE!'][Math.floor(Math.random() * 3)], () => new THREE.Vector3(o.x, 1.6, o.z), 1400);
+      return;
+    }
     let n = 0;
     for (const q of traffic.peds) {
       if (!q.rig.root.visible || q.down > 0 || q.hop > 0) continue;
       const dx = q.x - P.x, dz = q.z - P.z, d = Math.hypot(dx, dz);
-      if (d < 2.4 && Math.max(dx * mx + dz * mz, dx * fx + dz * fz) > d * 0.2 && n < 2) { bonk(q); n++; }
+      if (d < 2.4 && Math.max(dx * mx + dz * mz, dx * fx + dz * fz) > d * 0.2 && n < 2) { bonk(q, true); n++; }
     }
     if (!n) for (const c of traffic.cars) if (Math.hypot(c.x - P.x, c.z - P.z) < 3) { c.bump = 0.5; Sound.sfx('tonk', 0.4, 0.6); break; }
   }
@@ -3419,7 +3590,13 @@ async function boot() {
   function blasters(dt: number, _now: number) {
     thrownStep(dt); droppedStep(dt, performance.now());
     scopeWant = 0;
-    if (wpn < 0 || wheelOpen) { aimT = 0; charge = 0; jet = 0; holdT = 0; lockOn = null; lockRing.visible = false; $('chg').style.display = 'none'; guns.forEach((g) => (g.visible = false)); pack.visible = false; wasHeld = false; if (wpn < 0 && !wheelOpen) slap(dt); return; }
+    if (wpn < 0 || wheelOpen) {
+      aimT = 0; charge = 0; jet = 0; holdT = 0; lockOn = null; lockRing.visible = false; $('chg').style.display = 'none'; guns.forEach((g) => (g.visible = false)); pack.visible = false; wasHeld = false;
+      if (wpn < 0 && !wheelOpen) { slap(dt); movesStep(dt); if (moves.posePunch(mane)) fistL = fistR = moves.guard > 0.2 || !!moves.punch; }
+      return;
+    }
+    if (BLASTERS[wpn].kind !== 'slugger' && moves.busy) moves.cancel();
+    movesStep(dt);
     const b = BLASTERS[wpn];
     const held = Input.isDown('fire'), pressed = held && !wasHeld, released = !held && wasHeld;
     wasHeld = held;
@@ -3428,7 +3605,8 @@ async function boot() {
     aimT = Math.max(0, aimT - dt);
     let { fx, fz } = camForward();
     const rx = -Math.cos(P.yaw), rz = Math.sin(P.yaw);
-    const mx = P.x + Math.sin(P.yaw) * 0.75 + rx * 0.36, mz = P.z + Math.cos(P.yaw) * 0.75 + rz * 0.36, my = P.y + 0.95;
+    const hs = FOREGRIP[b.kind] ? 0.13 : 0.36; // the long ones are held in to the middle of the chest
+    const mx = P.x + Math.sin(P.yaw) * 0.75 + rx * hs, mz = P.z + Math.cos(P.yaw) * 0.75 + rz * hs, my = P.y + 0.95;
     let up = 0.1 + (0.3 - camPitch) * 0.5;
     // the stream blasters: thrown at whoever's on the line (see softTarget), with the drop worked out
     const SOFT: Partial<Record<string, [number, number]>> = { drizzler: [24, 22], spritzer: [22, 20], triple: [21, 19], sprinkler: [18, 13], pack: [11, 7] };
@@ -3543,6 +3721,22 @@ async function boot() {
     if (drawT > 0) { const u = drawT / 0.28; mane.armR.rotation.x += (0.5 - mane.armR.rotation.x) * u * u; }
     guns.forEach((g, i) => (g.visible = i === wpn));
     pack.visible = b.kind === 'pack';
+    // the bat rides on the shoulder and swings with both hands; the long blasters get the other hand under the barrel
+    // once they come up to aim
+    if (b.kind === 'slugger') { const { both } = moves.poseBat(mane); fistL = both > 0.3; }
+    const fg = FOREGRIP[b.kind];
+    if (fg && aimBlend > 0.05 && swingT <= 0 && drawT <= 0) {
+      // shouldered: the gun comes in to the middle of the chest, pointed where he's aiming (kicked up by the recoil),
+      // the right fist on the grip and the left hose stretched out to the barrel
+      const e = -((camPitch - climb - 0.28) * 0.6 - 0.12) + rec * 0.5;
+      const fwd = new THREE.Vector3(0, Math.sin(e), Math.cos(e)), up = new THREE.Vector3(0, Math.cos(e), -Math.sin(e));
+      reach(handR, new THREE.Vector3(-0.13, 0.98, 0).addScaledVector(fwd, 0.44), fwd, up, aimBlend);
+      const g = guns[wpn];
+      mane.root.updateMatrixWorld(true);
+      const at = mane.body.worldToLocal(g.localToWorld(new THREE.Vector3(...fg))).addScaledVector(up, -0.05);
+      reach(handL, at, up, fwd, aimBlend, true, 2.4);
+      fistL = aimBlend > 0.3;
+    }
   }
 
   const soakSaid = new WeakMap<object, number>();
@@ -4776,6 +4970,8 @@ async function boot() {
   }
 
   function render(now: number) {
+    // ?dev: a fixed camera around Mane (yaw from his facing, distance, height, look-at height)
+    if (devCam) { const [yo, d, h, ly] = devCam, a2 = P.yaw + yo; camera.position.set(P.x + Math.sin(a2) * d, P.y + h, P.z + Math.cos(a2) * d); camera.lookAt(P.x, P.y + ly, P.z); }
     const a = actorPos();
     // the sun's shadow box follows the action (snapped to texels so shadows don't shimmer)
     const snap = (S * 2) / sun.shadow.mapSize.x;

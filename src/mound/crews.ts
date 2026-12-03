@@ -57,6 +57,8 @@ type Who = {
   rig: Rig; crew: number; x: number; z: number; yaw: number; phase: number;
   mad: boolean; soaks: number; fireT: number; slapT: number; said: number; daze: number; quit: number; dive: number; diveX: number; diveZ: number;
   armed: boolean; born: number; owner: boolean;
+  // what they carry decides how they fight: a water gun sprays from range, a bat is a swing up close, a balloon is a lob
+  weapon: 'gun' | 'bat' | 'balloon' | null; swing: number; lobT: number;
   vx?: number; vz?: number; // how they're moving (they ease into it and out of it)
   foe?: number; // squaring off with another crew (a turf war): that crew's index
 };
@@ -74,6 +76,7 @@ export interface CrewHooks {
   toast(big: string, small: string, ms?: number): void;
   sfx(name: string, vol?: number, rate?: number): void;
   spray(x: number, y: number, z: number, dx: number, dy: number, dz: number, speed: number): void; // water you see (it hits nothing on its own)
+  lob(x: number, y: number, z: number, vx: number, vy: number, vz: number): void; // a thrown water balloon you see (the hit is worked out here)
   soakMane(n: number): void; // hydration down (ice goes first)
   soakCar(n: number): void; // water in the car: damage to the one Mane is driving
   shove(dx: number, dz: number): void; // push Mane on foot
@@ -85,6 +88,7 @@ export interface CrewHooks {
 
 export class Crews {
   who: Who[] = [];
+  private lobs: { x: number; z: number; t: number; car: boolean }[] = []; // water balloons in the air
   beef = new Map<number, number>(); // crew -> when they stop being mad (ms)
   private tagged = new WeakSet<object>();
   private spawnT = 1;
@@ -143,8 +147,10 @@ export class Crews {
     rig.root.position.set(x, 0, z); if (!rig.root.parent) this.scene.add(rig.root);
     // an owner comes at you with whatever water gun is in the glovebox, or sometimes just their hands
     const armed = crew >= 0 ? this.R() < 0.85 : this.R() < 0.7;
-    if (armed) this.hooks.arm(rig, [0, 1, 2, 6, 9][Math.floor(this.R() * 5)]);
-    const w: Who = { rig, crew, x, z, yaw: 0, phase: this.R() * 6, mad, soaks: 0, fireT: 0.6 + this.R(), slapT: 0, said: performance.now() + 1500, daze: 0, quit: 0, dive: 0, diveX: 0, diveZ: 0, armed, born: performance.now(), owner: false };
+    const b = armed ? [0, 1, 2, 6, 9][Math.floor(this.R() * 5)] : -1;
+    if (armed) this.hooks.arm(rig, b);
+    const weapon = !armed ? null : b === 6 ? 'bat' : b === 9 ? 'balloon' : 'gun';
+    const w: Who = { rig, crew, x, z, yaw: 0, phase: this.R() * 6, mad, soaks: 0, fireT: 0.6 + this.R(), slapT: 0, said: performance.now() + 1500, daze: 0, quit: 0, dive: 0, diveX: 0, diveZ: 0, armed, born: performance.now(), owner: false, weapon, swing: -1, lobT: 1 + this.R() * 1.5 };
     this.who.push(w); return w;
   }
   private member(crew: number, x: number, z: number, mad: boolean) {
@@ -235,6 +241,16 @@ export class Crews {
     }
 
     const ax = s.mode === 'car' ? s.car.x : s.x, az = s.mode === 'car' ? s.car.z : s.z;
+    // balloons coming down: a soaking if he's still under it, a splash on the street either way
+    for (let i = this.lobs.length - 1; i >= 0; i--) {
+      const l = this.lobs[i]; l.t -= dt;
+      if (l.t > 0) continue;
+      this.lobs.splice(i, 1);
+      this.hooks.sfx('splash', 0.4, 1.1); // (the balloon bursts on its own where it lands)
+      if (Math.hypot(ax - l.x, az - l.z) < (l.car ? 2.4 : 1.6) && (s.mode === 'car') === l.car) {
+        if (l.car) this.hooks.soakCar(1.6); else if (!s.maneMode) { this.hooks.soakMane(5); this.hooks.shake(0.12); }
+      }
+    }
     let chasing = -2;
     for (let i = this.who.length - 1; i >= 0; i--) {
       const w = this.who[i];
@@ -260,7 +276,7 @@ export class Crews {
         continue;
       }
       if (w.daze > 0) { w.daze -= dt; w.rig.root.rotation.z = Math.sin(now / 60) * 0.1; animateWalk(w.rig, w.phase, 0, 0.04); if (w.daze <= 0) w.rig.root.rotation.z = 0; continue; }
-      let move = 0, tx = w.x, tz = w.z, face = false, dx2 = dx, dz2 = dz; // (dx2, dz2): who they square up to
+      let move = 0, tx = w.x, tz = w.z, face = false, armPose: number | null = null, dx2 = dx, dz2 = dz; // (dx2, dz2): who they square up to
       // in a turf war (and not after Mane): the nearest one of the other crew still standing is the target
       let foe: Who | null = null;
       if (w.foe !== undefined && !w.mad && !w.quit) {
@@ -274,12 +290,12 @@ export class Crews {
       }
       if (w.quit) { tx = w.x - dx; tz = w.z - dz; move = 2.4; } // walking off, the other way
       else if (foe) {
-        const fx = foe.x - w.x, fz = foe.z - w.z, fd = Math.hypot(fx, fz) || 1, want = w.armed ? 4.5 + ((w.born % 997) / 997) * 2.5 : 1.1;
+        const fx = foe.x - w.x, fz = foe.z - w.z, fd = Math.hypot(fx, fz) || 1, want = w.weapon === 'gun' ? 4.5 + ((w.born % 997) / 997) * 2.5 : 1.1;
         if (fd > want + 0.6) { tx = foe.x - (fx / fd) * want; tz = foe.z - (fz / fd) * want; move = fd > want + 3 ? 5.6 : 3; }
-        else if (w.armed) { const sg = w.born % 2 ? 1 : -1; tx = w.x + (fz / fd) * sg; tz = w.z - (fx / fd) * sg; move = 1.1; }
+        else if (w.weapon === 'gun') { const sg = w.born % 2 ? 1 : -1; tx = w.x + (fz / fd) * sg; tz = w.z - (fx / fd) * sg; move = 1.1; }
         face = true;
         w.fireT -= dt; w.slapT -= dt;
-        if (w.armed && fd < 14 && fd > 1.2) {
+        if (w.weapon === 'gun' && fd < 14 && fd > 1.2) {
           if (w.fireT <= 0) { w.fireT = 0.08; H.spray(w.x + (fx / fd) * 0.6, 1.3, w.z + (fz / fd) * 0.6, fx / fd, (0.95 - 1.3) / fd + 4.9 * fd / (24 * 24), fz / fd, 24); if (this.R() < 0.06) H.sfx('spray', 0.15, 1.2); }
           this.brawl(foe, dt * 2.2 * Math.max(0.2, 1 - fd / 14));
         } else if (fd < 1.5 && w.slapT <= 0) {
@@ -296,11 +312,12 @@ export class Crews {
           // each one works their own angle: the armed ones hang back at spraying range (each at their own distance),
           // the rest close in to slap, everyone along their own line in, circling a little once they're there, so
           // they spread out around him instead of piling onto one spot
-          const run = s.maneMode ? 4.5 : 6.2, want = w.armed ? 5 + ((w.born % 997) / 997) * 2.5 : 1.15;
+          const gun = w.weapon === 'gun', lobber = w.weapon === 'balloon';
+          const run = s.maneMode ? 4.5 : 6.2, want = gun ? 5 + ((w.born % 997) / 997) * 2.5 : lobber ? 8 + ((w.born % 997) / 997) * 3 : w.weapon === 'bat' ? 1.35 : 1.15;
           const rx = ax - (dx / d) * want, rz = az - (dz / d) * want;
           if (d > want + 0.6) { tx = rx; tz = rz; move = d > want + 3 ? run : run * 0.55; }
-          else if (w.armed && d < want - 0.9) { tx = rx; tz = rz; move = 2.2; face = true; } // backing off to range
-          else if (w.armed) { const sg = w.born % 2 ? 1 : -1; tx = w.x + (dz / d) * sg; tz = w.z - (dx / d) * sg; move = 1.1; face = true; } // circling
+          else if ((gun || lobber) && d < want - 0.9) { tx = rx; tz = rz; move = 2.2; face = true; } // backing off to range
+          else if (gun || lobber) { const sg = w.born % 2 ? 1 : -1; tx = w.x + (dz / d) * sg; tz = w.z - (dx / d) * sg; move = 1.1; face = true; } // circling
           if (d < 15) face = true;
         }
         // the lines
@@ -308,7 +325,7 @@ export class Crews {
         // spray: at the car from up to 30 m, at Mane on foot from 15 m (armed ones only)
         w.fireT -= dt;
         const range = s.mode === 'car' ? 30 : 15;
-        if (w.armed && d < range && d > 1.2) {
+        if (w.weapon === 'gun' && d < range && d > 1.2) {
           if (w.fireT <= 0) {
             w.fireT = 0.07;
             const lead = s.mode === 'car' ? d / 24 : 0;
@@ -324,9 +341,42 @@ export class Crews {
           if (s.mode === 'car') H.soakCar(dt * 3.2 * land);
           else if (!s.maneMode) H.soakMane(dt * 1.1 * land);
         }
+        // a water balloon: wound back, lobbed to come down where he is, and it only soaks him if he's still there
+        // when it lands (so you can sidestep one)
+        w.lobT -= dt;
+        if (w.weapon === 'balloon' && d > 3 && d < (s.mode === 'car' ? 20 : 16) && w.lobT <= 0 && w.swing < 0) { w.swing = 0; w.lobT = 2.4 + this.R() * 1.2; }
+        // the bat: brought up over the shoulder and down on him, from a step away
+        if (w.weapon === 'bat' && d < (s.mode === 'car' ? 2.8 : 1.9) && w.slapT <= 0 && w.swing < 0) { w.swing = 0; w.slapT = 1.5; }
+        if (w.swing >= 0) {
+          const before = w.swing; w.swing += dt; face = true;
+          if (w.weapon === 'balloon') {
+            armPose = w.swing < 0.35 ? 1.1 * (w.swing / 0.35) : 1.1 - 3.4 * Math.min(1, (w.swing - 0.35) / 0.12);
+            if (before < 0.35 && w.swing >= 0.35) {
+              const hs = 9, T = d / hs, y0 = 1.7, aimY = s.mode === 'car' ? 1.0 : 0.9;
+              const lx = ax + (s.mode === 'car' ? Math.sin(s.car.yaw) * s.car.v * T * 0.6 : 0), lz = az + (s.mode === 'car' ? Math.cos(s.car.yaw) * s.car.v * T * 0.6 : 0);
+              const ex = lx - w.x, ez = lz - w.z, ed = Math.hypot(ex, ez) || 1, T2 = ed / hs;
+              H.lob(w.x + (ex / ed) * 0.5, y0, w.z + (ez / ed) * 0.5, (ex / ed) * hs, (aimY - y0 + 0.5 * 11 * T2 * T2) / T2, (ez / ed) * hs);
+              H.sfx('throw', 0.35, 1.2);
+              this.lobs.push({ x: lx, z: lz, t: T2, car: s.mode === 'car' });
+            }
+            if (w.swing > 0.7) { w.swing = -1; }
+          } else if (w.weapon === 'bat') {
+            // up and back, then down hard
+            armPose = w.swing < 0.32 ? -2.9 * (w.swing / 0.32) : -2.9 + 2.5 * Math.min(1, (w.swing - 0.32) / 0.12);
+            if (before < 0.4 && w.swing >= 0.4) {
+              H.sfx('whiff', 0.45, 0.85);
+              if (d < (s.mode === 'car' ? 3.0 : 2.1)) {
+                H.sfx('tonk', 0.75, 0.6); H.shake(0.22);
+                if (s.mode === 'car') H.soakCar(2.2);
+                else { if (!s.maneMode) H.soakMane(4.5); H.shove((dx / d) * 2.6, (dz / d) * 2.6); }
+              }
+            }
+            if (w.swing > 0.75) w.swing = -1;
+          }
+        }
         // up close on foot: a cartoon slap
         w.slapT -= dt;
-        if (s.mode !== 'car' && d < 1.4 && w.slapT <= 0) {
+        if (s.mode !== 'car' && d < 1.4 && w.slapT <= 0 && w.weapon !== 'bat') {
           w.slapT = 1.3; H.sfx('tonk', 0.55, 0.9); H.shake(0.15);
           if (!s.maneMode) H.soakMane(2.5);
           H.shove((dx / d) * 1.6, (dz / d) * 1.6);
@@ -367,7 +417,10 @@ export class Crews {
         w.yaw += (Math.atan2(dx, dz) - w.yaw) * Math.min(1, dt * (d < 15 ? 2 : 0.2));
       }
       animateWalk(w.rig, w.phase, move > 0 ? Math.min(1.3, move / 4.5) : 0, 0.04);
-      if ((w.mad || foe) && w.armed) w.rig.armR.rotation.x = -Math.PI / 2;
+      // a water gun comes up to aim; a bat rides up at the ready; the swing and the throw pose themselves above
+      if (armPose !== null) w.rig.armR.rotation.x = armPose;
+      else if ((w.mad || foe) && w.weapon === 'gun') w.rig.armR.rotation.x = -Math.PI / 2;
+      else if ((w.mad || foe) && w.weapon === 'bat') w.rig.armR.rotation.x = -0.9;
       w.rig.root.position.set(w.x, 0, w.z); w.rig.root.rotation.y = w.yaw;
     }
     // the badge: who's after you
@@ -387,9 +440,9 @@ export class Crews {
     return false;
   }
   // Mane's slap: whoever's right in front of him
-  slap(px: number, pz: number, yaw: number): boolean {
+  slap(px: number, pz: number, yaw: number, bat = false): boolean {
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
-    let best: Who | null = null, bd = 1.9;
+    let best: Who | null = null, bd = bat ? 2.4 : 1.9;
     for (const w of this.who) {
       if (w.quit || w.dive > 0) continue;
       const dx = w.x - px, dz = w.z - pz, d = Math.hypot(dx, dz);
@@ -397,8 +450,8 @@ export class Crews {
     }
     if (!best) return false;
     this.hooks.sfx('tonk', 0.6, 0.75); this.hooks.shake(0.08);
-    best.dive = 0.45; const d = Math.hypot(best.x - px, best.z - pz) || 1; best.diveX = ((best.x - px) / d) * 5; best.diveZ = ((best.z - pz) / d) * 5;
-    this.hit(best, 6);
+    best.dive = 0.45; const d = Math.hypot(best.x - px, best.z - pz) || 1; best.diveX = ((best.x - px) / d) * (bat ? 7 : 5); best.diveZ = ((best.z - pz) / d) * (bat ? 7 : 5);
+    this.hit(best, bat ? 9 : 6);
     return true;
   }
   private hit(w: Who, n: number) {
@@ -433,6 +486,6 @@ export class Crews {
     } else if (Math.floor(w.soaks / 8) > Math.floor(before / 8)) w.daze = 0.9;
   }
   // drop everyone (respawn, busted, new session)
-  clear() { for (const w of [...this.who]) this.remove(w); this.beef.clear(); this.badge.style.display = 'none'; }
+  clear() { for (const w of [...this.who]) this.remove(w); this.beef.clear(); this.lobs = []; this.badge.style.display = 'none'; }
   get count() { return this.who.length; }
 }
