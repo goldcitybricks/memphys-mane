@@ -1,7 +1,8 @@
 // The open world's exploration layer: one object, one step() a frame, for every collectible and challenge system.
 // main.ts builds it with a few hooks (where Mane is, how to pay him, what a milestone does) and calls step().
 // Systems: Vinyl Records (vinyl.ts), Aquifer Cards + Knowledge + GamesOver (cards.ts, cardfacts.ts, ui.ts),
-// historical markers + MEMPHIS HISTORY JOURNAL (markers.ts).
+// historical markers + MEMPHIS HISTORY JOURNAL (markers.ts), 36 Unique Stunt Jumps (jumps.ts; the ramps and the
+// flight are main.ts's driving code, which calls jumpTry/jumpLand).
 // The save block and the reward ledger are in state.ts.
 import * as THREE from 'three';
 import { Sound } from '../sound';
@@ -13,6 +14,7 @@ import { CARDS, CARD_ECON, CARD_ENTRIES, CardField, KNOW_TIERS, MERCHANTS, RARIT
 import { RARITY } from './cardfacts';
 import { CardUI } from './ui';
 import { JournalUI, MARKERS, MARKER_CASH, MarkerField } from './markers';
+import { JUMPS, JUMP_ALL, emptyJumpStats, judge, jumpPay, type JumpStats } from './jumps';
 
 export interface ExHost {
   scene: THREE.Scene;
@@ -54,6 +56,7 @@ export class Explore {
   constructor(private host: ExHost) {
     this.ex = exOf(host.save, VINYL.length);
     this.ex.cards = { ...emptyBook(), ...(this.ex.cards ?? {}) };
+    this.ex.jumps = { ...emptyJumpStats(), ...(this.ex.jumps ?? {}) };
     // each record nudged clear of any wall the city put on its spot
     this.vinyl = VINYL.map((e, i) => { const p = { x: e.x, z: e.z }; host.resolve(p, 0.8); return { ...e, x: p.x, z: p.z, i, y: 0 }; });
     this.vGrid = new Grid(this.vinyl);
@@ -98,6 +101,44 @@ export class Explore {
   get vinylCount() { return this.ex.found.V.length; }
   get cardCount() { return this.ex.found.C.length; }
   get markerCount() { return this.ex.found.H.length; }
+  get jumpCount() { return this.ex.found.J.length; }
+  get jumpStats() { return this.ex.jumps as JumpStats; }
+  jumpDone(i: number) { return this.ex.found.J.includes(JUMPS[i].id); }
+
+  // ---------- Unique Stunt Jumps: the car just left jump i's ramp
+  jumpTry(i: number) {
+    if (!JUMPS[i]) return;
+    this.jumpStats.tries++;
+    if (!this.jumpDone(i)) this.notify('UNIQUE STUNT JUMP', JUMPS[i].name, '#ff9a3a', 1600);
+  }
+  // ...and came down. Returns a line for the landing toast (or '' if the jump was already done and nothing changed)
+  jumpLand(i: number, dist: number, air: number) {
+    const e = JUMPS[i]; if (!e) return '';
+    const st = this.jumpStats;
+    st.best[e.id] = Math.max(st.best[e.id] ?? 0, Math.round(dist));
+    st.bestAir = Math.max(st.bestAir, +air.toFixed(1)); st.bestDist = Math.max(st.bestDist, Math.round(dist));
+    const j = judge(i, dist, air);
+    if (!j.ok) {
+      if (this.jumpDone(i)) { this.host.write(); return ''; }
+      st.fails++; this.host.write();
+      Sound.jingle('fail', 0.5);
+      this.notify('STUNT FAILED', `${e.name} · ${j.why}`, '#ff6a5a', 2400);
+      return `UNIQUE JUMP MISSED: ${j.why}`;
+    }
+    if (!mark(this.ex, 'J', e.id)) { this.host.write(); return ''; }
+    const n = this.ex.found.J.length;
+    let paid = 0;
+    if (claim(this.ex, `jump:${e.id}`)) { paid = jumpPay(n); this.host.pay(paid); addMoney(this.ex, 'jumps', paid); }
+    Sound.jingle('stunt', 0.7);
+    this.notify('UNIQUE STUNT BONUS!', `${e.name} · ${n}/${JUMPS.length}${paid ? ` · +$${paid.toLocaleString()}` : ''}`, '#ff9a3a', 3200);
+    if (n >= JUMPS.length && claim(this.ex, 'jump:all')) {
+      this.host.pay(JUMP_ALL); addMoney(this.ex, 'jumps', JUMP_ALL); achieve(this.ex, 'KING OF THE BLUFF');
+      Sound.jingle('milestone', 0.6);
+      this.notify('KING OF THE BLUFF', `ALL ${JUMPS.length} UNIQUE STUNT JUMPS · +$${JUMP_ALL.toLocaleString()}`, '#ffd84a', 4200);
+    }
+    this.host.write(); this.host.changed();
+    return `UNIQUE STUNT ${n}/${JUMPS.length}: ${e.name}${paid ? ` +$${paid.toLocaleString()}` : ''}`;
+  }
   get book() { return this.ex.cards as CardBook; }
 
   // a discovery banner: queued, one at a time, each fades on its own (never a pile of windows)
@@ -248,8 +289,8 @@ export class Explore {
 
   // ---------- ?dev: window.__dev.ex
   dev() {
-    const all = (): Spot[] => [...this.vinyl, ...this.cards, ...this.markers];
-    const got = (e: Entry) => this.vGot.has(e.id) || this.cGot.has(e.id) || this.ex.found.H.includes(e.id);
+    const all = (): Spot[] => [...this.vinyl, ...this.cards, ...this.markers, ...JUMPS.map((e, i) => ({ ...e, i, y: 0 }))];
+    const got = (e: Entry) => this.vGot.has(e.id) || this.cGot.has(e.id) || this.ex.found.H.includes(e.id) || this.ex.found.J.includes(e.id);
     return {
       list: (cat?: string) => all().filter((e) => !cat || e.cat === cat).map((e) => ({ id: e.id, name: e.name, district: e.district, x: Math.round(e.x), z: Math.round(e.z), got: got(e), reward: e.reward, meta: e.meta })),
       tp: (id: string) => { const e = all().find((q) => q.id === id); if (e) this.host.teleport(e.x + 3, e.z); return !!e; },
@@ -261,12 +302,15 @@ export class Explore {
       shop: () => this.openShop(this.merchants[0]),
       album: () => this.openAlbum(),
       journal: () => this.openJournal(),
+      // land jump i as if it had been flown: dist meters, air seconds
+      jump: (i: number, dist: number, air: number) => { this.jumpTry(i); return this.jumpLand(i, dist, air); },
+      jumps: () => JSON.parse(JSON.stringify(this.jumpStats)) as JumpStats,
       buy: (id: string) => { const c = CARDS.find((q) => q.id === id); return !!c && this.buy(this.merchants[0], id, Math.round(c.value * CARD_ECON.buyMult)); },
       stock: () => this.stockNow(this.merchants[0]),
       sell: (id: string) => { const c = CARDS.find((q) => q.id === id); return !!c && this.sell(id, Math.round(c.value * CARD_ECON.sellMult)); },
       trade: (r: string, up = false) => this.trade(r, up),
       merchants: () => this.merchants.map((m) => ({ id: m.id, x: Math.round(m.mx), z: Math.round(m.mz) })),
-      completion: () => ({ vinyl: `${this.ex.found.V.length}/${VINYL.length}`, cards: `${this.ex.found.C.length}/50`, knowledge: knowledge(this.ex.found.C.length), markers: `${this.ex.found.H.length}/${this.markers.length}` }),
+      completion: () => ({ vinyl: `${this.ex.found.V.length}/${VINYL.length}`, cards: `${this.ex.found.C.length}/50`, knowledge: knowledge(this.ex.found.C.length), markers: `${this.ex.found.H.length}/${this.markers.length}`, jumps: `${this.ex.found.J.length}/${JUMPS.length}` }),
     };
   }
 }

@@ -17,6 +17,7 @@ export interface ExSave {
   money: Record<string, number>; // cash earned per system
   migrated?: { cans: number }; // Golden Cans carried over into Vinyl Records (once)
   cards?: import('./cards').CardBook; // Aquifer Cards: copies owned, shop shelves and the transaction counts
+  jumps?: import('./jumps').JumpStats; // Unique Stunt Jumps: tries, fails, best distance per jump
 }
 
 export interface HostSave { cans: number[]; cash: number; earned: number; ex?: ExSave }
