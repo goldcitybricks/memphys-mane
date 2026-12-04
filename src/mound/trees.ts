@@ -20,11 +20,11 @@ const LEAF_SPRITES = [[[26, 2, 33, 124], [111, 2, 32, 124], [194, 2, 37, 123], [
 const LEAF_USE = [[0, 1, 2, 0, 1, 2, 4], [0, 1, 2, 3, 4, 5], [0, 1, 2, 4, 5]]; // the willow's dry brown leaves only now and then
 // each leaf in three lights: the shaded inside of the crown, as photographed, and sunlit on top
 function leafStamps(img: HTMLImageElement) {
-  return LEAF_SPRITES.map((kind, ki) => kind.map(([x, y, w, h]) => [['rgba(10,30,5,0.42)', 'source-atop'], null, ['rgba(235,255,170,0.2)', 'source-atop']].map((o) => {
+  return LEAF_SPRITES.map((kind, ki) => kind.map(([x, y, w, h]) => [['rgba(10,30,5,0.42)', 'source-atop'], null, ['rgba(235,255,170,0.12)', 'source-atop']].map((o) => {
     const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d')!;
     g.drawImage(img, x, y, w, h, 0, 0, w, h);
     g.globalCompositeOperation = 'source-atop';
-    if (ki === 0) { g.fillStyle = 'rgba(48,96,22,0.42)'; g.fillRect(0, 0, w, h); } // the willow leaves were shot pale: a Memphis-summer green
+    if (ki === 0) { g.fillStyle = 'rgba(44,90,20,0.5)'; g.fillRect(0, 0, w, h); } // the willow leaves were shot pale: a Memphis-summer green
     if (ki === 1) { g.fillStyle = 'rgba(16,44,12,0.34)'; g.fillRect(0, 0, w, h); } // magnolia: darker, waxier
     if (o) { g.globalCompositeOperation = o[1] as GlobalCompositeOperation; g.fillStyle = o[0]; g.fillRect(0, 0, w, h); }
     return c;

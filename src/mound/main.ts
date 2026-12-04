@@ -1449,7 +1449,7 @@ async function boot() {
   }));
   duskSky.frustumCulled = false; duskSky.renderOrder = -1; scene.add(duskSky);
   // the 2027 look: the gray sky rolls in over the blue one, the city glows on the haze at night, and a soft sky-and-
-  // bounce fill keeps the shade side of a street readable (blue moonlight from above, warm sodium bounce from below)
+  // bounce fill keeps the shade side of a street readable (blue moonlight from above, warm bounce off the street from below)
   const wsky = A.look ? makeWeatherSky(FOG + 30, A.look.overcast) : null;
   if (wsky) scene.add(wsky.dome);
   const fill = new THREE.HemisphereLight('#9fb8e8', '#6a4a30', 0);
@@ -1482,7 +1482,7 @@ async function boot() {
     if (NEW_LOOK) {
       fill.intensity = 0.25 * day * (1 + gloom) + 0.55 * nightK;
       fill.color.set(day > 0.5 ? '#b8ccf0' : '#7f96d0');
-      fill.groundColor.set(nightK > 0.5 ? '#8a5a30' : '#7a6a50');
+      fill.groundColor.set(nightK > 0.5 ? '#6e5a46' : '#7a6a50');
       wsky?.set({ cloud: Math.min(1, cloudK * 0.75 + rainK * 0.3), bright: (0.06 + 0.94 * day) * (1 - rainK * 0.35), glow: nightK * (0.38 + rainK * 0.25) });
       if (grade) {
         const u = grade.uniforms;

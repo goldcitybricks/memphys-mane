@@ -451,11 +451,13 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // ---------- night lights: sodium street lamps with warm pools on the road (the pools fade in at dusk)
   const poolTex = (() => {
     const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!;
-    const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, 'rgba(255,190,110,1)'); gr.addColorStop(0.45, 'rgba(255,160,80,0.45)'); gr.addColorStop(1, 'rgba(255,140,60,0)');
+    const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); if (OLD_LOOK) { gr.addColorStop(0, 'rgba(255,190,110,1)'); gr.addColorStop(0.45, 'rgba(255,160,80,0.45)'); gr.addColorStop(1, 'rgba(255,140,60,0)'); }
+    // 2027: MLGW has swapped the city's ~77,000 streetlights to white LEDs: a whiter, tighter pool than the old sodium orange
+    else { gr.addColorStop(0, 'rgba(255,246,228,1)'); gr.addColorStop(0.3, 'rgba(255,238,212,0.5)'); gr.addColorStop(0.7, 'rgba(250,228,200,0.1)'); gr.addColorStop(1, 'rgba(250,225,195,0)'); }
     g.fillStyle = gr; g.fillRect(0, 0, 128, 128); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
   })();
   const lampPoolMat = new THREE.MeshBasicMaterial({ map: poolTex, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: true });
-  const lampHeadMat = new THREE.MeshStandardMaterial({ color: '#d8d0b8', emissive: '#ffb060', emissiveIntensity: 0, roughness: 0.4 });
+  const lampHeadMat = new THREE.MeshStandardMaterial({ color: '#d8d0b8', emissive: OLD_LOOK ? '#ffb060' : '#fff0dc', emissiveIntensity: 0, roughness: 0.4 });
   const lampPoleMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.4 });
   const lampHeld = new Set<string>(); // lamp colliders already added (chunks come and go)
   const propMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.1 });
@@ -1425,7 +1427,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     setLook: (night: number, wet: number) => {
       for (const m of Object.values(wallMat)) m.emissiveIntensity = night * 0.8;
       storeMat.emissiveIntensity = 0.08 + night * 1.1;
-      lampPoolMat.opacity = night * (OLD_LOOK ? 0.7 : 0.8); lampHeadMat.emissiveIntensity = night * 3;
+      lampPoolMat.opacity = night * (OLD_LOOK ? 0.7 : 0.6); lampHeadMat.emissiveIntensity = night * 3;
       downtown.setNight(night);
       fairgrounds.setNight(night);
       moon.setNight(night);

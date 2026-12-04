@@ -1,6 +1,6 @@
 // The 2027 look: the pieces of the open world's graphics pass that aren't a texture (those come from
 // tools/mound/look.py). A color grade for desktops, and the weather sky: Poly Haven's overcast sky over the clear one
-// as the clouds roll in, and the city's sodium glow low on the horizon after dark. ?oldlook turns all of it off.
+// as the clouds roll in, and the city's lights glowing on the haze low on the horizon after dark. ?oldlook turns all of it off.
 import * as THREE from 'three';
 
 // ---------- the grade: runs last, on the finished picture (desktop only, it needs the post chain). A gentle S-curve
@@ -32,7 +32,7 @@ export const GradeShader = {
 // ---------- the weather sky: a dome just inside the far plane, drawn over the clear sky photo
 export function makeWeatherSky(radius: number, overcast: THREE.Texture) {
   const mat = new THREE.ShaderMaterial({
-    uniforms: { map: { value: overcast }, cloud: { value: 0 }, bright: { value: 1 }, glow: { value: 0 }, glowCol: { value: new THREE.Color('#c99474') } },
+    uniforms: { map: { value: overcast }, cloud: { value: 0 }, bright: { value: 1 }, glow: { value: 0 }, glowCol: { value: new THREE.Color('#b89c86') } },
     vertexShader: 'varying vec3 vd; void main(){ vd = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
       uniform sampler2D map; uniform float cloud, bright, glow; uniform vec3 glowCol; varying vec3 vd;
