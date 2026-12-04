@@ -10,8 +10,8 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { buildWorld, MAP_SCALE, setMapScale } from './world';
 import { footprint, RealTraffic } from './realtraffic';
 import { WetLook } from './wetlook';
-import { dropFrame, liftFrame, slopeAt, loadTerrain, surfaceY, groundY, railGround, railDug } from './terrain';
-import { bridgeKeep, bridgeOpen, nearBridge, onDeck } from './bridge';
+import { dropFrame, liftFrame, slopeAt, loadTerrain, surfaceY, groundY, railGround, railDug, decksAt, standY as terrainStand } from './terrain';
+import { bridgeKeep, bridgeOpen, nearBridge, onDeck, toSU, PW, deckY, DX, DZ, STOP } from './bridge';
 import { LM_FOG, VIEW_FAR, viewK, viewReach } from './farview';
 import { SEMI_DOOR_Z, type BridgeRide } from './bridgetraffic';
 import { Trains } from './trains';
@@ -546,6 +546,10 @@ async function boot() {
     draw: () => render(performance.now()),
     // run the world forward at 60 steps a second without drawing (each step calls back, for traces)
     ff: (sec: number, each?: (t: number) => void, dtOf: (i: number) => number = () => 1 / 60) => { const real = performance.now.bind(performance); let t0 = real(); performance.now = () => t0; try { for (let t = 0, i = 0; t < sec; i++) { const h = dtOf(i); t += h; t0 += h * 1000; Input.poll(); step(h, t0); each?.(t); } } finally { performance.now = real; } },
+    // bridge tests (tools/mound/check-bridge.mjs): the input, the bridge's line, and streaming the chunks without the loop
+    input: Input, bridge: { toSU, PW, deckY, DX, DZ, STOP }, stream: (x: number, z: number) => realWorld?.stream(x, z),
+    // what a draw does to the heights (everything that moves set on its deck or the ground), without the draw
+    settle: () => { liftFrame(scene, camera, mode === 'car' ? cur.model.root : mane.root, liftSkip); dropFrame(camera); },
     knock: () => { const q = traffic.peds.filter((p) => p.rig.root.visible).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z))[0]; if (!q) return null; q.x = P.x + Math.sin(P.yaw) * 1.3; q.z = P.z + Math.cos(P.yaw) * 1.3; traffic.knock(q, P.x, P.z); return q; },
   };
   const pack = makePack(); pack.visible = false; mane.body.add(pack);
@@ -1144,7 +1148,8 @@ async function boot() {
         for (let k = 0; k < 2; k++) water.shoot(q.x + fx * 0.6, q.y + 0.1, q.z + fz * 0.6, fx, 0.16, fz, 26 + Math.abs(cur.v) * 0.6, { spread: 0.035, size: 0.09 });
         if (cannonT <= 0) { cannonT = 0.35; Sound.sfx('spray', 0.35, 0.7); }
       }
-      P.x = cur.x; P.z = cur.z;
+      // still in it (not just stepped out above: he stands at the door exitSpot picked, not in the middle of the car)
+      if (mode === 'car') { P.x = cur.x; P.z = cur.z; }
     }
     if (mode !== 'foot') wasFoot = false;
     // squash and stretch: a spring on Mane's can, kicked by takeoffs and landings (on foot and on the board)
@@ -1870,6 +1875,8 @@ async function boot() {
       mane.root.visible = bust.two;
       P.x = bust.fx; P.z = bust.fz;
       mane.root.position.set(P.x, bust.fy, P.z); mane.root.rotation.set(0, v.yaw, 0);
+      // he's at the car's height (up on the bridge deck, not the ground under it) when they haul him out
+      if (v.model.root.userData.standY !== undefined) mane.root.userData.standY = v.model.root.userData.standY;
       mane.body.rotation.set(0, 0, 0); mane.body.position.y = 0;
       mane.legL.rotation.x = mane.legR.rotation.x = -1.3; mane.armL.rotation.x = mane.armR.rotation.x = -1.2 + reachK * 0.6;
     } else {
@@ -3796,8 +3803,11 @@ async function boot() {
     // riding the trolley is a fare, not a getaway: it drives itself and stops for people, so whoever is beside it is just
     // eased out of the way and nobody calls it in on Mane
     const fx = Math.sin(cur.yaw), fz = Math.cos(cur.yaw), [L, W] = footprint(cur.model), sg = Math.sign(cur.v) || 1, fast = Math.abs(cur.v) > 3 && cur !== trolley;
+    // only people at the car's level: up on the I-40 deck, nobody down on Mud Island's sidewalks under it
+    const cy = ((cur.model.root.userData.standY as number | undefined) ?? 0) + cur.y;
+    const apart = (o: THREE.Object3D) => REAL && Math.abs(((o.userData.standY as number | undefined) ?? cy) - cy) > 2.5;
     for (const o of heat.officers) {
-      if (o.down > 0 || (o.x - cur.x) ** 2 + (o.z - cur.z) ** 2 > 64) continue;
+      if (o.down > 0 || (o.x - cur.x) ** 2 + (o.z - cur.z) ** 2 > 64 || apart(o.rig.root)) continue;
       const dx = o.x - cur.x, dz = o.z - cur.z, a = dx * fx + dz * fz, sd = dx * fz - dz * fx;
       if (Math.abs(a) > L + 0.35 || Math.abs(sd) > W + 0.35) continue;
       const out = W + 0.4 - Math.abs(sd), ss = Math.sign(sd) || 1;
@@ -3808,7 +3818,7 @@ async function boot() {
       say('OFFICER', ['OFFICER DOWN!', 'HIT AND RUN ON A COP, MANE?!', 'MY KNEE!'][Math.floor(Math.random() * 3)], () => new THREE.Vector3(o.x, 1.6, o.z), 1400);
     }
     for (const p of traffic.peds) {
-      if (!p.rig.root.visible || (p.x - cur.x) ** 2 + (p.z - cur.z) ** 2 > 64) continue;
+      if (!p.rig.root.visible || (p.x - cur.x) ** 2 + (p.z - cur.z) ** 2 > 64 || apart(p.rig.root)) continue;
       const dx = p.x - cur.x, dz = p.z - cur.z, a = dx * fx + dz * fz, sd = dx * fz - dz * fx;
       if (Math.abs(a) > L + 0.35 || Math.abs(sd) > W + 0.35) continue;
       // nobody ends up under the car: whoever's in its footprint goes off to the side they're on
@@ -4965,6 +4975,10 @@ async function boot() {
       return out;
     };
     const mine = () => circles(car.x, car.z, car.yaw);
+    // only what's at the car's level: up on the I-40 deck, Island Drive's traffic down on Mud Island under it isn't in
+    // the way (it braked every car crossing over it), nor the other way round
+    const myY = ((car.model.root.userData.standY as number | undefined) ?? 0) + car.y;
+    const level = (o: THREE.Object3D, y = 0) => !REAL || Math.abs(((o.userData.standY as number | undefined) ?? myY) + y - myY) < 2.5;
     const bump = (ox2: number, oz2: number, oyaw: number, onHit: () => void, other?: Omit<Contact, 'nx' | 'nz' | 's' | 'os'>, len = 0) => {
       if (car.y > 1.4 || Math.hypot(car.x - ox2, car.z - oz2) > 7 + Math.max(0, len / 2 - 2.4)) return;
       let k = 0;
@@ -4980,7 +4994,7 @@ async function boot() {
     const plow = !isTwo(car.model.style.kind) && !tiny && !boat && car.y < 1.4 && Math.abs(car.v) > 3;
     const plowed = new Set<Car>();
     if (plow) for (const c of traffic.cars) {
-      if (!isTwo(c.model.style.kind) || Math.hypot(car.x - c.x, car.z - c.z) > 7) continue;
+      if (!isTwo(c.model.style.kind) || Math.hypot(car.x - c.x, car.z - c.z) > 7 || !level(c.model.root)) continue;
       if (!mine().some(([ax, az]) => circles(c.x, c.z, c.yaw).some(([bx, bz]) => Math.hypot(ax - bx, az - bz) < 2.15))) continue;
       plowed.add(c);
       // shove the bike off to the side it was already on
@@ -4998,14 +5012,14 @@ async function boot() {
         spillRider(c, rig, false, { vx: (fx2 * sgn * 0.7 + fz2 * side * 0.7) * sp, vz: (fz2 * sgn * 0.7 - fx2 * side * 0.7) * sp, hurt: Math.random() < 0.45 || Math.abs(car.v) > 18 });
       } else if (!(c.spill ?? 0)) { c.spill = 6; }
     }
-    for (const c of traffic.cars) if (!plowed.has(c)) bump(c.x, c.z, c.yaw, () => { if (hard && c.bump <= 0) { addHeat(1); if (!c.aether) say('DRIVER', RAMMED[Math.floor(Math.random() * RAMMED.length)], () => new THREE.Vector3(c.x, 2.4, c.z), 1800); } c.bump = 0.5; c.speed = 0; c.hold = Math.max(c.hold, hard ? 2.5 : 0); },
+    for (const c of traffic.cars) if (!plowed.has(c) && level(c.model.root)) bump(c.x, c.z, c.yaw, () => { if (hard && c.bump <= 0) { addHeat(1); if (!c.aether) say('DRIVER', RAMMED[Math.floor(Math.random() * RAMMED.length)], () => new THREE.Vector3(c.x, 2.4, c.z), 1800); } c.bump = 0.5; c.speed = 0; c.hold = Math.max(c.hold, hard ? 2.5 : 0); },
       { mass: feelOf(c.model).mass, oyaw: c.yaw, vx: Math.sin(c.yaw) * c.speed, vz: Math.cos(c.yaw) * c.speed, shove: (dvx, dvz, w) => knockCar(c, dvx, dvz, w) });
-    for (const u of heat.units) bump(u.x, u.z, u.yaw, () => { if (hard && !u.leave && performance.now() > rammed) { rammed = performance.now() + 1500; addHeat(3); say('OFFICER', 'THAT\'S A CITY VEHICLE!', () => new THREE.Vector3(u.x, 2.6, u.z), 1600); }
+    for (const u of heat.units) if (level(u.model.root)) bump(u.x, u.z, u.yaw, () => { if (hard && !u.leave && performance.now() > rammed) { rammed = performance.now() + 1500; addHeat(3); say('OFFICER', 'THAT\'S A CITY VEHICLE!', () => new THREE.Vector3(u.x, 2.6, u.z), 1600); }
       // a knock takes its speed once; while the two stay touching it only bleeds off (cutting it to 30% every frame of
       // contact stopped it dead, then it pulled up into you again: the pulsing on your bumper)
       const nowT = performance.now(); if (nowT > (u.bumpT ?? 0)) { u.bumpT = nowT + 600; u.v *= hard ? 0.3 : 0.7; } else u.v *= Math.exp(-dt * 3); },
       { mass: 1.3, oyaw: u.yaw, vx: Math.sin(u.yaw) * u.v, vz: Math.cos(u.yaw) * u.v });
-    for (const v of vehicles) if (v !== car && v.model.root.visible) bump(v.x, v.z, v.yaw, () => { v.roll = 0.04; },
+    for (const v of vehicles) if (v !== car && v.model.root.visible && level(v.model.root, v.y)) bump(v.x, v.z, v.yaw, () => { v.roll = 0.04; },
       v === trolley ? { mass: 6, oyaw: v.yaw, vx: Math.sin(v.yaw) * v.v, vz: Math.cos(v.yaw) * v.v } // it's on rails: you bounce off, it doesn't budge
         : { mass: feelOf(v.model).mass, oyaw: v.yaw, vx: 0, vz: 0, shove: (dvx, dvz, w) => shoveParked(v, dvx, dvz, w) }, v.model.length);
     clampMap(car);
@@ -5499,6 +5513,10 @@ async function boot() {
     // he steps out onto whatever the car was on: up on a bridge deck he's on the deck, not the river under it
     const vy = v.model.root.userData.standY as number | undefined;
     if (vy !== undefined) mane.root.userData.standY = vy;
+    // and his body is there now too. Hidden in the car it stayed where he got in (down on the street), and the next
+    // draw stood him on whatever was under THAT spot: the ground, so his first step out on the bridge was down
+    // under the deck, often into the river
+    mane.root.position.set(P.x, P.y, P.z);
     // at the car's height: up on a deck, what stands on the ground underneath (the ramp's walls, a building under the
     // bridge) is no wall to step away from (pushing him off it sent him over the side, down under the deck)
     C.resolve(P, 0.42, vLift);
@@ -5717,7 +5735,7 @@ async function boot() {
     mane, takeBridge, runOver, get downT() { return downT; }, liftOf, get jack() { return jack; },
     get trains() { return trains; }, startBust, takeCruiser: (u: Unit) => takeCruiser(u), get bust() { return bust; }, get swimming() { return swimming; },
     makeClassic, ARCHES, cast: { all: CAST, temperArch, onStreet, recast: (p: Ped) => recast(p), get queued() { return recastQ.size; }, get pooled() { return pooled; } }, wetHit: (h: WetHit) => wetHit(h), get spills() { return spills.length; }, ffSpills: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { updateSpills(0.05); for (const c of traffic.cars) if (c.spill) c.spill = Math.max(0, c.spill - 0.05); } },
-    surfaceY, terrain: { groundY, railGround, railDug }, crews, potholes, ffCrews: (sec: number) => { for (let t = 0; t < sec; t += 0.05) crews.update(0.05, crewState()); }, damage, flatTire, repair, blue, gates, bigmapIcons: () => mapIcons(), gateStep, gateTravel: (a: number, b: number) => gateTravel(gates[a], gates[b]), get gateCool() { return gateCool; }, set gateCool(v: number) { gateCool = v; }, blastStep, smokeStep, writtenUp, thirsty, get burnt() { return burnt.size; }, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, fare, rc, tro, get trolley() { return trolley; }, flying, rideHorn, startFare, chime, launchRC, ff3c: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { stage3cStep(0.05); loopStep(0.05); } }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
+    surfaceY, terrain: { groundY, railGround, railDug, decksAt, standY: terrainStand }, crews, potholes, ffCrews: (sec: number) => { for (let t = 0; t < sec; t += 0.05) crews.update(0.05, crewState()); }, damage, flatTire, repair, blue, gates, bigmapIcons: () => mapIcons(), gateStep, gateTravel: (a: number, b: number) => gateTravel(gates[a], gates[b]), get gateCool() { return gateCool; }, set gateCool(v: number) { gateCool = v; }, blastStep, smokeStep, writtenUp, thirsty, get burnt() { return burnt.size; }, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, fare, rc, tro, get trolley() { return trolley; }, flying, rideHorn, startFare, chime, launchRC, ff3c: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { stage3cStep(0.05); loopStep(0.05); } }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
     setTime: (h: number) => { gameMin = h * 60; }, setWeather: (w: Weather) => { weather = w; weatherT = 9999; }, get wet() { return wet; }, set wet(v: number) { wet = v; }, get rainK() { return rainK; }, set rainK(v: number) { rainK = v; cloudK = v; },
     THREE, Raycaster: THREE.Raycaster, V3: THREE.Vector3,
     feel: { get hitStop() { return hitStop; }, get jumpK() { return jumpK; }, get camSpeed() { return camSpeed; }, get camFov() { return camFov; }, get shake() { return shake; }, camPos, feelHit, dentAt: (v: Veh, x: number, z: number, nx: number, nz: number, k: number) => dentAt(v, x, z, nx, nz, k), get slides() { return slides.size; }, get junk() { return junk.length; }, camera_: (dt: number) => camera_(dt), plantWheels },

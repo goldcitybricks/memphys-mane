@@ -232,7 +232,8 @@ export function settle(o: THREE.Object3D) {
 }
 
 // ---------- bridges: decks carried across from one end to the other
-interface Deck { ax: number; az: number; ay: number; bx: number; bz: number; by: number; hw: number }
+interface Deck { ax: number; az: number; ay: number; bx: number; bz: number; by: number; hw: number; id: number }
+let deckIds = 0;
 const DCELL = 40;
 const decks = new Map<number, Deck[]>();
 const dkey = (i: number, j: number) => i * 100003 + j;
@@ -245,8 +246,9 @@ export const nodeDeck = new Map<number, number>();
 // one deck: a line of points, a deck height per point, half its width. setupDecks adds the map's bridges; a landmark
 // bridge built by hand (bridge.ts) adds its own after that
 export function addDeck(p: number[], ys: number[], hw: number) {
+  const id = deckIds++;
   for (let i = 0; i + 3 < p.length; i += 2) {
-    const d: Deck = { ax: p[i], az: p[i + 1], ay: ys[i / 2], bx: p[i + 2], bz: p[i + 3], by: ys[i / 2 + 1], hw };
+    const d: Deck = { ax: p[i], az: p[i + 1], ay: ys[i / 2], bx: p[i + 2], bz: p[i + 3], by: ys[i / 2 + 1], hw, id };
     const i0 = Math.floor((Math.min(d.ax, d.bx) - hw) / DCELL), i1 = Math.floor((Math.max(d.ax, d.bx) + hw) / DCELL);
     const j0 = Math.floor((Math.min(d.az, d.bz) - hw) / DCELL), j1 = Math.floor((Math.max(d.az, d.bz) + hw) / DCELL);
     for (let a = i0; a <= i1; a++) for (let b = j0; b <= j1; b++) { const k = dkey(a, b); (decks.get(k) ?? decks.set(k, []).get(k)!).push(d); }
@@ -386,15 +388,25 @@ let G0: Float32Array | null = null;
 export const railGround = (x: number, z: number) => (M ? sample(G0 ?? G, x, z) : 0);
 /** how deep the street's underpass was dug at a spot (0 where nothing was) */
 export const railDug = (x: number, z: number) => (M && G0 ? sample(G0, x, z) - sample(G, x, z) : 0);
-// the decks over a spot: their heights
+// the decks over a spot: their heights. Each piece of a deck reaches its half width past its ends too (so a bend has
+// no gap on its outside), but where the next piece of the same deck runs on, that piece's height is the one: with the
+// DeSoto's 13.5 m half width over 10 m pieces, the round ends of the pieces ahead used to win, and a car climbing the
+// ramp rode up the deck in stair steps half a meter high over Mud Island
 const deckOut: number[] = [], deckAlign: number[] = [];
+const rawH: number[] = [], rawA: number[] = [], rawId: number[] = [], rawEnd: boolean[] = [];
 export function decksAt(x: number, z: number, fx = 0, fz = 0): number[] {
   deckOut.length = 0; deckAlign.length = 0;
   const L = decks.get(dkey(Math.floor(x / DCELL), Math.floor(z / DCELL)));
   if (!L) return deckOut;
+  let n = 0;
   for (const d of L) {
-    const dx = d.bx - d.ax, dz = d.bz - d.az, l2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - d.ax) * dx + (z - d.az) * dz) / l2));
-    if (Math.hypot(x - d.ax - dx * t, z - d.az - dz * t) <= d.hw) { deckOut.push(d.ay + (d.by - d.ay) * t); deckAlign.push(Math.abs(dx * fx + dz * fz) / Math.sqrt(l2)); }
+    const dx = d.bx - d.ax, dz = d.bz - d.az, l2 = dx * dx + dz * dz || 1, t0 = ((x - d.ax) * dx + (z - d.az) * dz) / l2, t = Math.max(0, Math.min(1, t0));
+    if (Math.hypot(x - d.ax - dx * t, z - d.az - dz * t) <= d.hw) { rawH[n] = d.ay + (d.by - d.ay) * t; rawA[n] = Math.abs(dx * fx + dz * fz) / Math.sqrt(l2); rawId[n] = d.id; rawEnd[n] = t0 < -1e-6 || t0 > 1 + 1e-6; n++; }
+  }
+  for (let i = 0; i < n; i++) {
+    // past a piece's end, with a piece of the same deck right here at about the same height: that piece has it
+    if (rawEnd[i]) { let other = false; for (let k = 0; k < n && !other; k++) other = k !== i && !rawEnd[k] && rawId[k] === rawId[i] && Math.abs(rawH[k] - rawH[i]) < 2; if (other) continue; }
+    deckOut.push(rawH[i]); deckAlign.push(rawA[i]);
   }
   return deckOut;
 }

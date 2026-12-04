@@ -60,6 +60,58 @@ export function bridgeKeep(p: { x: number; z: number }, lift: number, prev: { x:
   return hit;
 }
 
+/** on the bridge or right beside it, from the ramp's foot out (pad: meters past the deck's edge): no street lamp,
+ *  utility pole or sidewalk thing from the map's streets stands here (they stood in the lanes at the ramp's foot) */
+export function bridgeOver(x: number, z: number, pad = 1) { const [s, u] = toSU(x, z); return s > -6 && s < END + 5 && Math.abs(u) < HW + pad; }
+
+/** The map's own streets where the ramp is: the Pyramid's lot roads ran in under its low end, so cars drove through
+ *  the ramp's walls and their lamps stood in the bridge's lanes. Every road is cut where it meets the ramp low
+ *  enough that nothing fits under it (under 6 m of clearance, as the walls in bridgeSolids) and every map bridge in
+ *  its way; what's left either side stays as dead ends (a cut end gets a new junction; any piece past the first is
+ *  added at the end of the list, so road indices don't move). Call once before anything reads the roads. */
+export function bridgeClearRoads(D: { nodes: number[]; roads: { a: number; b: number; p: number[]; w: number; b2?: 1 }[] }) {
+  g0 = groundY(...A);
+  const blocked = (x: number, z: number, w: number, deck: boolean) => {
+    const [s, u] = toSU(x, z);
+    if (s < -3 || s > END || Math.abs(u) > HW + w / 2 + 0.5) return false;
+    if (deck) return true;
+    const lift = deckY(s) - groundY(x, z);
+    return lift > 0.35 && lift < 6;
+  };
+  const n0 = D.roads.length;
+  for (let ri = 0; ri < n0; ri++) {
+    const r = D.roads[ri], p = r.p;
+    // a quick look: does it come near the bridge at all
+    let near = false;
+    for (let i = 0; i < p.length && !near; i += 2) { const [s, u] = toSU(p[i], p[i + 1]); near = s > -60 && s < END + 60 && Math.abs(u) < 80; }
+    if (!near) continue;
+    // walk it a meter at a time; runs of free ground become the pieces
+    const pieces: number[][] = []; let cur: number[] = [], cut = false;
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const ax = p[i], az = p[i + 1], bx = p[i + 2], bz = p[i + 3], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az)));
+      for (let k = i === 0 ? 0 : 1; k <= n; k++) {
+        const x = ax + ((bx - ax) * k) / n, z = az + ((bz - az) * k) / n;
+        if (blocked(x, z, r.w, !!r.b2)) { cut = true; if (cur.length) { pieces.push(cur); cur = []; } continue; }
+        // keep the map's own points (and the ends of a run), not every meter
+        if (k === n || k === 0 || !cur.length) cur.push(x, z);
+        else if (blocked(ax + ((bx - ax) * (k + 1)) / n, az + ((bz - az) * (k + 1)) / n, r.w, !!r.b2)) cur.push(x, z);
+      }
+    }
+    if (cur.length) pieces.push(cur);
+    if (!cut) continue;
+    const len = (q: number[]) => { let L = 0; for (let i = 2; i < q.length; i += 2) L += Math.hypot(q[i] - q[i - 2], q[i + 1] - q[i - 1]); return L; };
+    const keep = pieces.filter((q) => q.length >= 4 && len(q) >= 3);
+    if (!keep.length) continue; // all of it is under the ramp: nothing sensible to leave, so leave it be
+    const node = (x: number, z: number) => { D.nodes.push(x, z); return D.nodes.length / 2 - 1; };
+    const ends = (q: number[]) => {
+      const a = q[0] === p[0] && q[1] === p[1] ? r.a : node(q[0], q[1]);
+      const b = q[q.length - 2] === p[p.length - 2] && q[q.length - 1] === p[p.length - 1] ? r.b : node(q[q.length - 2], q[q.length - 1]);
+      return { a, b };
+    };
+    keep.forEach((q, k) => { const e = ends(q); if (k === 0) Object.assign(r, { p: q, ...e }); else D.roads.push({ ...r, p: q, ...e }); });
+  }
+}
+
 /** near enough to the bridge that its traffic counts (the turnaround at the ramp's foot swings out past the deck) */
 export function nearBridge(x: number, z: number) { const [s, u] = toSU(x, z); return s > -40 && s < END + 5 && Math.abs(u) < HW + 20; }
 /** a spot between the parapets, where someone getting out of a car up on the deck can stand */
