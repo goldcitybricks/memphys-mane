@@ -29,6 +29,7 @@ export interface ExHost {
   spend(n: number): boolean;
   tier(at: number, fresh: boolean): void;
   knowTier(unlock: string | undefined, fresh: boolean): void;
+  unlocked?(u: string, fresh: boolean): void; // a permanent unlock switched on (exclusive rides)
   teleport(x: number, z: number): void;
   changed(): void; // a count on the HUD moved
   openPanel(): HTMLElement; // pauses and shows the menu's exploration page
@@ -112,11 +113,11 @@ export class Explore {
     if (!this.jumpDone(i)) this.notify('UNIQUE STUNT JUMP', JUMPS[i].name, '#ff9a3a', 1600);
   }
   // ...and came down. Returns a line for the landing toast (or '' if the jump was already done and nothing changed)
-  jumpLand(i: number, dist: number, air: number) {
+  jumpLand(i: number, dist: number, air: number, height = 0) {
     const e = JUMPS[i]; if (!e) return '';
     const st = this.jumpStats;
     st.best[e.id] = Math.max(st.best[e.id] ?? 0, Math.round(dist));
-    st.bestAir = Math.max(st.bestAir, +air.toFixed(1)); st.bestDist = Math.max(st.bestDist, Math.round(dist));
+    st.bestAir = Math.max(st.bestAir, +air.toFixed(1)); st.bestDist = Math.max(st.bestDist, Math.round(dist)); st.bestHeight = Math.max(st.bestHeight ?? 0, +height.toFixed(1));
     const j = judge(i, dist, air);
     if (!j.ok) {
       if (this.jumpDone(i)) { this.host.write(); return ''; }
@@ -125,14 +126,15 @@ export class Explore {
       this.notify('STUNT FAILED', `${e.name} · ${j.why}`, '#ff6a5a', 2400);
       return `UNIQUE JUMP MISSED: ${j.why}`;
     }
+    st.landed = (st.landed ?? 0) + 1;
     if (!mark(this.ex, 'J', e.id)) { this.host.write(); return ''; }
     const n = this.ex.found.J.length;
     let paid = 0;
     if (claim(this.ex, `jump:${e.id}`)) { paid = jumpPay(n); this.host.pay(paid); addMoney(this.ex, 'jumps', paid); }
     Sound.jingle('stunt', 0.7);
-    this.notify('UNIQUE STUNT BONUS!', `${e.name} · ${n}/${JUMPS.length}${paid ? ` · +$${paid.toLocaleString()}` : ''}`, '#ff9a3a', 3200);
+    this.notify('UNIQUE STUNT JUMP COMPLETED!', `${e.name} · ${n}/${JUMPS.length}${paid ? ` · +$${paid.toLocaleString()}` : ''}`, '#ff9a3a', 3200);
     if (n >= JUMPS.length && claim(this.ex, 'jump:all')) {
-      this.host.pay(JUMP_ALL); addMoney(this.ex, 'jumps', JUMP_ALL); achieve(this.ex, 'KING OF THE BLUFF');
+      this.host.pay(JUMP_ALL); addMoney(this.ex, 'jumps', JUMP_ALL); achieve(this.ex, 'KING OF THE BLUFF'); unlock(this.ex, 'veh:bluff-king'); this.host.unlocked?.('veh:bluff-king', true);
       Sound.jingle('milestone', 0.6);
       this.notify('KING OF THE BLUFF', `ALL ${JUMPS.length} UNIQUE STUNT JUMPS · +$${JUMP_ALL.toLocaleString()}`, '#ffd84a', 4200);
     }
@@ -303,7 +305,7 @@ export class Explore {
       album: () => this.openAlbum(),
       journal: () => this.openJournal(),
       // land jump i as if it had been flown: dist meters, air seconds
-      jump: (i: number, dist: number, air: number) => { this.jumpTry(i); return this.jumpLand(i, dist, air); },
+      jump: (i: number, dist: number, air: number, h = 3) => { this.jumpTry(i); return this.jumpLand(i, dist, air, h); },
       jumps: () => JSON.parse(JSON.stringify(this.jumpStats)) as JumpStats,
       buy: (id: string) => { const c = CARDS.find((q) => q.id === id); return !!c && this.buy(this.merchants[0], id, Math.round(c.value * CARD_ECON.buyMult)); },
       stock: () => this.stockNow(this.merchants[0]),

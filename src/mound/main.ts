@@ -105,7 +105,7 @@ interface Veh {
   model: CarModel; x: number; z: number; yaw: number; v: number; steer: number; roll: number; pitch: number; name: string; home: boolean; taken: number;
   lat: number; dmg: number; flat: number; door: THREE.Group; doorT: number; doorOpen: number; paint: THREE.MeshStandardMaterial | null; paintBase: THREE.Color; smokeT: number; dead: boolean;
   // off a stunt ramp: height, climb speed, in the air, air time, where you took off
-  y: number; vy: number; air: boolean; airT: number; climb: number; launch: { x: number; z: number; ramp: number } | null;
+  y: number; vy: number; air: boolean; airT: number; climb: number; launch: { x: number; z: number; ramp: number; peak?: number } | null;
   // Engine 9: the roof cannon and the light bar
   cannon?: THREE.Object3D; lights?: THREE.MeshBasicMaterial[]; sirenOn?: boolean;
   // the Porchlight's hydraulics: how high the front and the back sit, and how fast they're moving
@@ -2166,7 +2166,7 @@ async function boot() {
     if (unlockedRides.has(id) || !SPEC.get(id)) return;
     const h = homes.find((q) => save.owned.includes(q.id)); if (!h) return;
     unlockedRides.add(id);
-    const yaw = bayYaw(h.bay), off = id === 'velari' ? 8 : 15;
+    const yaw = bayYaw(h.bay), off = id === 'velari' ? 8 : id === 'bluff-v8' ? 22 : 15;
     const v = rosterVeh(id, h.bay.x + Math.sin(yaw) * off, h.bay.z + Math.cos(yaw) * off, yaw, body);
     v.name = name; v.home = false;
   }
@@ -2198,7 +2198,9 @@ async function boot() {
     blue.paintBase.set(c);
   }
   const vinylHave = () => explore?.vinylCount ?? 0;
-  const homeRewards = () => { for (const r of CAN_REWARDS) if (vinylHave() >= r.at) canReward(r, false); };
+  const homeRewards = () => { for (const r of CAN_REWARDS) if (vinylHave() >= r.at) canReward(r, false); if (explore?.ex.unlocks.includes('veh:bluff-king')) exUnlock('veh:bluff-king'); };
+  // the exploration layer's exclusive rides: all 36 Unique Stunt Jumps park the King of the Bluff V8 at your place
+  function exUnlock(u: string) { if (u === 'veh:bluff-king') parkUnlock('bluff-v8', '#7a1020', 'KING OF THE BLUFF V8'); }
 
   // ---------- stunt ramps: hit one fast, fly, land it. Each spot pays once more the first time you clear it.
   for (const r of RAMPS) scene.add(makeRamp(r));
@@ -2207,7 +2209,7 @@ async function boot() {
     if (!L) return;
     const dist = Math.hypot(car.x - L.x, car.z - L.z), air = car.airT;
     // a Unique Stunt Jump (real map): judged and paid by the exploration layer, even when it falls short
-    const unique = REAL && L.ramp >= 0 && explore ? explore.jumpLand(L.ramp, dist, air) : '';
+    const unique = REAL && L.ramp >= 0 && explore ? explore.jumpLand(L.ramp, dist, air, L.peak ?? 0) : '';
     if (air < 0.5 || dist < 8) return;
     const clean = hardness < 13 && Math.abs(car.lat) < 4;
     let bonus = Math.round(dist * 1.5 + air * 30);
@@ -2294,6 +2296,7 @@ async function boot() {
       pay: (n) => { save.cash += n; save.earned += n; },
       spend: (n) => { if (save.cash < n) return false; save.cash -= n; writeSave(save); return true; },
       sidewalk: (x, z) => realTraffic ? realTraffic.sidewalkAt(x, z) : { x, z },
+      unlocked: (u) => exUnlock(u),
       knowTier: (u) => { if (u === 'livery:aquifer' && !save.goldBlue) paintAquifer(); stats(); },
       openPanel: () => {
         if (!paused) openMenu();
@@ -3287,7 +3290,7 @@ async function boot() {
     const t = Math.floor(save.played), hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60);
     const rows: [string, string][] = [
       ['TIME IN THE CITY', `${hh}H ${String(mm).padStart(2, '0')}M`], ['WALKED', `${(save.walked / 1609).toFixed(1)} MI`], ['DROVE', `${(save.drove / 1609).toFixed(1)} MI`],
-      ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['RIDES LIST', `${save.driven.filter((d) => COLLECTIBLE.some((c) => c.id === d)).length}/${COLLECTIBLE.length}`], ['VINYL RECORDS', `${explore?.vinylCount ?? 0}/${VINYL.length}`], ['AQUIFER CARDS', `${explore?.cardCount ?? 0}/50`], ['KNOWLEDGE', `${Math.round(((explore?.cardCount ?? 0) / 50) * 100)}%`], ['HISTORICAL MARKERS', `${explore?.markerCount ?? 0}/${explore?.markers.length ?? 0}`], ...((REAL ? [['UNIQUE STUNT JUMPS', `${explore?.jumpCount ?? 0}/${RAMPS.length}`], ['STUNT TRIES / MISSES', `${explore?.jumpStats.tries ?? 0} / ${explore?.jumpStats.fails ?? 0}`]] : [['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`]]) as [string, string][]), ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)], ['TIPS PICKED UP', `$${save.tips}`], ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`],
+      ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['RIDES LIST', `${save.driven.filter((d) => COLLECTIBLE.some((c) => c.id === d)).length}/${COLLECTIBLE.length}`], ['VINYL RECORDS', `${explore?.vinylCount ?? 0}/${VINYL.length}`], ['AQUIFER CARDS', `${explore?.cardCount ?? 0}/50`], ['KNOWLEDGE', `${Math.round(((explore?.cardCount ?? 0) / 50) * 100)}%`], ['HISTORICAL MARKERS', `${explore?.markerCount ?? 0}/${explore?.markers.length ?? 0}`], ...((REAL ? [['UNIQUE STUNT JUMPS', `${explore?.jumpCount ?? 0}/${RAMPS.length}`], ['STUNT TRIES / MISSES', `${explore?.jumpStats.tries ?? 0} / ${explore?.jumpStats.fails ?? 0}`], ['STUNT BESTS', `${explore?.jumpStats.bestDist ?? 0} M · ${explore?.jumpStats.bestHeight ?? 0} M UP · ${explore?.jumpStats.bestAir ?? 0} S`], ['STUNT MONEY', `$${(explore?.ex.money.jumps ?? 0).toLocaleString()}`]] : [['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`]]) as [string, string][]), ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)], ['TIPS PICKED UP', `$${save.tips}`], ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`],
       ['RIB RUNS', String(save.runs)], ['BEST RIB RUN', `$${save.bestRun}`], ['BEST SKATE JAM', save.bestJam.toLocaleString()], ['BEST COMBO', save.bestCombo.toLocaleString()],
       ['HIGHEST HEAT', String(save.maxHeat)], ['TIMES WRITTEN UP', String(save.writeups)], ['CAR WASHES', String(save.washes)],
       ['PLACES OWNED', `${homes.filter((h) => save.owned.includes(h.id)).length}/${homes.length}`], ['CASH EARNED', `$${save.earned}`], ['CASH ON HAND', `$${save.cash}`],
@@ -4511,6 +4514,7 @@ async function boot() {
     if (!boat && !car.air && g > car.y + 0.6) { car.x = ox; car.z = oz; hit = true; side = 1; g = groundAt(ox, oz); }
     if (car.air) {
       car.vy -= 15 * dt; car.y += car.vy * dt; car.airT += dt;
+      if (car.launch) car.launch.peak = Math.max(car.launch.peak ?? 0, car.y - g);
       if (car.y <= g) {
         const hard = -car.vy;
         car.y = g; car.air = false; car.vy = 0;

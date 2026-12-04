@@ -183,7 +183,7 @@ const pc1 = await ex(() => window.__mound.save.cash);
 let expect = 0;
 for (let i = 0; i < 36; i++) { const done = await ex((i) => window.__mound.explore.jumpDone(i), i); if (!done) { expect += 500 * ((await ex(() => window.__dev.ex.save().found.J.length)) + 1); await ex((i) => window.__dev.ex.jump(i, 60, 2.5), i); } }
 const sj = await ex(() => window.__dev.ex.save());
-ok(sj.found.J.length === 36 && sj.ach.includes('KING OF THE BLUFF'), 'all 36: KING OF THE BLUFF');
+ok(sj.found.J.length === 36 && sj.ach.includes('KING OF THE BLUFF') && sj.unlocks.includes('veh:bluff-king'), 'all 36: KING OF THE BLUFF + the King of the Bluff V8');
 ok((await ex(() => window.__mound.save.cash)) === pc1 + expect + 100000, `escalating pay + $100,000 (got ${(await ex(() => window.__mound.save.cash)) - pc1})`);
 const pc2 = await ex(() => window.__mound.save.cash);
 await boot(undefined);
