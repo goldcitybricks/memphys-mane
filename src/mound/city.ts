@@ -53,7 +53,8 @@ export function makeMedics(): Rig3 {
 }
 export function flash(lights: THREE.MeshBasicMaterial[], on: boolean, t: number) {
   const ph = Math.floor(t / 160) % 2;
-  lights.forEach((m, i) => m.color.set(on && i === ph ? m.userData.c : '#2a1a1e'));
+  // (a light with no lit color of its own flashes red on the left, blue on the right, so a bar can never go dark with the sirens on)
+  lights.forEach((m, i) => m.color.set(on && i === ph ? (m.userData.c as string | undefined) ?? (i ? '#2a6aff' : '#ff2a2a') : '#2a1a1e'));
 }
 
 interface Truck extends Rig3 { kind: CallKind; x: number; z: number; yaw: number; v: number; path: { x: number; z: number }[]; pathAt: number; parked: boolean; leaving: boolean; crew: Rig; crewOut: number }

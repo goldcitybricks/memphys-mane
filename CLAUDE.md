@@ -28,6 +28,7 @@ Pointers, not prose. Find the system here, open only those files. Line numbers a
 `main.ts` (~5150 lines) is one `boot()` closure. Section headers are `// ---------- name`; grep them. Main loop: `frame()` ~775, `step()` ~799 (calls every `*Step`).
 
 **Heat / wanted / police**
+- Siren light bars: `flash` in city.ts (needs each light's `userData.c`); any vehicle with `sirenOn` flashes from main.ts `step()`.
 - `heat.ts`: `Heat` class (`add`, `drop`, `spawn`, `roadblock`, `update`, `stepOfficer`, `drive`), `route`/`nearestRoad` (police routing), `HEAT_MAX`, `HEAT_TITLES`.
 - Siren vehicles (police units + `city.ts` fire/EMS trucks) share `alongPath` (follow the route's line) and `giveWay` (brake/ease around traffic) in heat.ts; routes from `RealTraffic.path(..., yaw)` keep the way they're facing. Police count as sirens for traffic (main.ts `traffic.update`). Test: `node tools/mound/check-responders.mjs [sec] [--drive] [--fps=30|uneven]` (uses `?dev` `ff`/`heatU`/`services`).
 - main.ts: `addHeat` ~1630, `writtenUp`, `startBust`/`bustStep` (arrest) ~1660, `startDry`/`dryStep` (DEHYDRATED respawn) ~1767, `heatHud`/`heatStep` ~1875, `takeCruiser` ~4182, respawn spots "where you come to" ~1335.
@@ -39,7 +40,7 @@ Pointers, not prose. Find the system here, open only those files. Line numbers a
 
 **Trucks, trains, trolley, bus, services**
 - `bridgetraffic.ts` (I-40 bridge semis/box trucks, `SEMI_DOOR_Z`), `trains.ts` (freight on OSM rails), `city.ts` (`Services`: fire/EMS calls, `dispatch`).
-- main.ts: `trainStep` ~2728, `trolleyStep` ~2753, City Loop bus `startLoop`/`loopStep` ~2828, taxi/shuttle fares `startFare`/`fareStep` ~2500, RC `launchRC` ~2595, `stage3cStep` ~2822 (ride jobs).
+- main.ts: `trainStep` ~2860, `trolleyStep` ~2900 (stops body-to-body for anything ahead; pushes people/crews/police out of its body; always one of `realTraffic.solids`; long vehicles get a row of bump circles in `driveCar`; test `node tools/mound/check-trolley.mjs [sec]`), City Loop bus `startLoop`/`loopStep` ~2828, taxi/shuttle fares `startFare`/`fareStep` ~2500, RC `launchRC` ~2595, `stage3cStep` ~2822 (ride jobs).
 
 **Combat, weapons, Mane animation**
 - `hands.ts`: `ManeMoves` (punch, bat, chop, kick-downed), `swimSurge`/`poseSwim`, `BAT_DUR`/`KICK_DUR`. `blasters.ts`: `BLASTERS`, `AMMO`, `makeBlaster`, `holdInHand`, `Water`, `WetHit`.

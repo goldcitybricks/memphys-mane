@@ -200,7 +200,8 @@ export class Heat {
     const base = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.26), lam('#1a1a22')); bar.add(base);
     const lights: THREE.MeshBasicMaterial[] = [];
     for (const [sx, c] of [[-0.32, kind === 'guard' ? '#ffb020' : '#ff2a2a'], [0.32, '#2a6aff']] as const) {
-      const m = new THREE.MeshBasicMaterial({ color: c, toneMapped: false });
+      // (userData.c is its lit color: city.ts flash() needs it once Mane takes the car and runs the sirens himself)
+      const m = new THREE.MeshBasicMaterial({ color: c, toneMapped: false }); m.userData.c = c;
       const l = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.12, 0.22), m); l.position.set(sx, 0.09, 0); bar.add(l); lights.push(m);
     }
     bar.position.set(0, P + 0.06, kind === 'hauler' ? model.length / 2 - 1.1 : 0);
