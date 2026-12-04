@@ -169,7 +169,7 @@ type FacKind = 'brick' | 'stucco' | 'glass' | 'siding';
 // ---------- street furniture (the 2027 look), every district its own way (streetprops.ts FURNITURE): trash cans,
 // meters, bike racks and benches are soft (a ride knocks them over: streetprops.ts StreetBatch); planters stay solid
 // and go in the chunk's prop mesh
-const PLANTER = col('#b8b2a6'), SHRUB = col('#3e6a2c'), BLOOM = col('#c84a6a');
+const PLANTER = col('#97928a'), PLANTER_RIM = col('#a7a298'), SOIL = col('#3a2c22');
 type SpotTest = (x: number, z: number) => boolean;
 // a chunk going away: free its own meshes; the street furniture's models are shared (only its copies' buffers go)
 function dropMesh(o: THREE.Object3D) {
@@ -177,8 +177,9 @@ function dropMesh(o: THREE.Object3D) {
   if (o.userData.shared) (o as THREE.InstancedMesh).dispose();
   else if (me.isMesh || (o as THREE.LineSegments).isLineSegments) me.geometry.dispose();
 }
+type Shrub = { x: number; y: number; z: number; yaw: number; v: number };
 function dressStreet(G: Geo, S: StreetBatch, F: Furniture, x: number, z: number, ux: number, uz: number, ox: number, oz: number, yaw: number, n: number, k: number,
-  was: SpotTest, free: (x: number, z: number, r: number) => boolean, held: (x: number, z: number, r: number) => void) {
+  was: SpotTest, free: (x: number, z: number, r: number) => boolean, held: (x: number, z: number, r: number) => void, shrubs: Shrub[]) {
   // along: meters along the street from the lamp; back: meters from the lamp's curb line toward the buildings
   const at = (along: number, back: number): [number, number] => [x + ux * along - ox * back, z + uz * along - oz * back];
   const ok = (p: [number, number], r: number) => S.had(p[0], p[1]) || was(p[0], p[1]) || free(p[0], p[1], r);
@@ -189,8 +190,10 @@ function dressStreet(G: Geo, S: StreetBatch, F: Furniture, x: number, z: number,
   if (k <= 3 && every(F.racks, 1)) { const p = at(-4.5, 0.4); if (ok(p, 0.9)) S.add('rack', p[0], p[1], syaw); }
   if (k <= 3 && every(F.benches, 2)) { const p = at(5, 0.9); if (ok(p, 1.1)) S.add('bench', p[0], p[1], syaw); }
   if (k <= 3 && every(F.planters, 3)) { const p = at(-8.5, 0.5); if (ok(p, 0.8)) {
-    G.box(p[0], 0, p[1], 1.0, 0.55, 1.0, yaw, PLANTER); G.cyl(p[0], 0.55, p[1], 0.42, 0.18, 8, SHRUB, 0.42);
-    for (let f = 0; f < 3; f++) G.cyl(p[0] + Math.cos(f * 2.1 + n) * 0.25, 0.7, p[1] + Math.sin(f * 2.1 + n) * 0.25, 0.09, 0.08, 5, BLOOM, 0.06);
+    // a cast-concrete box with a lip, dark soil, and a real bush in it (trees.ts bakeShrubs: the trees' leaf photos)
+    G.box(p[0], 0, p[1], 1.0, 0.5, 1.0, yaw, PLANTER); G.box(p[0], 0.5, p[1], 1.08, 0.07, 1.08, yaw, PLANTER_RIM);
+    G.box(p[0], 0.45, p[1], 0.86, 0.1, 0.86, yaw, SOIL);
+    shrubs.push({ x: p[0], y: 0.55, z: p[1], yaw: n * 1.7, v: ((n % 7) + 7) % 7 });
     held(p[0], p[1], 0.7);
   } }
 }
@@ -1117,7 +1120,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     // street lamps: both sides of the big streets (staggered), one side of the neighborhood ones
     if (b) {
       const L = { pole: new Geo(), head: new Geo(), pool: new Geo(), prop: new Geo() }, POLE = col('#5e6066');
-      const SB = new StreetBatch(C);
+      const SB = new StreetBatch(C), shrubs: Shrub[] = [];
       const WOOD = col('#6a5440'), BIN = col('#2f5a3a'), BINLID = col('#24442c'), MAIL = col('#2a4a8a'), GLASS = col('#a8c0d0'), BENCH = col('#4a4a50');
       const NEWS = [col('#c8282e'), col('#e8e0d0'), col('#2a6aa8'), col('#e8b828')];
       const wires: number[] = [];
@@ -1150,7 +1153,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
             // Downtown's sidewalks (the 2027 look): the black slatted cans, parking meters at the curb, bike racks,
             // benches and concrete planters, the way the Downtown Memphis streets are furnished
             const dt = !OLD_LOOK;
-            if (dt) dressStreet(L.prop, SB, FURNITURE[kitCity.areaAt(x, z).district], x, z, ux, uz, ox, oz, yaw, n, r.k, was, free, held);
+            if (dt) dressStreet(L.prop, SB, FURNITURE[kitCity.areaAt(x, z).district], x, z, ux, uz, ox, oz, yaw, n, r.k, was, free, held, shrubs);
             // the sidewalk things around a lamp on the bigger streets: a trash can, a corner of mailbox and news boxes, a bus stop
             if (r.k <= 3) {
               const at = (along: number, back: number): [number, number] => [x + ux * along - ox * back, z + uz * along - oz * back];
@@ -1202,6 +1205,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
         }
       }
       if (!L.prop.empty) g.add(L.prop.build(propMat, !lowSpec));
+      { const sh = kit.bakeShrubs(shrubs); if (sh) g.add(sh); }
       for (const im of SB.build(!lowSpec)) g.add(im);
       if (wires.length) { const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3)); g.add(new THREE.LineSegments(wg, wireMat)); }
       if (!L.pole.empty) { g.add(L.pole.build(lampPoleMat, !lowSpec)); g.add(L.head.build(lampHeadMat)); const pm = L.pool.build(lampPoolMat); pm.renderOrder = 2; pm.receiveShadow = false; g.add(pm); }
