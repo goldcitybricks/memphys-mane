@@ -2,7 +2,11 @@
 import * as THREE from 'three';
 import type { Rig } from './models';
 
-interface Wet { rig: Rig; level: number; mats: { m: THREE.MeshStandardMaterial; c: THREE.Color; r: number }[]; dripT: number }
+// a street person's body material (humans.ts) draws their clothes in its shader from per-person colors: it is theirs
+// alone already, and a clone would drop the shader (and the clothes with it), so their cloth colors go darker instead
+type Cloth = Record<string, { value: THREE.Color }>;
+const CLOTH = ['uTopC', 'uArmC', 'uBotC', 'uShoeC', 'uAccC'];
+interface Wet { rig: Rig; level: number; mats: { m: THREE.MeshStandardMaterial; c: THREE.Color; r: number }[]; cloth: { u: Cloth; c: THREE.Color[] }[]; dripT: number }
 const MAX_DRIPS = 160;
 
 export class WetLook {
@@ -20,17 +24,19 @@ export class WetLook {
     let w = this.wet.get(rig);
     if (!w) {
       // each person gets their own copy of their materials, so darkening them doesn't touch anyone else
-      const mats: Wet['mats'] = [];
+      const mats: Wet['mats'] = [], cloth: Wet['cloth'] = [];
       rig.root.traverse((o) => {
         const mesh = o as THREE.Mesh; if (!mesh.isMesh) return;
         const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         const copy = list.map((m) => {
           if (!(m instanceof THREE.MeshStandardMaterial)) return m;
+          const u = m.userData.u as Cloth | undefined;
+          if (u?.uTopC) { cloth.push({ u, c: CLOTH.map((k) => u[k].value.clone()) }); return m; }
           const c = m.clone(); mats.push({ m: c, c: m.color.clone(), r: m.roughness }); return c;
         });
         mesh.material = Array.isArray(mesh.material) ? copy : copy[0];
       });
-      w = { rig, level: 0, mats, dripT: 0 }; this.wet.set(rig, w);
+      w = { rig, level: 0, mats, cloth, dripT: 0 }; this.wet.set(rig, w);
     }
     w.level = 1;
   }
@@ -41,6 +47,7 @@ export class WetLook {
       w.level = Math.max(0, w.level - dt / 16); // dries off over about 16 seconds
       const k = w.level;
       for (const { m, c, r } of w.mats) { m.color.copy(c).multiplyScalar(1 - 0.4 * k); m.roughness = r * (1 - k) + 0.18 * k; }
+      for (const { u, c } of w.cloth) CLOTH.forEach((key, i) => u[key].value.copy(c[i]).multiplyScalar(1 - 0.4 * k));
       // drips off the clothes, more while they're soaked through
       w.dripT -= dt;
       if (w.rig.root.visible && w.dripT <= 0 && this.d.length < MAX_DRIPS) {
