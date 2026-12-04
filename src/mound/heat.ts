@@ -25,6 +25,7 @@ export interface Unit {
   lights: THREE.MeshBasicMaterial[]; officer: Officer | null; parked: boolean; born: number; spray: number; leave: boolean;
   path: { x: number; z: number }[]; pathAt: number;
   near?: boolean;
+  bumpT?: number; // when your car last knocked its speed down (a hit, not every frame of a touch)
   seeT?: number; // how long the line to you has been clear (+) or blocked (-): a pole or a corner flicking it doesn't flip the plan
   revN?: number; // times it's had to back up and try again // close enough to drive straight at you (with some give, so it doesn't flip back and forth)
 }
@@ -478,8 +479,10 @@ export class Heat {
       // close to you on foot: ease down and pull up so the officer can get out
       want = Math.min(0.4, Math.max(0, (d - 14) / 6) * 0.4);
     } else {
-      // on your bumper: ease off and box you in instead of ramming into you over and over
-      want = Math.min(1, Math.max(0.15, (d - 5) / 6));
+      // on your bumper: ease off and box you in instead of ramming into you over and over. It eases all the way down
+      // (a floor of 15% kept it creeping into your car: your bumper stopped it dead, it pulled up again, stopped dead,
+      // the pulsing in a chase)
+      want = Math.min(1, Math.max(0, (d - 5.5) / 6));
     }
     // another unit right ahead going the same way: fall in behind it instead of driving into it and getting
     // shoved back every frame (a shudder in place)
@@ -522,7 +525,8 @@ export class Heat {
       }
     }
     // and out of the traffic: a car in our lane ahead is braked for, not driven into; one that's touching is eased off
-    const way = giveWay(u, u.model.length, u.model.width, s.obstacles, dt);
+    // your car counts as traffic too: braked for dead ahead, eased off when touching, never driven into
+    const way = giveWay(u, u.model.length, u.model.width, s.inCar ? [...s.obstacles, { x: s.x, z: s.z }] : s.obstacles, dt);
     if (way === 'touch') hit = true;
     u.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, u.x)); u.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, u.z));
     if (hit) u.v *= Math.exp(-dt * 10); // contact bleeds speed off over time, not 40% a frame (a stop-go stutter)
