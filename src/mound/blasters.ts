@@ -272,6 +272,8 @@ export class Water {
       this.drops.push({ x: x + Math.cos(a) * 0.08, y, z: z + Math.sin(a) * 0.08, vx: Math.cos(a) * sp, vy: up * (0.8 + Math.random() * 0.3), vz: Math.sin(a) * sp, life: 2.4, size, ball: false, mist: true });
     }
   }
+  // standing on a wet spot (a splash, a stream that hit the street)
+  wetAt(x: number, z: number) { for (const s of this.spotLife) if ((s.x - x) ** 2 + (s.z - z) ** 2 < s.s * s.s * 0.6 && s.t > 1) return true; return false; }
   // a wet spot on the ground, as if water landed there
   wetSpot(x: number, z: number, s: number, y = 0) { this.wet(x, y, z, s); }
   // a drop stopped by a wall, a pole or a tree (not by anybody): main.ts leaves marks on bark

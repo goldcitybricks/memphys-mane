@@ -30,6 +30,7 @@ import { SKY, makeSkyShow, sunDir, moonDir, moonPhase, moonLit, MOON_FIX } from 
 import { setTreeLook } from './trees';
 import { trashModels, lidModel, furnitureNear, HYDRANTS, plankModel, plankMaterial } from './streetprops';
 import { Litter, type Gust } from './litter';
+import { WetPrints } from './wetprints';
 import { GradeShader, makeWeatherSky } from './look';
 import { setLean } from './lean';
 import { setPaintScale } from './orangemound';
@@ -319,6 +320,8 @@ async function boot() {
   const water = new Water(scene, lowSpec);
   // newspapers and leaves in the gutters and on the sidewalks, blown about by fast cars (litter.ts). Real map only:
   // it lays them along the streets
+  // pools under anyone knocked out, Mane's wet footprints, damp tire tracks (wetprints.ts; wetStep)
+  const wetPrints = new WetPrints(scene, lowSpec);
   const streetLitter = realTraffic ? new Litter(scene, lowSpec, (cx, cz, r0, r1) => realTraffic.curbSpot(cx, cz, r0, r1, -1.4 + Math.random() * 3.6), curbY) : null;
   const waterStop = { x: 0, y: 0, z: 0, r: 0.5, h: 1.5 };
   const wetLook = new WetLook(scene);
@@ -525,6 +528,7 @@ async function boot() {
     // street details: litter in the air, a hydrant gushing, bark marks; knock a prop over at a spot
     get litterFlying() { return streetLitter?.flying ?? -1; }, geyser: (x: number, z: number) => startGeyser(x, z), get geysers() { return geysers.length; }, get barks() { return barks.length; },
     breakAt: (x: number, z: number, r = 1) => breakNear(x, z, r, true, 1, 0), get litterAt() { return streetLitter?.where() ?? []; },
+    get wetness() { return { pools: wetPrints.poolCount, prints: wetPrints.printCount, feet: feetWet }; }, pool: (x: number, z: number, r = 1.2) => wetPrints.pool(null, x, z, groundAtCurb(x, z), r), poolOf: (k: object) => wetPrints.poolSize(k), get steps() { return wetPrints.stepList; }, wp: wetPrints,
     squirt: (x: number, y: number, z: number, dx: number, dy: number, dz: number, n = 30, ball = false) => { for (let k = 0; k < n; k++) water.shoot(x, y, z, dx, dy, dz, 16, { ball }); },
     trees: (x: number, z: number, r: number) => C.circles.filter((c) => c.tree !== undefined && Math.hypot(c.x - x, c.z - z) < r).map((c) => ({ x: c.x, z: c.z, r: c.tree })),
     hydrants: (x: number, z: number, r: number) => HYDRANTS.filter((h) => Math.hypot(h.x - x, h.z - z) < r).map((h) => ({ x: h.x, z: h.z, hit: !!h.hit })),
@@ -1287,7 +1291,7 @@ async function boot() {
     waterStop.x = mode === 'car' ? cur.x : P.x; waterStop.z = mode === 'car' ? cur.z : P.z; waterStop.y = mode === 'car' ? cur.y : P.y + (swimming ? 0.7 : 0);
     waterStop.r = mode === 'car' ? Math.max(1.1, cur.model.width * 0.6) : 0.5; waterStop.h = mode === 'car' ? 2 : 1.5;
     water.update(dt, C, wetHit, waterStop);
-    litterStep(dt); geyserStep(dt); barkStep(dt);
+    litterStep(dt); geyserStep(dt); barkStep(dt); wetStep(dt);
 
     // smoke
     for (const s of smoke) {
@@ -4499,7 +4503,9 @@ async function boot() {
     explore?.mayhemSoak(p);
     wetLook.soak(p.rig); // dark, shiny clothes and drips, drying off over the next 16 seconds or so
     // down already: the stream keeps them there (and jolts them), a splash keeps them there longer
+    water.splashAt(p.x, 1.1, p.z, burst ? 10 : 3); // drops flying off them
     if (p.down > 0) {
+      downPool(p, p.x, p.z, burst ? 0.4 : 0.08); // keep soaking them and the pool spreads
       traffic.pile(p, burst ? 2.2 : 0.7);
       const now = performance.now();
       if ((soakSaid.get(p) ?? 0) < now) { soakSaid.set(p, now + 2200); addHeat(0.5); say('', DOWN_GROAN[Math.floor(Math.random() * DOWN_GROAN.length)], () => new THREE.Vector3(p.x, 1.4, p.z), 1200); }
@@ -4811,6 +4817,52 @@ async function boot() {
       }
       if (g.snd <= 0 && d < 40) { g.snd = 0.7; Sound.sfx('spray', 0.35 * k * (1 - d / 40), 0.8); }
     }
+  }
+  // ---------- water pooling under whoever's lying knocked out (growing while they lie there, faster while you keep
+  // soaking them), Mane's wet footprints after he steps in it (fainter every step), and damp tracks off any tire that
+  // rolls through a pool
+  let feetWet = 0, stepAcc = 0, footSide = 1, lastFX = NaN, lastFZ = NaN;
+  const tireWet = new WeakMap<object, { x: number; z: number; wet: number }>();
+  const groundAtCurb = (x: number, z: number) => curbY(x, z) + 0.025;
+  function downPool(key: object, x: number, z: number, grow: number) { wetPrints.pool(key, x, z, groundAtCurb(x, z), grow, grow > 0.05 ? 1.7 : 1.0); }
+  function wetStep(dt: number) {
+    const cx = mode === 'car' ? cur.x : P.x, cz = mode === 'car' ? cur.z : P.z;
+    for (const p of traffic.peds) if (p.down > 0 && p.rig.root.visible && Math.abs(p.x - cx) < 80 && Math.abs(p.z - cz) < 80) downPool(p, p.x, p.z, dt * 0.06);
+    for (const o of heat.officers) if (o.down > 0 && Math.abs(o.x - cx) < 80 && Math.abs(o.z - cz) < 80) downPool(o, o.x, o.z, dt * 0.06);
+    // Mane's feet: wet from a pool, a splash on the street, a gushing hydrant, or a swim
+    if (mode === 'foot') {
+      if (swimming) feetWet = 12;
+      else if (wetPrints.wetAt(P.x, P.z) > 0.3 || water.wetAt(P.x, P.z) || geysers.some((g) => Math.hypot(g.x - P.x, g.z - P.z) < 2.5)) feetWet = 10;
+      const moved = Number.isNaN(lastFX) ? 0 : Math.hypot(P.x - lastFX, P.z - lastFZ);
+      if (moved < 3 && P.grounded && !swimming) stepAcc += moved;
+      if (stepAcc > 0.7) {
+        stepAcc = 0; footSide = -footSide;
+        if (feetWet > 0) {
+          const yw = Math.atan2(P.vx, P.vz) || P.yaw, sx = Math.cos(yw) * 0.13 * footSide, sz = -Math.sin(yw) * 0.13 * footSide;
+          wetPrints.step(P.x + sx, groundAtCurb(P.x + sx, P.z + sz), P.z + sz, yw, 0.3 + 0.7 * Math.min(1, feetWet / 10));
+          feetWet--;
+        }
+      }
+    }
+    lastFX = P.x; lastFZ = P.z;
+    // tires through a pool: the rear wheels lay down two damp stripes for 25 m or so, fading
+    if (wetPrints.poolCount || mode === 'car') {
+      const rides: { o: object; x: number; z: number; yaw: number; L: number; W: number }[] = [];
+      if (mode === 'car' && !isBoat(cur.model.style.kind) && cur.y < 2) rides.push({ o: cur, x: cur.x, z: cur.z, yaw: cur.yaw, L: cur.model.length, W: cur.model.width });
+      if (wetPrints.poolCount) for (const c of traffic.cars) if (Math.abs(c.x - cx) < 50 && Math.abs(c.z - cz) < 50) rides.push({ o: c, x: c.x, z: c.z, yaw: c.yaw, L: c.model.length, W: c.model.width });
+      for (const r of rides) {
+        let w = tireWet.get(r.o);
+        if (wetPrints.wetAt(r.x, r.z) > 0.3 || wetPrints.wetAt(r.x - Math.sin(r.yaw) * r.L * 0.3, r.z - Math.cos(r.yaw) * r.L * 0.3) > 0.3) { if (!w) { w = { x: r.x, z: r.z, wet: 0 }; tireWet.set(r.o, w); } w.wet = 25; }
+        if (!w || w.wet <= 0) continue;
+        const d = Math.hypot(r.x - w.x, r.z - w.z);
+        if (d > 5) { w.x = r.x; w.z = r.z; continue; } // a teleport or a respawn
+        if (d < 0.6) continue;
+        const fx = Math.sin(r.yaw), fz = Math.cos(r.yaw), bx = r.x - fx * r.L * 0.32, bz = r.z - fz * r.L * 0.32, a = Math.min(1, w.wet / 25);
+        for (const sd of [-1, 1]) { const tx = bx + fz * r.W * 0.4 * sd, tz = bz - fx * r.W * 0.4 * sd; wetPrints.track(tx, groundAtCurb(tx, tz), tz, r.yaw, 0.22, d + 0.05, a * 0.9); }
+        w.wet -= d; w.x = r.x; w.z = r.z;
+      }
+    }
+    wetPrints.update(dt);
   }
   // ---------- litter in the wind of whatever goes by fast: your ride, traffic, police, and Mane himself at a sprint
   const gusts: Gust[] = [];
