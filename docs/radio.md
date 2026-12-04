@@ -48,11 +48,17 @@ Nothing else in the code needs to change.
 ```
 
 - `file` is relative to the station's folder. `artist` and `title` show on screen while the song plays.
+- `file` can also be a full link to a song hosted elsewhere (Jack's CDN), like
+  `"https://files.leadconnectorhq.com/file/.../song.mp3"`. Best if the host sends `Access-Control-Allow-Origin: *`:
+  then the song goes through the game's master volume like any other. If it doesn't, the game still plays the song on
+  a plain player (it notices the refusal and remembers that host), but on an iPhone that player ignores the radio's
+  volume level (SOUND OFF still mutes it).
 - `text` is what the clip says. While a clip has `text` but its `file` is missing (not recorded yet), the game reads
   the text with the browser's voice as a stand-in. Once you add the recording, keep the `text`: it's the fallback if
   the file ever fails to load.
 - `"placeholder": true` marks a stand-in song (shown with "(PLACEHOLDER)"). The music stations play the game's own
-  tracks as placeholders now; delete those lines once real songs are in.
+  tracks as placeholders. Once a station has 3 real songs the game skips its placeholders by itself; you can delete
+  those lines then.
 - `tags` make a drop, ad or talk segment play only when it fits, and when it fits the station prefers it:
   `night`, `day`, `morning`, `rain`, `sunday`, `wanted` (the cops are after you), `chase` (3 stars or more),
   `afterheat` (the minute after you lose the cops), `zone:BEALE STREET` (any place name the game shows on screen:

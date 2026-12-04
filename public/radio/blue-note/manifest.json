@@ -2,6 +2,11 @@
  "station": "blue-note",
  "songs": [
   {
+   "file": "https://files.leadconnectorhq.com/file/6b134a6667c8f34256756dbe/ghost-town-blues-band-tied-my-worries-to-a-stone-hard-road-to-hoe.mp3",
+   "artist": "GHOST TOWN BLUES BAND",
+   "title": "Tied My Worries To A Stone"
+  },
+  {
    "file": "../../assets/audio/music_beale.mp3",
    "artist": "GAME SCORE",
    "title": "Beale After Hours",

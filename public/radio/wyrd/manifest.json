@@ -2,6 +2,16 @@
  "station": "wyrd",
  "songs": [
   {
+   "file": "https://files.leadconnectorhq.com/file/6b1346c16ee213041209c85f/02-and-then-i-saw-a-universe.mp3",
+   "artist": "AGORI TRIBE",
+   "title": "...And Then I Saw A Universe"
+  },
+  {
+   "file": "https://files.leadconnectorhq.com/file/6b134afe4ca3028c03c41f25/08-heavy-meditation.mp3",
+   "artist": "CHINESE CONNECTION DUB EMBASSY",
+   "title": "Heavy Meditation"
+  },
+  {
    "file": "../../assets/audio/music_glitch.mp3",
    "artist": "GAME SCORE",
    "title": "Glitch",
