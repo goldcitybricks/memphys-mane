@@ -16,7 +16,7 @@ Pointers, not prose. Find the system here, open only those files. Line numbers a
 
 ## URL flags
 - Game: `?play`, `?play=N` (jump to mission N), `?scene=`.
-- Open world: `?classic` (old squeezed map instead of real OSM map), `?inspect` (building inspector), `?dev` (`window.__dev`: freeze, cam, give weapon, `ff` run the world at fixed steps, `draw`), `?low`, `?high`, `?lean`, `?nocast`, `?oldpeople`, `?simple`.
+- Open world: `?oldlook` (rollback: the look from before the 2027 graphics pass), `?classic` (old squeezed map instead of real OSM map), `?inspect` (building inspector), `?dev` (`window.__dev`: freeze, cam, give weapon, `ff` run the world at fixed steps, `draw`), `?low`, `?high`, `?lean`, `?nocast`, `?oldpeople`, `?simple`.
 
 ## Missions game (Phaser, `src/`)
 - Core: `core/controls.ts` (one input model, keys + touch), `core/modes.ts` (mode registry), `core/save.ts`, `core/assets.ts`, `core/config.ts`, `core/fullscreen.ts`.
@@ -55,6 +55,7 @@ Pointers, not prose. Find the system here, open only those files. Line numbers a
 - Facade kits: `kit.ts` (`DISTRICTS`, shells, `buildHouse`, `buildCommercial`, `BLOCK_PRESETS`), `kitcity.ts` (city-wide pass), `kitblocks.ts` (`BLOCKS`: surveyed blocks + `LandmarkSlot`), `sitekits.ts` (second layer: gas, churches, etc.).
 - OSM classification / brands / inspector: `registry.ts` (`catOf`, `confOf`, from `osm_registry.py`), `brands.ts` (`brandOf`, `gameName`, `brandKit`; data `brandbible.json` via `brand_bible.py`), `inspector.ts` (`?inspect`).
 - Hero landmarks (one file each): `peabody.ts`, `sterick.ts`, `moonstudio.ts`, `civilrights.ts`, `courtsquare.ts`, `ballpark.ts`, `fedexforum.ts`, `pyramid.ts`, `bridge.ts`, `handypark.ts`, `fairgrounds.ts`, `orangemound.ts`. Areas: `downtown.ts` (Beale/Main storefronts, trolley stops), `riverfront.ts`, `southuptown.ts`, `vista.ts` (bridge view). Small props: `landmarks.ts`. Classic map: `layout.ts` + `world.ts`.
+- 2027 look: `look.ts` (`GradeShader` desktop color grade, `makeWeatherSky` overcast sky + night city glow), `assets.ts` `OLD_LOOK`/`A.look` (overcast sky, bark, `leaves.png`), `trees.ts` `setTreeLook`/`LEAF_SPRITES` (real leaves, one shared kit), real.ts `dressDowntown` (Downtown street furniture); main.ts `NEW_LOOK` in `skyStep` (fill light, sky, grade). Assets: `tools/mound/look.py`; licenses: `docs/asset-licenses.md`. Shots: `?dev` `clock(h)`/`weather(w)`.
 - Rendering helpers: `geo.ts` (mesh batching), `textures.ts` (canvas textures), `trees.ts`, `collide.ts` (grid collision), `graphics.ts` (High setting), `lean.ts` (phone memory).
 
 **Open-world activities**

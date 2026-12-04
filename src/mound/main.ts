@@ -6,6 +6,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { buildWorld, MAP_SCALE, setMapScale } from './world';
 import { footprint, RealTraffic } from './realtraffic';
 import { WetLook } from './wetlook';
@@ -24,6 +25,8 @@ import { jostle, Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { signTex as signTexture } from './textures';
 import { animateWalk, HAND_Y, handOf, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, makeMane, makeOfficer, makePerson, makeTag, optimizeCar, setCarQuality, type CarModel, type CarStyle, type Rig } from './models';
 import { loadAssets, SUN_DIR } from './assets';
+import { setTreeLook } from './trees';
+import { GradeShader, makeWeatherSky } from './look';
 import { setLean } from './lean';
 import { setPaintScale } from './orangemound';
 import { attachHand, loadPeople, setPose, updatePeople } from './people';
@@ -195,6 +198,10 @@ async function boot() {
   scene.add(sun, sun.target);
 
   setCarQuality(!lowSpec);
+  // the 2027 look (look.ts): real leaves and bark on every tree, a gray sky in bad weather, the city's glow at night,
+  // more light in the shade and a color grade on desktops. ?oldlook keeps the look from before (A.look is null then)
+  const NEW_LOOK = !!A.look;
+  setTreeLook(A.look);
   if (REAL) setMapScale(REAL_MAP_SCALE);
   const realWorld = REAL && realData ? buildRealWorld(lowSpec, A, realData) : null;
   const world = realWorld ?? buildWorld(lowSpec, A);
@@ -337,12 +344,14 @@ async function boot() {
   // ---------- post: bloom on the bright bits (lights, chrome, wet spots), desktop only
   let composer: EffectComposer | null = null;
   let bloom: UnrealBloomPass | null = null;
+  let grade: ShaderPass | null = null;
   if (!lowSpec) {
     const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
     composer = new EffectComposer(renderer, rt);
     composer.addPass(new RenderPass(scene, camera));
     bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.22, 0.5, 0.92); composer.addPass(bloom);
     composer.addPass(new OutputPass());
+    if (NEW_LOOK) { grade = new ShaderPass(GradeShader); composer.addPass(grade); }
   }
 
   // ---------- Mane, the cars, the people at the Pit
@@ -526,6 +535,9 @@ async function boot() {
     swimAt: (ph: number, mv = 1) => { swimPh = ph; swimMove = mv; },
     traffic,
     get heatU() { return heat; }, get services() { return services; },
+    // look tests: set the clock (hours) and lock the weather, fully settled (rain soaks the streets at once)
+    clock: (h: number) => { gameMin = h * 60; },
+    weather: (w: 'clear' | 'cloudy' | 'rain') => { weather = w; weatherT = 1e9; rainK = w === 'rain' ? 1 : 0; cloudK = w === 'clear' ? 0 : 1; wet = w === 'rain' ? 1 : 0; lookKey = ''; },
     draw: () => render(performance.now()),
     // run the world forward at 60 steps a second without drawing (each step calls back, for traces)
     ff: (sec: number, each?: (t: number) => void, dtOf: (i: number) => number = () => 1 / 60) => { const real = performance.now.bind(performance); let t0 = real(); performance.now = () => t0; try { for (let t = 0, i = 0; t < sec; i++) { const h = dtOf(i); t += h; t0 += h * 1000; Input.poll(); step(h, t0); each?.(t); } } finally { performance.now = real; } },
@@ -1402,6 +1414,7 @@ async function boot() {
   let weather: Weather = 'clear', weatherT = 150 + Math.random() * 120, rainK = 0, cloudK = 0, wet = 0, nightK = 0, lookKey = '', vistaK = 0;
   const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const C_SUN = new THREE.Color('#fff2dc'), C_DUSK = new THREE.Color('#ff8a48'), C_MOON = new THREE.Color('#7f98d8');
+  const F_NIGHT2 = new THREE.Color('#2a2a36'); // the haze over a lit city: not black
   const F_DAY = new THREE.Color('#c6d3e0'), F_DUSK = new THREE.Color('#e89470'), F_NIGHT = new THREE.Color('#121828'), F_RAIN = new THREE.Color('#7c858f');
   const tmpC = new THREE.Color();
   // rain: streaks in a box that follows the camera
@@ -1435,6 +1448,12 @@ async function boot() {
     transparent: true, depthWrite: false, side: THREE.BackSide, fog: false,
   }));
   duskSky.frustumCulled = false; duskSky.renderOrder = -1; scene.add(duskSky);
+  // the 2027 look: the gray sky rolls in over the blue one, the city glows on the haze at night, and a soft sky-and-
+  // bounce fill keeps the shade side of a street readable (blue moonlight from above, warm sodium bounce from below)
+  const wsky = A.look ? makeWeatherSky(FOG + 30, A.look.overcast) : null;
+  if (wsky) scene.add(wsky.dome);
+  const fill = new THREE.HemisphereLight('#9fb8e8', '#6a4a30', 0);
+  if (NEW_LOOK) scene.add(fill);
   function pickWeather() {
     const r = Math.random();
     weather = r < 0.6 ? 'clear' : r < 0.8 ? 'cloudy' : 'rain';
@@ -1452,15 +1471,27 @@ async function boot() {
     const dusk = Math.max(0, 1 - Math.abs(h - 6.4) / 1.1) + Math.max(0, 1 - Math.abs(h - 19.8) / 1.2);
     nightK = 1 - day;
     const gloom = cloudK * 0.55 + rainK * 0.2;
-    sun.intensity = 3.1 * day * (1 - gloom) + 0.55 * nightK;
+    sun.intensity = (NEW_LOOK ? 2.9 * (1 - rainK * 0.55) : 3.1) * day * (1 - gloom) + (NEW_LOOK ? 0.4 : 0.55) * nightK;
     duskSky.position.copy(camera.position);
+    if (wsky) { wsky.dome.position.copy(camera.position); wsky.dome.scale.setScalar((camera.far * 0.97) / (FOG + 30)); }
     (duskSky.material as THREE.ShaderMaterial).uniforms.k.value = Math.min(1, dusk) * (1 - gloom);
     (duskSky.material as THREE.ShaderMaterial).uniforms.sun.value.copy(sun.position).sub(sun.target.position);
     sun.color.copy(C_MOON).lerp(C_SUN, day).lerp(C_DUSK, Math.min(1, dusk) * 0.65 * day + Math.min(1, dusk) * 0.3 * nightK);
-    scene.environmentIntensity = 0.5 * (0.22 + 0.78 * day) * (1 - gloom * 0.3);
+    scene.environmentIntensity = NEW_LOOK ? (0.78 * day + 0.16 * nightK) * (1 - gloom * 0.15) : 0.5 * (0.22 + 0.78 * day) * (1 - gloom * 0.3);
     scene.backgroundIntensity = 1.05 * (0.05 + 0.95 * day) * (1 - gloom * 0.5);
+    if (NEW_LOOK) {
+      fill.intensity = 0.25 * day * (1 + gloom) + 0.55 * nightK;
+      fill.color.set(day > 0.5 ? '#b8ccf0' : '#7f96d0');
+      fill.groundColor.set(nightK > 0.5 ? '#8a5a30' : '#7a6a50');
+      wsky?.set({ cloud: Math.min(1, cloudK * 0.75 + rainK * 0.3), bright: (0.06 + 0.94 * day) * (1 - rainK * 0.35), glow: nightK * (0.38 + rainK * 0.25) });
+      if (grade) {
+        const u = grade.uniforms;
+        u.contrast.value = 0.1 + day * 0.04 - rainK * 0.04; u.vibrance.value = 0.22 * (1 - rainK * 0.5) + nightK * 0.1;
+        u.warm.value = 0.035 * day * (1 - gloom) + 0.02 * nightK; u.cool.value = 0.025 + nightK * 0.03 + rainK * 0.02;
+      }
+    }
     const fog = scene.fog as THREE.Fog;
-    tmpC.copy(F_NIGHT).lerp(F_DAY, day).lerp(F_DUSK, Math.min(1, dusk) * 0.75 * day);
+    tmpC.copy(NEW_LOOK ? F_NIGHT2 : F_NIGHT).lerp(F_DAY, day).lerp(F_DUSK, Math.min(1, dusk) * 0.75 * day);
     tmpC.lerp(F_RAIN.clone().multiplyScalar(0.2 + 0.8 * day), rainK * 0.7);
     fog.color.copy(tmpC);
     fog.far = FOG * (1 - rainK * 0.45); fog.near = FOG * 0.3 * (1 - rainK * 0.6);

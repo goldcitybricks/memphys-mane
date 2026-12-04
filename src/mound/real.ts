@@ -38,6 +38,7 @@ import { BOUNDS } from './layout';
 import { roofed, setCurb, groundY, nodeDeck, railDeck, railDug, railGround, roadDeck, settle, setupDecks, surfaceY } from './terrain';
 import * as T from './textures';
 import type { Assets, Surface } from './assets';
+import { OLD_LOOK } from './assets';
 import type { Spot, World } from './world';
 
 declare const __BUILD__: string;
@@ -162,6 +163,47 @@ const col = (h: string) => new THREE.Color(h);
 // and a roughness map (glass is smooth, so it picks up the sky), so the walls read as having depth in the sun.
 interface Facade { map: THREE.Texture; lit: THREE.Texture; nor: THREE.Texture; rough: THREE.Texture; bw: number; bh: number; cols: number; rows: number }
 type FacKind = 'brick' | 'stucco' | 'glass' | 'siding';
+// ---------- Downtown street furniture (the 2027 look): built into the chunk's prop mesh, so it costs no draw calls
+const DT_DISTRICTS = new Set(['downtown', 'beale', 'southMain', 'uptown']);
+const DTC = { can: col('#1c1d20'), canBand: col('#3a3c40'), meter: col('#2c2e33'), meterHead: col('#4a4e56'), meterGlass: col('#7fa8c8'),
+  rack: col('#18191b'), bench: col('#2a3a30'), benchLeg: col('#151617'), planter: col('#b8b2a6'), shrub: col('#3e6a2c'), bloom: col('#c84a6a') };
+type SpotTest = (x: number, z: number) => boolean;
+function dressDowntown(G: Geo, x: number, z: number, ux: number, uz: number, ox: number, oz: number, yaw: number, n: number, k: number,
+  was: SpotTest, free: (x: number, z: number, r: number) => boolean, held: (x: number, z: number, r: number) => void) {
+  // along: meters along the street from the lamp; back: meters from the lamp's curb line toward the buildings
+  const at = (along: number, back: number): [number, number] => [x + ux * along - ox * back, z + uz * along - oz * back];
+  const ok = (p: [number, number], r: number) => was(p[0], p[1]) || free(p[0], p[1], r);
+  const syaw = Math.atan2(-ux, uz); // a box's depth along the street
+  // a trash can every lamp: black steel slats around a liner, a domed lid with a side opening
+  { const p = at(2.4, 0.15); if (ok(p, 0.4)) {
+    G.cyl(p[0], 0, p[1], 0.32, 0.92, 12, DTC.can); G.cyl(p[0], 0.16, p[1], 0.335, 0.08, 12, DTC.canBand); G.cyl(p[0], 0.74, p[1], 0.335, 0.08, 12, DTC.canBand);
+    G.cyl(p[0], 0.92, p[1], 0.35, 0.05, 12, DTC.canBand, 0.12); held(p[0], p[1], 0.4);
+  } }
+  // parking meters on the curb of the through streets: a post and a smart-meter head
+  if (k <= 3) for (const along of [-7, 7]) {
+    const p = at(along, -0.1); if (!ok(p, 0.15)) continue;
+    G.box(p[0], 0, p[1], 0.07, 1.05, 0.07, yaw, DTC.meter);
+    G.box(p[0], 1.05, p[1], 0.2, 0.34, 0.16, syaw, DTC.meterHead); G.box(p[0], 1.27, p[1], 0.14, 0.08, 0.17, syaw, DTC.meterGlass);
+    G.cyl(p[0], 1.39, p[1], 0.1, 0.02, 8, DTC.meterHead, 0.06); held(p[0], p[1], 0.12);
+  }
+  // every third lamp a bike rack (two inverted U's), every fourth a bench facing the street, every fifth a planter
+  if (n % 3 === 1) { const p = at(-4.5, 0.4); if (ok(p, 0.9)) {
+    for (const e of [-0.45, 0.45]) { const q = [p[0] + ux * e, p[1] + uz * e]; for (const s2 of [-0.35, 0.35]) G.box(q[0] - ox * s2, 0, q[1] - oz * s2, 0.05, 0.85, 0.05, yaw, DTC.rack); G.box(q[0], 0.82, q[1], 0.75, 0.05, 0.05, yaw, DTC.rack); }
+    held(p[0], p[1], 0.7);
+  } }
+  if (n % 4 === 2) { const p = at(5, 0.9); if (ok(p, 1.1)) {
+    G.box(p[0], 0.42, p[1], 0.45, 0.06, 1.8, syaw, DTC.bench); // seat
+    G.box(p[0] - ox * 0.24, 0.48, p[1] - oz * 0.24, 0.05, 0.42, 1.8, syaw, DTC.bench); // back, toward the buildings
+    for (const e of [-0.75, 0.75]) G.box(p[0] + ux * e, 0, p[1] + uz * e, 0.42, 0.42, 0.06, syaw, DTC.benchLeg);
+    held(p[0], p[1], 0.9);
+  } }
+  if (n % 5 === 3) { const p = at(-8.5, 0.5); if (ok(p, 0.8)) {
+    G.box(p[0], 0, p[1], 1.0, 0.55, 1.0, yaw, DTC.planter); G.cyl(p[0], 0.55, p[1], 0.42, 0.18, 8, DTC.shrub, 0.42);
+    for (let f = 0; f < 3; f++) G.cyl(p[0] + Math.cos(f * 2.1 + n) * 0.25, 0.7, p[1] + Math.sin(f * 2.1 + n) * 0.25, 0.09, 0.08, 5, DTC.bloom, 0.06);
+    held(p[0], p[1], 0.7);
+  } }
+}
+
 function facade(base: HTMLImageElement | null, kind: FacKind, seed: number, style = 0): Facade {
   const cols = 4, rows = 4, S = 128;
   const W = cols * S, H = rows * S;
@@ -206,7 +248,16 @@ function facade(base: HTMLImageElement | null, kind: FacKind, seed: number, styl
         const x0 = i * S;
         g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(x0, y0 + 18, S, 6);
         if (R() < 0.35) { g.fillStyle = 'rgba(220,220,210,0.35)'; g.fillRect(x0 + 4, y0 + 18, S - 8, 20 + R() * 40); }
-        if (R() < 0.45) { lg.fillStyle = R() < 0.6 ? '#fff0c8' : '#d8e8ff'; lg.fillRect(x0 + 3, y0 + 18, S - 6, S - 20); }
+        if (OLD_LOOK) { if (R() < 0.45) { lg.fillStyle = R() < 0.6 ? '#fff0c8' : '#d8e8ff'; lg.fillRect(x0 + 3, y0 + 18, S - 6, S - 20); } }
+        else if (R() < 0.5) {
+          // an office after hours: the ceiling lights bright, falling off toward the floor, some rooms dimmer than
+          // others, and the mullions dark against them (a solid lit square read as a white tile from the street)
+          const warm = R() < 0.6, k = 0.55 + R() * 0.45, c0 = warm ? [255, 226, 170] : [205, 222, 255];
+          const lgr = lg.createLinearGradient(0, y0 + 18, 0, y0 + S);
+          lgr.addColorStop(0, `rgb(${c0.map((v) => Math.round(v * k)).join(',')})`); lgr.addColorStop(1, `rgb(${c0.map((v) => Math.round(v * k * 0.35)).join(',')})`);
+          lg.fillStyle = lgr; lg.fillRect(x0 + 3, y0 + 18, S - 6, S - 20);
+          lg.fillStyle = '#000'; for (let x = x0; x < x0 + S; x += style ? 32 : 64) lg.fillRect(x, y0 + 16, 4, S - 16);
+        }
       }
       // a sky reflection sweeping across
       const sh = g.createLinearGradient(0, y0, W, y0 + S); sh.addColorStop(0, 'rgba(255,255,255,0.0)'); sh.addColorStop(0.5, 'rgba(255,255,255,0.12)'); sh.addColorStop(1, 'rgba(255,255,255,0.0)');
@@ -1096,10 +1147,14 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
             const px = x + ox * 2.6, pz = z + oz * 2.6, R0 = 7.5;
             L.pool.quad([px - R0, 0.05, pz - R0], [px + R0, 0.05, pz - R0], [px + R0, 0.05, pz + R0], [px - R0, 0.05, pz + R0], [0, 0], [1, 0], [1, 1], [0, 1], UP);
             held(x, z, 0.2);
+            // Downtown's sidewalks (the 2027 look): the black slatted cans, parking meters at the curb, bike racks,
+            // benches and concrete planters, the way the Downtown Memphis streets are furnished
+            const dt = !OLD_LOOK && DT_DISTRICTS.has(kitCity.areaAt(x, z).district);
+            if (dt) dressDowntown(L.prop, x, z, ux, uz, ox, oz, yaw, n, r.k, was, free, held);
             // the sidewalk things around a lamp on the bigger streets: a trash can, a corner of mailbox and news boxes, a bus stop
             if (r.k <= 3) {
               const at = (along: number, back: number): [number, number] => [x + ux * along - ox * back, z + uz * along - oz * back];
-              if (n % 2 === 0) { const [bx, bz] = at(2.4, 0.2); if (was(bx, bz) || free(bx, bz, 0.4)) { L.prop.cyl(bx, 0, bz, 0.32, 0.95, 8, BIN); L.prop.cyl(bx, 0.95, bz, 0.36, 0.06, 8, BINLID, 0.08); held(bx, bz, 0.4); } }
+              if (n % 2 === 0 && !dt) { const [bx, bz] = at(2.4, 0.2); if (was(bx, bz) || free(bx, bz, 0.4)) { L.prop.cyl(bx, 0, bz, 0.32, 0.95, 8, BIN); L.prop.cyl(bx, 0.95, bz, 0.36, 0.06, 8, BINLID, 0.08); held(bx, bz, 0.4); } }
               if (n % 5 === 1) {
                 const [mx, mz] = at(-2.6, 0.3);
                 if (was(mx, mz) || free(mx, mz, 0.5)) {
@@ -1370,7 +1425,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     setLook: (night: number, wet: number) => {
       for (const m of Object.values(wallMat)) m.emissiveIntensity = night * 0.8;
       storeMat.emissiveIntensity = 0.08 + night * 1.1;
-      lampPoolMat.opacity = night * 0.7; lampHeadMat.emissiveIntensity = night * 3;
+      lampPoolMat.opacity = night * (OLD_LOOK ? 0.7 : 0.8); lampHeadMat.emissiveIntensity = night * 3;
       downtown.setNight(night);
       fairgrounds.setNight(night);
       moon.setNight(night);
