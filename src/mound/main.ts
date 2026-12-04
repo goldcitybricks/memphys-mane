@@ -508,7 +508,8 @@ async function boot() {
     cam: (c: number[] | null) => { devCam = c; },
     give: (b: number) => { if (!carried.includes(b)) carried.push(b); ammo[b] = BLASTERS[b].max; equip(b, false); drawT = 0; },
     aim: () => { aimT = 0.5; aimBlend = 1; },
-    get aimYaw() { return aimYaw; }, get camYaw() { return camYaw; },
+    get aimYaw() { return aimYaw; }, get camYaw() { return camYaw; }, get aimMode() { return aimMode; }, get shoulder() { return shoulder; },
+    get tgt() { return tgt?.at() ?? null; }, get tgtO() { return tgt?.o ?? null; }, get pickLog() { return pickLog; },
     hands: () => equip(-1, false),
     dry: () => { hyd = 0; },
     dryAt: (t: number) => { dry.t = t; },
@@ -717,10 +718,10 @@ async function boot() {
   Input.stickEl = $('stick'); Input.knobEl = $('stick').querySelector('i')!;
   Input.bindButton($('bAction'), 'action'); Input.bindButton($('bJump'), 'jump'); Input.bindButton($('bJump'), 'brake');
   Input.bindButton($('bSprint'), 'sprint'); Input.bindButton($('bRadio'), 'radio'); Input.bindButton($('bLookL'), 'lookL'); Input.bindButton($('bLookR'), 'lookR'); Input.bindButton($('bMenu'), 'menu');
-  Input.bindButton($('bFire'), 'fire'); Input.bindAim($('bFire')); Input.bindButton($('bSwap'), 'swap'); Input.bindButton($('bBoard'), 'board');
+  Input.bindButton($('bFire'), 'fire'); Input.bindAim($('bFire')); Input.bindButton($('bAim'), 'aimTog'); Input.bindButton($('bShoulder'), 'shoulder'); Input.bindButton($('bSwap'), 'swap'); Input.bindButton($('bBoard'), 'board');
   const help = isTouch
-    ? 'LEFT THUMB MOVES (AND DRIVES). DRAG THE RIGHT SIDE TO LOOK. ACTION GETS IN CARS AND TALKS. FIRE SOAKS (SLIDE YOUR THUMB OFF FIRE TO SHOOT ANY WAY), SWAP CHANGES BLASTERS. BOARD HOPS ON YOUR SKATEBOARD: JUMP TO OLLIE, FLIP AND GRAB IN THE AIR, LAND ON RAILS TO GRIND. TAP THE LITTLE MAP FOR THE CITY MAP.'
-    : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · CLICK OR F FIRE (AT THE MOUSE) · Q SWAP BLASTER · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP, HOLD Q GRAB (Q ON THE GROUND = MANUAL), A/D IN THE AIR SPIN · SHIFT RUN · R RADIO · H HORN · RIGHT-DRAG TO LOOK (LEFT-DRAG IN A CAR) · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
+    ? 'LEFT THUMB MOVES (AND DRIVES). DRAG THE RIGHT SIDE TO LOOK. ACTION GETS IN CARS AND TALKS. FIRE SOAKS (SLIDE YOUR THUMB OFF FIRE TO SHOOT ANY WAY), AIM LOCKS ON (SWIPE FOR THE NEXT TARGET, ⇄ SWAPS SHOULDER), SWAP CHANGES BLASTERS. BOARD HOPS ON YOUR SKATEBOARD: JUMP TO OLLIE, FLIP AND GRAB IN THE AIR, LAND ON RAILS TO GRIND. TAP THE LITTLE MAP FOR THE CITY MAP.'
+    : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · CLICK OR F FIRE (AT THE MOUSE) · HOLD RIGHT MOUSE TO AIM AND LOCK ON (WHEEL OR FLICK FOR THE NEXT TARGET, TAB LOCK OFF/ON, X SWAP SHOULDER) · Q SWAP BLASTER · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP, HOLD Q GRAB (Q ON THE GROUND = MANUAL), A/D IN THE AIR SPIN · SHIFT RUN · R RADIO · H HORN · RIGHT-DRAG TO LOOK (LEFT-DRAG IN A CAR) · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
   $('startHelp').textContent = help; $('menuHelp').textContent = help;
   // phones and Bluetooth controllers (a TV has no keyboard: a remote's OK button is the tap browsers want before sound plays)
   Pads.init(); Pads.note = (big, small = '') => toast(big, small, 2600); Pads.mode = () => mode;
@@ -818,7 +819,11 @@ async function boot() {
     // the hands start each frame open and hanging; the fight moves and the blasters close them (see blasters())
     relaxHand(handL); relaxHand(handR); fistL = fistR = false;
     if (mode !== 'foot') moves.cancel();
-    camYaw -= cdx * 0.006; camPitch = Math.max(0.05, Math.min(0.9, camPitch + cdy * 0.004));
+    // locked on in aim mode, turning the camera is a flick to the next target instead (see aimStep)
+    if (mode !== 'foot') { aimMode = false; aimLatch = false; tgt = null; }
+    // (a swipe or a push that adds up to enough before it stops for a fifth of a second)
+    if (aimMode && tgt) { flickIdle = cdx ? 0 : flickIdle + dt; flick = flickIdle > 0.2 ? 0 : flick + cdx; } else camYaw -= cdx * 0.006;
+    camPitch = Math.max(0.05, Math.min(0.9, camPitch + cdy * 0.004));
     camIdle = cdx || cdy || Input.dragging ? 0 : camIdle + dt;
     // controller camera: L1 swings it back behind you, Select steps through near / normal / far
     if (Input.consume('center')) { camYaw = (mode === 'car' ? cur.yaw : mode === 'board' ? sk.yaw : P.yaw) + Math.PI; camPitch = 0.28; }
@@ -1001,7 +1006,7 @@ async function boot() {
       if (downT > 0) downStep(dt);
       else if (jack) jackStep(dt);
       else if (!swimming) blasters(dt, now);
-      if (downT > 0 || jack || swimming) moves.cancel();
+      if (downT > 0 || jack || swimming) { moves.cancel(); aimMode = false; tgt = null; }
       const gun = wpn >= 0 && guns[wpn].visible;
       setFist(handR, fistR || gun, gun ? guns[wpn].userData.rake : 0); setFist(handL, fistL);
 
@@ -1252,6 +1257,9 @@ async function boot() {
     $('bSwap').style.display = mode === 'car' && !low ? 'none' : 'flex';
     $('bSwap').textContent = mode === 'board' ? 'GRAB' : low ? 'BACK' : 'SWAP';
     $('bFire').style.display = 'flex';
+    const aimable = mode === 'foot' && wpn >= 0 && BLASTERS[wpn].kind !== 'slugger';
+    $('bAim').style.display = aimable ? 'flex' : 'none'; $('bAim').classList.toggle('on', aimMode);
+    $('bShoulder').style.display = aimMode ? 'flex' : 'none';
     $('bFire').textContent = mode === 'board' ? 'FLIP' : mode === 'car' ? (cur.cannon ? 'HOSE' : low ? 'FRONT' : 'SPRAY') : wpn < 0 ? 'PUNCH' : BLASTERS[wpn].kind === 'slugger' ? 'SWING' : BLASTERS[wpn].role === 'THROWN' || BLASTERS[wpn].kind === 'charge' ? 'THROW' : 'FIRE';
     $('bBoard').style.display = mode === 'car' ? 'none' : 'flex';
     $('bBoard').textContent = mode === 'board' ? 'WALK' : 'BOARD';
@@ -3674,16 +3682,16 @@ async function boot() {
   // controller's right stick turns the camera, so it aims that way. Soft aim then looks for someone along the new line.
   let aimYaw: number | null = null;
   const aimRay = new THREE.Raycaster(), aimNdc = new THREE.Vector2();
-  function freeAim(): { fx: number; fz: number; d: number; y: number } | null {
-    if (Input.aimOn) {
+  function freeAim(at?: [number, number]): { fx: number; fz: number; d: number; y: number } | null {
+    if (!at && Input.aimOn) {
       const { fx, fz } = camForward(), rx = -fz, rz = fx;
       const x = fx * Input.aimY + rx * Input.aimX, z = fz * Input.aimY + rz * Input.aimX, l = Math.hypot(x, z);
       return l > 0.05 ? { fx: x / l, fz: z / l, d: 0, y: 0 } : null;
     }
-    if (!Input.mouseAim()) return null;
+    if (!at && !Input.mouseAim()) return null;
     const r = renderer.domElement.getBoundingClientRect();
     if (!r.width || !r.height) return null;
-    aimNdc.set((Input.mx - r.left) / r.width * 2 - 1, -((Input.my - r.top) / r.height) * 2 + 1);
+    if (at) aimNdc.set(at[0], at[1]); else aimNdc.set((Input.mx - r.left) / r.width * 2 - 1, -((Input.my - r.top) / r.height) * 2 + 1);
     aimRay.setFromCamera(aimNdc, camera);
     const o = aimRay.ray.origin, v = aimRay.ray.direction, py = P.y + 1;
     const t = v.y < -0.005 ? (py - o.y) / v.y : -1;
@@ -3694,6 +3702,93 @@ async function boot() {
     // over the sky, or right on Mane: the way the cursor's pointing, as far as the shot carries
     const l = Math.hypot(v.x, v.z) || 1;
     return { fx: v.x / l, fz: v.z / l, d: 0, y: 0 };
+  }
+  // ---------- aim mode (GTA style): hold to aim (right mouse, L1 on a controller; the AIM button on a phone toggles it).
+  // The camera tucks in over a shoulder with a crosshair and Mane walks while aiming; X, R3 or the phone's swap button
+  // move the camera to the other shoulder. On a phone or a controller it locks on to the nearest person in view; with
+  // the mouse it starts as free aim (the crosshair), and the wheel or Tab locks on. Tab turns lock-on off and on for
+  // that kind of control; locked, a flick of the camera (mouse, right stick, a swipe) or the wheel steps to the next
+  // one that way. With no lock the shots go to the crosshair.
+  type Tgt = { o: object; at: () => { x: number; y: number; z: number } | null };
+  const LOCK_R = 32;
+  let aimMode = false, aimLatch = false, aimHeldT = 0, shoulder = 1, lockPad = true, lockMouse = false, tgt: Tgt | null = null, tgtBlind = 0, flick = 0, flickIdle = 0, flickCool = 0;
+  const tv = new THREE.Vector3();
+  const pickLog: { dir: number; from: number; to: number; wrap: boolean }[] = []; // ?dev: the last few lock-on picks, in screen x
+  function targets(): Tgt[] {
+    const out: Tgt[] = [];
+    for (const q of traffic.peds) out.push({ o: q, at: () => q.rig.root.visible && q.hop <= 0 && q.down <= 0 ? { x: q.x, y: 1.1, z: q.z } : null });
+    for (const o of heat.officers) out.push({ o, at: () => o.down <= 0 ? { x: o.x, y: 1.15, z: o.z } : null });
+    for (const w of crews.who) out.push({ o: w, at: () => !w.quit && w.rig.root.visible ? { x: w.x, y: 1.1, z: w.z } : null });
+    for (const l of locals) out.push({ o: l, at: () => l.rig.root.visible && l.rig.root.parent === scene ? { x: l.rig.root.position.x, y: 1.1, z: l.rig.root.position.z } : null });
+    for (const c of traffic.cars) out.push({ o: c, at: () => c.model.root.userData.riderRig && !c.spill ? { x: c.x, y: 1.25, z: c.z } : null });
+    return out;
+  }
+  // where a target sits on screen, if it's in view, in reach and not behind a wall
+  function onScreen(p: { x: number; y: number; z: number }) {
+    const d = Math.hypot(p.x - P.x, p.z - P.z);
+    if (d < 1 || d > LOCK_R) return null;
+    tv.set(p.x, p.y, p.z).project(camera);
+    if (tv.z > 1 || Math.abs(tv.x) > 1 || Math.abs(tv.y) > 1) return null;
+    const sx = tv.x, sy = tv.y;
+    if (C.ray(P.x, P.y + 1, P.z, p.x, p.y, p.z, 0.05) < 0.95) return null;
+    return { sx, sy, d };
+  }
+  // dir 0: whoever's nearest the middle of the view (a nearer one wins a close call); dir 1 / -1: the next one to the
+  // right / left of the current lock, wrapping round to the far side when there's nobody further that way
+  function pickTarget(dir: number): Tgt | null {
+    const cp = tgt?.at();
+    const cs = cp ? (tv.set(cp.x, cp.y, cp.z).project(camera), tv.x) : 0;
+    let best: Tgt | null = null, bs = Infinity, wrap: Tgt | null = null, ws = Infinity, bx = 0, wx = 0;
+    for (const t of targets()) {
+      if (dir && tgt && t.o === tgt.o) continue;
+      const p = t.at(); if (!p) continue;
+      const s = onScreen(p); if (!s) continue;
+      if (!dir) { const sc = Math.hypot(s.sx, s.sy * 0.6) + s.d / LOCK_R * 0.35; if (sc < bs) { bs = sc; best = t; bx = s.sx; } continue; }
+      const dx = (s.sx - cs) * dir;
+      if (dx > 0.005) { const sc = dx + Math.abs(s.sy) * 0.3; if (sc < bs) { bs = sc; best = t; bx = s.sx; } }
+      else if (dx < ws) { ws = dx; wrap = t; wx = s.sx; }
+    }
+    pickLog.push({ dir, from: cs, to: best ? bx : wx, wrap: !best && !!wrap }); if (pickLog.length > 6) pickLog.shift();
+    return best ?? wrap ?? (dir ? tgt : null);
+  }
+  function aimStep(dt: number, aimable: boolean) {
+    if (Input.consume('aimTog')) aimLatch = !aimLatch;
+    const sw = Input.consume('shoulder') || Input.consume('behind'), lt = Input.consume('lockTog');
+    const cyc = (Input.consume('cycleR') ? 1 : 0) - (Input.consume('cycleL') ? 1 : 0);
+    const held = Input.isDown('aim');
+    // a quick tap of L1 still swings the camera round behind him, as it did before it became the aim button
+    if (!held && aimHeldT > 0 && aimHeldT < 0.2 && !Input.dragging && !aimLatch) { camYaw = P.yaw + Math.PI; camPitch = 0.28; }
+    aimHeldT = held ? aimHeldT + dt : 0;
+    if (!aimable) aimLatch = false;
+    const on = aimable && (held || aimLatch);
+    const lockPref = Input.rmb ? lockMouse : lockPad;
+    if (on && !aimMode) { tgt = lockPref ? pickTarget(0) : null; flick = 0; tgtBlind = 0; }
+    aimMode = on;
+    if (!on) { tgt = null; return; }
+    if (sw) { shoulder = -shoulder; Sound.sfx('whiff', 0.15, 1.8); }
+    if (lt) {
+      const lk = !lockPref; if (Input.rmb) lockMouse = lk; else lockPad = lk;
+      tgt = lk ? pickTarget(0) : null; toast(lk ? 'LOCK-ON' : 'FREE AIM', lk ? 'AIMING LOCKS ON TO THE NEAREST' : 'AIM AT THE CROSSHAIR', 1000);
+    }
+    aimT = Math.max(aimT, 0.15);
+    scopeWant = Math.max(scopeWant, 0.5);
+    flickCool -= dt;
+    let st = cyc;
+    if (!st && tgt && flickCool <= 0 && Math.abs(flick) > 60) st = Math.sign(flick);
+    if (st) { const n = tgt ? pickTarget(st) : pickTarget(0); if (n && n !== tgt) { tgt = n; Sound.sfx('blip', 0.12, 2.2); } flick = 0; flickCool = 0.3; }
+    // the lock drops someone who's down, gone, out of reach or out of sight for a moment, and moves on to the next
+    if (tgt) {
+      const p = tgt.at();
+      const lost = !p || Math.hypot(p.x - P.x, p.z - P.z) > LOCK_R * 1.25;
+      tgtBlind = !lost && C.ray(P.x, P.y + 1, P.z, p!.x, p!.y, p!.z, 0.05) < 0.95 ? tgtBlind + dt : 0;
+      if (lost || tgtBlind > 0.8) { tgt = null; tgt = lockPref ? pickTarget(0) : null; tgtBlind = 0; }
+    }
+    // locked: the camera swings round to keep them in front
+    const tp = tgt?.at();
+    if (tp) {
+      let d = Math.atan2(tp.x - P.x, tp.z - P.z) + Math.PI - camYaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+      camYaw += d * Math.min(1, dt * 9);
+    }
   }
   function softTarget(range: number, fx: number, fz: number) {
     const cone = Input.touch ? 0.93 : 0.96;
@@ -3815,6 +3910,7 @@ async function boot() {
   function blasters(dt: number, _now: number) {
     thrownStep(dt); droppedStep(dt, performance.now());
     scopeWant = 0;
+    aimStep(dt, wpn >= 0 && !wheelOpen && BLASTERS[wpn].kind !== 'slugger');
     if (wpn < 0 || wheelOpen) {
       aimT = 0; charge = 0; jet = 0; holdT = 0; lockOn = null; lockRing.visible = false; $('chg').style.display = 'none'; guns.forEach((g) => (g.visible = false)); pack.visible = false; wasHeld = false;
       if (wpn < 0 && !wheelOpen) { slap(dt); movesStep(dt); if (moves.posePunch(mane)) fistL = fistR = moves.guard > 0.2 || !!moves.punch; }
@@ -3836,7 +3932,11 @@ async function boot() {
     // free aim (see freeAim): every blaster but the bat and the two scoped ones (those aim down the camera, so on a
     // phone sliding off FIRE turns the camera instead)
     const scoped = b.kind === 'storm' || b.kind === 'cannon';
-    const fa = b.kind !== 'slugger' && !scoped ? freeAim() : null;
+    let fa = b.kind !== 'slugger' && !scoped ? freeAim() : null;
+    // aim mode: at the locked target, or with no lock, through the crosshair
+    const tp = aimMode && !scoped ? tgt?.at() : null;
+    if (tp) { const x = tp.x - P.x, z = tp.z - P.z, d = Math.hypot(x, z) || 1; fa = { fx: x / d, fz: z / d, d, y: tp.y }; }
+    else if (aimMode && !scoped) fa = freeAim([0, 0]);
     if (fa) {
       fx = fa.fx; fz = fa.fz; aimYaw = Math.atan2(fx, fz);
       if (fa.d) { const ed = Math.min(fa.d, sv ? sv[1] : 24), v = sv ? sv[0] : 24; up = Math.max(-0.4, Math.min(0.6, (fa.y - P.y - 0.95) / ed + 4.9 * ed / (v * v))); }
@@ -3847,7 +3947,7 @@ async function boot() {
     const rx = -Math.cos(fy), rz = Math.sin(fy);
     const hs = FOREGRIP[b.kind] ? 0.13 : 0.36; // the long ones are held in to the middle of the chest
     const mx = P.x + Math.sin(fy) * 0.75 + rx * hs, mz = P.z + Math.cos(fy) * 0.75 + rz * hs, my = P.y + 0.95;
-    soft = sv && (held || aimT > 0) ? softTarget(sv[1], fx, fz) : null;
+    soft = sv && !tp && (held || aimT > 0) ? softTarget(sv[1], fx, fz) : null;
     softYaw = null;
     if (soft && sv) {
       const ex = soft.x - mx, ez = soft.z - mz, ed = Math.hypot(ex, ez) || 1;
@@ -3940,9 +4040,10 @@ async function boot() {
     ($('chg').firstElementChild as HTMLElement).style.width = showCharge * 100 + '%';
     $('chg').style.display = showCharge > 0 ? 'block' : 'none';
     // the lock ring sits on whoever the long shot is locked onto
-    const ring = lockOn ?? (aimT > 0 ? soft : null);
+    const tgtP = aimMode ? tgt?.at() : null;
+    const ring = lockOn ?? tgtP ?? (aimT > 0 ? soft : null);
     lockRing.visible = !!ring;
-    if (ring) { lockRing.position.set(ring.x, ring.y, ring.z); lockRing.lookAt(camera.position); lockRing.scale.setScalar((lockOn ? 1 : 0.45) * (1 + Math.sin(performance.now() / 90) * 0.08)); }
+    if (ring) { lockRing.position.set(ring.x, ring.y, ring.z); lockRing.lookAt(camera.position); lockRing.scale.setScalar((lockOn ? 1 : tgtP ? 0.75 : 0.45) * (1 + Math.sin(performance.now() / 90) * 0.08)); }
     // aim pose: the blaster arm comes up when you shoot, blending in quick and settling out slower; recoil kicks
     // the arm up and rocks the body back; a fresh blaster swings up from the hip; a throw winds back with the charge
     rec *= Math.exp(-dt * 9); climb *= Math.exp(-dt * 6); drawT = Math.max(0, drawT - dt);
@@ -5148,6 +5249,7 @@ async function boot() {
 
   // ---------- camera: behind Mane, the car or the board; swings around behind you when you move
   const camLook = new THREE.Vector3(), camT = new THREE.Vector3();
+  let aimSide = 0; // aim mode's extra step over the shoulder
   function camera_(dt: number) {
     const a = actorPos();
     const car = mode === 'car' ? cur : null;
@@ -5163,11 +5265,12 @@ async function boot() {
     camFov += (fovWant - camFov) * Math.min(1, dt * (scope > 0.01 ? 12 : 3));
     if (Math.abs(camera.fov - camFov) > 0.05) { camera.fov = camFov; camera.updateProjectionMatrix(); }
     $('xhair').style.display = scope > 0.25 ? 'block' : 'none';
-    const sh = scope * 0.75;
+    aimSide += ((aimMode ? 0.4 : 0) - aimSide) * Math.min(1, dt * 8);
+    const sh = (scope * 0.75 + aimSide) * shoulder, aimA = aimSide / 0.4;
     const tx = a.x + Math.cos(camYaw) * sh, tz = a.z - Math.sin(camYaw) * sh;
     const rcCam = !!car && car === rc.car;
     const ty = rcCam ? 0.4 : car ? (car.model.length > 9 ? 3 : 1.4) + car.y * (flying.has(car) ? 1 : 0.8) : 1.1 + P.y * (mode === 'board' ? 0.8 : 0.6) + scope * 0.35;
-    const dist = (rcCam ? 3.2 : car ? 7.5 + car.model.length * 0.3 + Math.max(0, car.model.length - 8) * 0.6 + camSpeed * 3.4 : mode === 'board' ? 6.2 : 5.5) * (1 - scope * 0.6) * CAM_VIEWS[camView].d * (1 + jumpK * 0.2);
+    const dist = (rcCam ? 3.2 : car ? 7.5 + car.model.length * 0.3 + Math.max(0, car.model.length - 8) * 0.6 + camSpeed * 3.4 : mode === 'board' ? 6.2 : 5.5) * (1 - scope * 0.6) * (1 + aimA * 0.45) * CAM_VIEWS[camView].d * (1 + jumpK * 0.2);
     const yaw = car ? car.yaw : mode === 'board' ? sk.yaw : P.yaw;
     const vel = car ? car.v : mode === 'board' ? sk.v : 1;
     const behind = car && driveLook ? yaw + Math.PI + driveLook * Math.PI * 0.5 * -1 + driveLook * 0.25 : vel < -1 ? yaw : yaw + Math.PI;
@@ -5181,7 +5284,7 @@ async function boot() {
     }
     const pitch0 = (car && !Input.dragging ? Math.max(camPitch, 0.2) : camPitch) * (1 - scope * 0.75) - camSpeed * 0.04;
     // R3 held: look behind (the camera swings to the front and looks back)
-    const cy = camYaw + (Input.isDown('behind') ? Math.PI : 0) + jumpSide * 0.75 * jumpK;
+    const cy = camYaw + (Input.isDown('behind') && !aimMode ? Math.PI : 0) + jumpSide * 0.75 * jumpK;
     const pitch = pitch0 + (0.02 - pitch0) * jumpK;
     const want = new THREE.Vector3(tx + Math.sin(cy) * Math.cos(pitch) * dist, ty + Math.sin(pitch) * dist + 0.8, tz + Math.cos(cy) * Math.cos(pitch) * dist);
     if (jumpK > 0 && car) want.y += (0.8 + car.y * 0.2 - want.y) * jumpK;
@@ -5212,7 +5315,9 @@ async function boot() {
     // aimed in, the camera looks out down the line of fire instead of at Mane (dragging up or down still tilts it)
     if (scope > 0.01) {
       const far = 40, ay = ty + 0.6 + (0.28 - camPitch + climb) * 40;
-      camera.lookAt(tx + (-Math.sin(camYaw) * far) * scope, ty + 0.6 + (ay - ty - 0.6) * scope, tz + (-Math.cos(camYaw) * far) * scope);
+      // (aim mode only goes part way in, so Mane stays in the lower part of the frame, off to the side)
+      const sk = aimMode && scopeWant < 0.55 ? scope * scope : scope;
+      camera.lookAt(tx + (-Math.sin(camYaw) * far) * sk, ty + 0.6 - aimA * 0.45 + (ay - ty - 0.6) * sk, tz + (-Math.cos(camYaw) * far) * sk);
     } else camera.lookAt(camLook);
     if (tr > 0.05) camera.rotateZ(Math.sin(tt * 23 + 0.9) * tr * 0.035);
   }

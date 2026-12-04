@@ -3,7 +3,9 @@
 
 export type Btn = 'action' | 'jump' | 'brake' | 'radio' | 'horn' | 'sprint' | 'menu' | 'fire' | 'swap' | 'board' | 'map' | 'lookL' | 'lookR'
   // controller only: centre the camera, look behind, cycle the camera distance, previous/next blaster, a ride's job
-  | 'center' | 'behind' | 'camView' | 'prevW' | 'nextW' | 'job';
+  | 'center' | 'behind' | 'camView' | 'prevW' | 'nextW' | 'job'
+  // aim mode: hold to aim (right mouse, L1), the phone's AIM button toggles it; swap shoulders; lock on/off; next target
+  | 'aim' | 'aimTog' | 'shoulder' | 'lockTog' | 'cycleL' | 'cycleR';
 
 class InputImpl {
   x = 0; // -1..1 right
@@ -23,6 +25,7 @@ class InputImpl {
   // free aim. Computer: the cursor is the aim (mx/my, last moved at mouseAt); the game sets clickFire when a left click
   // should pull the trigger (on foot) and freeLook when plain mouse moves should turn the camera (aimed in with a scope).
   // Phone: slide a thumb off the FIRE button and the shot goes that way (aimX/aimY, -1..1, up is +y, while aimOn).
+  rmb = false; // aim mode is being held on the right mouse button
   mx = -1; my = -1; mouseAt = -1e9; clickFire = false; freeLook = false; mouseFire = false;
   aimX = 0; aimY = 0; aimOn = false;
   private aimT = { id: -1, ox: 0, oy: 0, el: null as HTMLElement | null };
@@ -30,7 +33,7 @@ class InputImpl {
   knobEl!: HTMLElement;
 
   attach(surface: HTMLElement) {
-    const map: Record<string, Btn> = { KeyE: 'action', Enter: 'action', KeyF: 'fire', KeyQ: 'swap', KeyB: 'board', Space: 'jump', KeyR: 'radio', KeyH: 'horn', ShiftLeft: 'sprint', ShiftRight: 'sprint', Escape: 'menu', KeyP: 'menu', KeyM: 'map', KeyZ: 'lookL', KeyC: 'lookR' };
+    const map: Record<string, Btn> = { KeyE: 'action', Enter: 'action', KeyF: 'fire', KeyQ: 'swap', KeyB: 'board', Space: 'jump', KeyR: 'radio', KeyH: 'horn', ShiftLeft: 'sprint', ShiftRight: 'sprint', Escape: 'menu', KeyP: 'menu', KeyM: 'map', KeyZ: 'lookL', KeyC: 'lookR', KeyX: 'shoulder', Tab: 'lockTog' };
     window.addEventListener('keydown', (e) => {
       // typing a map note: the keys are letters, not controls
       if ((e.target as HTMLElement | null)?.tagName === 'INPUT') return;
@@ -47,8 +50,12 @@ class InputImpl {
     surface.addEventListener('mousedown', (e) => {
       this.mx = e.clientX; this.my = e.clientY; this.mouseAt = performance.now();
       if (e.button === 0 && this.clickFire && !this.touch) { this.mouseFire = true; this.press('fire'); e.preventDefault(); return; }
+      // the right button held is aim mode (and still turns the camera while it's down)
+      if (e.button === 2 && !this.touch) { this.press('aim'); this.rmb = true; }
       this.mouse = { down: true, x: e.clientX, y: e.clientY };
     });
+    // the mouse wheel steps the lock-on to the next target
+    surface.addEventListener('wheel', (e) => { if (!this.isDown('aim') || Math.abs(e.deltaY) < 4) return; e.preventDefault(); const b: Btn = e.deltaY > 0 ? 'cycleR' : 'cycleL'; this.press(b); this.release(b); }, { passive: false });
     surface.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('mousemove', (e) => {
       this.mx = e.clientX; this.my = e.clientY; this.mouseAt = performance.now();
@@ -59,7 +66,7 @@ class InputImpl {
       }
       this.camDX += e.clientX - this.mouse.x; this.camDY += e.clientY - this.mouse.y; this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.lastDrag = performance.now();
     });
-    window.addEventListener('mouseup', () => { this.mouse.down = false; if (this.mouseFire) { this.mouseFire = false; this.release('fire'); } });
+    window.addEventListener('mouseup', (e) => { if (e.button === 2) { this.release('aim'); this.rmb = false; } this.mouse.down = false; if (this.mouseFire) { this.mouseFire = false; this.release('fire'); } });
     document.addEventListener('mouseleave', () => { this.mouseAt = -1e9; });
 
     // Touches are heard on the whole page (capture phase), not just the game canvas: on iPhones, after a turn of the

@@ -6,23 +6,24 @@ import { B, emptyPad, type PadState } from '../net/pad';
 import type { Host } from '../net/link';
 
 // The classic PS2 open-world layout, on foot and in a car (Jack, 30 Nov). Where the game has no exact match,
-// the nearest thing: R1 on foot hops on the skateboard (there's no lock-on button: aiming locks on by itself),
+// the nearest thing: R1 on foot hops on the skateboard, L1 held on foot aims and locks on (a quick tap still centres
+// the camera; flick the right stick for the next target, R3 swaps shoulders while aiming),
 // R3 in a car starts the ride's job (taxi fare, gate shuttle, ice cream chime), Select steps the camera distance, L2/R2 grab on the skateboard.
 // The map is in the Start menu.
 type Table = [number, Btn[]][];
 const SHARED: Table = [[B.TRI, ['action']], [B.START, ['menu']], [B.SELECT, ['camView']]];
 const FOOT: Table = [
   ...SHARED, [B.X, ['sprint']], [B.SQ, ['jump']], [B.O, ['fire']], [B.R1, ['board']],
-  [B.L1, ['center']], [B.L2, ['prevW']], [B.R2, ['nextW']], [B.R3, ['behind']],
+  [B.L1, ['aim']], [B.L2, ['prevW']], [B.R2, ['nextW']], [B.R3, ['behind']],
 ];
-// on the skateboard: Square ollies, Circle flips, L2/R2 grab
-const BOARD: Table = [...FOOT.filter(([n]) => n !== B.L2 && n !== B.R2), [B.L2, ['swap']], [B.R2, ['swap']]];
+// on the skateboard: Square ollies, Circle flips, L2/R2 grab, L1 centres the camera
+const BOARD: Table = [...FOOT.filter(([n]) => n !== B.L2 && n !== B.R2 && n !== B.L1), [B.L1, ['center']], [B.L2, ['swap']], [B.R2, ['swap']]];
 // X and Square are the gas and the brake: they drive Input.y, not a button
 const CAR: Table = [
   ...SHARED, [B.O, ['fire']], [B.R1, ['brake']], [B.L1, ['radio']],
   [B.L2, ['lookL']], [B.R2, ['lookR']], [B.L3, ['horn']], [B.R3, ['job']],
 ];
-export const PAD_HELP = 'ON FOOT: STICK OR D-PAD MOVE · X SPRINT · SQUARE JUMP · CIRCLE FIRE · TRIANGLE GET IN, TALK · R1 SKATEBOARD · L1 CENTER CAMERA · L2/R2 PREVIOUS/NEXT BLASTER (GRAB ON THE BOARD) · R3 LOOK BEHIND. IN A CAR: X GAS · SQUARE BRAKE/REVERSE · TRIANGLE GET OUT · CIRCLE DRIVE-BY · R1 HANDBRAKE · L1 RADIO · L2/R2 LOOK LEFT/RIGHT · L3 HORN · R3 START THE RIDE\'S JOB. SELECT CAMERA · START PAUSE AND MAP · RIGHT STICK LOOKS AROUND';
+export const PAD_HELP = 'ON FOOT: STICK OR D-PAD MOVE · X SPRINT · SQUARE JUMP · CIRCLE FIRE · TRIANGLE GET IN, TALK · R1 SKATEBOARD · L1 HOLD TO AIM AND LOCK ON (TAP TO CENTER CAMERA, FLICK RIGHT STICK FOR NEXT TARGET, R3 SWAPS SHOULDER) · L2/R2 PREVIOUS/NEXT BLASTER (GRAB ON THE BOARD) · R3 LOOK BEHIND. IN A CAR: X GAS · SQUARE BRAKE/REVERSE · TRIANGLE GET OUT · CIRCLE DRIVE-BY · R1 HANDBRAKE · L1 RADIO · L2/R2 LOOK LEFT/RIGHT · L3 HORN · R3 START THE RIDE\'S JOB. SELECT CAMERA · START PAUSE AND MAP · RIGHT STICK LOOKS AROUND';
 
 const DEAD = 0.18;
 const dz = (v: number) => (Math.abs(v) < DEAD ? 0 : (v - Math.sign(v) * DEAD) / (1 - DEAD));

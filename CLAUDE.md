@@ -42,7 +42,7 @@ Pointers, not prose. Find the system here, open only those files. Line numbers a
 
 **Combat, weapons, Mane animation**
 - `hands.ts`: `ManeMoves` (punch, bat, chop, kick-downed), `swimSurge`/`poseSwim`, `BAT_DUR`/`KICK_DUR`. `blasters.ts`: `BLASTERS`, `AMMO`, `makeBlaster`, `holdInHand`, `Water`, `WetHit`.
-- main.ts: blaster wheel `openWheel`/`equip`/`cycleWeapon` ~3265, punches `slap`/`slapHit`/`movesStep` ~3305, downed hits `downHit` ~3359, bat `batSwing`/`batHitNow` ~3556, aim `findLock`/`softTarget` ~3518, free aim `freeAim`/`aimYaw` (cursor on desktop, slide off FIRE on phone via `Input.bindAim`; left click fires on foot, right-drag looks), `blasters()` fire loop ~3652, `wetHit`/`soak` ~3806/3949, thrown `throwIt`/`thrownStep` ~3582, hit marker `hitConfirm` ~3504, health `hurt`/`thirsty` ~1343.
+- main.ts: blaster wheel `openWheel`/`equip`/`cycleWeapon` ~3265, punches `slap`/`slapHit`/`movesStep` ~3305, downed hits `downHit` ~3359, bat `batSwing`/`batHitNow` ~3556, aim `findLock`/`softTarget` ~3518, free aim `freeAim`/`aimYaw` (cursor on desktop, slide off FIRE on phone via `Input.bindAim`; left click fires on foot, right-drag looks), aim mode + lock-on `aimStep`/`pickTarget`/`targets` (hold right mouse / L1, phone `#bAim` toggles, `#bShoulder`; camera `aimSide` in `camera_`), `blasters()` fire loop ~3652, `wetHit`/`soak` ~3806/3949, thrown `throwIt`/`thrownStep` ~3582, hit marker `hitConfirm` ~3504, health `hurt`/`thirsty` ~1343.
 
 **NPCs, gangs, turf wars**
 - `crews.ts`: `CREWS`, `Crews` (`update` = turf/beef logic, `brawl`, `slap`, `hit`, `jacked`), `OWNER_FIGHT`. `reactions.ts` (tempers, `startReaction`). `wetlook.ts`.
