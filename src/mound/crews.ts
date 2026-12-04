@@ -55,7 +55,7 @@ const CLUB_SHARE = 0.4;
 
 type Who = {
   rig: Rig; crew: number; x: number; z: number; yaw: number; phase: number;
-  mad: boolean; soaks: number; fireT: number; slapT: number; said: number; daze: number; quit: number; dive: number; diveX: number; diveZ: number;
+  bys?: boolean; mad: boolean; soaks: number; fireT: number; slapT: number; said: number; daze: number; quit: number; dive: number; diveX: number; diveZ: number;
   armed: boolean; born: number; owner: boolean;
   // what they carry decides how they fight: a water gun sprays from range, a bat is a swing up close, a balloon is a lob
   weapon: 'gun' | 'bat' | 'balloon' | null; swing: number; lobT: number;
@@ -67,6 +67,8 @@ const RUMBLE = ['THIS IS OUR BLOCK!', 'Y\'ALL LOST?', 'WRONG SIDE OF TOWN!', 'GE
 const WON = ['AND STAY OUT!', 'THAT\'S WHAT I THOUGHT!', 'RUN BACK HOME!', 'OUR BLOCK!'];
 // the car Mane is in, or last drove
 export interface CrewCar { x: number; z: number; yaw: number; v: number; model: CarModel }
+// somebody on the street who saw Mane put a person down and steps in to fight him (same moves as an owner)
+const BYSTANDER = { ...OWNER, name: 'BYSTANDER', short: 'A BYSTANDER', car: ['HEY! LEAVE THEM ALONE!', 'YOU DONE NOW, CAN!', 'NOT ON MY BLOCK!'], foot: ['COME HERE, CAN!', 'PICK ON SOMEBODY YOUR SIZE!', 'I SEEN WHAT YOU DID!'], quit: ['AIGHT, AIGHT. I\'M SOAKED.', 'YOU WIN. I\'M CALLING MY MAMA.', 'TOO WET FOR THIS.'] } satisfies Crew;
 export interface CrewState { mode: 'foot' | 'car' | 'board'; x: number; z: number; yaw: number; car: CrewCar; maneMode: boolean }
 export interface CrewHooks {
   zone(x: number, z: number): string;
@@ -129,6 +131,13 @@ export class Crews {
   }
 
   // the driver Mane just pulled out: do they come after the car? Returns true when Crews took the rig
+  // a bystander steps in after Mane knocks somebody out (main.ts bystanders): they fight him like an owner would
+  stepIn(rig: Rig, x: number, z: number) {
+    const w = this.add(rig, -1, x, z, true);
+    w.owner = true; w.bys = true;
+    this.hooks.say('BYSTANDER', BYSTANDER.car[Math.floor(this.R() * BYSTANDER.car.length)], () => new THREE.Vector3(w.x, 2.4, w.z), 2000);
+    return w;
+  }
   jacked(model: CarModel, rig: Rig, x: number, z: number, forced = false): boolean {
     const crew = this.crewOf(model);
     if (!forced && crew < 0 && this.R() > OWNER_FIGHT) return false;
@@ -255,7 +264,7 @@ export class Crews {
     for (let i = this.who.length - 1; i >= 0; i--) {
       const w = this.who[i];
       const dx = ax - w.x, dz = az - w.z, d = Math.hypot(dx, dz) || 1;
-      const k = w.crew >= 0 ? CREWS[w.crew] : OWNER;
+      const k = w.crew >= 0 ? CREWS[w.crew] : w.bys ? BYSTANDER : OWNER;
       // gone: far off, or they gave up and walked away
       if (d > 110 || (w.quit && (now - w.quit > 7000 || d > 60))) { this.remove(w); continue; }
       if (!w.owner && w.crew >= 0) w.mad = this.mad(w.crew, now);
@@ -306,7 +315,7 @@ export class Crews {
         dx2 = fx; dz2 = fz;
       }
       else if (w.mad) {
-        if (w.crew >= 0) chasing = w.crew; else if (chasing === -2) chasing = -1;
+        if (w.crew >= 0) chasing = w.crew; else if (chasing === -2 || chasing === -3) chasing = w.bys ? -3 : -1;
         if (s.mode === 'car') { if (d > 24) { tx = ax; tz = az; move = 4.5; } }
         else {
           // each one works their own angle: the armed ones hang back at spraying range (each at their own distance),
@@ -321,7 +330,7 @@ export class Crews {
           if (d < 15) face = true;
         }
         // the lines
-        if (now > w.said && d < 45) { w.said = now + 4500 + this.R() * 4000; const L = s.mode === 'car' ? k.car : k.foot; H.say(w.owner ? 'DRIVER' : k.name, L[Math.floor(this.R() * L.length)], () => new THREE.Vector3(w.x, 2.4, w.z), 1700); }
+        if (now > w.said && d < 45) { w.said = now + 4500 + this.R() * 4000; const L = s.mode === 'car' ? k.car : k.foot; H.say(w.bys ? 'BYSTANDER' : w.owner ? 'DRIVER' : k.name, L[Math.floor(this.R() * L.length)], () => new THREE.Vector3(w.x, 2.4, w.z), 1700); }
         // spray: at the car from up to 30 m, at Mane on foot from 15 m (armed ones only)
         w.fireT -= dt;
         const range = s.mode === 'car' ? 30 : 15;
@@ -425,7 +434,7 @@ export class Crews {
     }
     // the badge: who's after you
     if (chasing >= 0) { this.badge.style.display = 'block'; this.badge.style.background = CREWS[chasing].color; this.badge.textContent = `${CREWS[chasing].name} IS AFTER YOU`; }
-    else if (chasing === -1) { this.badge.style.display = 'block'; this.badge.style.background = '#cfefff'; this.badge.textContent = 'THE OWNER WANTS THEIR CAR BACK'; }
+    else if (chasing === -1 || chasing === -3) { this.badge.style.display = 'block'; this.badge.style.background = '#cfefff'; this.badge.textContent = chasing === -3 ? 'A BYSTANDER STEPPED IN' : 'THE OWNER WANTS THEIR CAR BACK'; }
     else this.badge.style.display = 'none';
   }
 
@@ -466,8 +475,8 @@ export class Crews {
     if (w.soaks >= 24) {
       w.quit = now; w.mad = false; w.daze = 0;
       if (this.R() < 0.45) { H.drop(w.rig, w.x, w.z); w.armed = false; }
-      const k = w.crew >= 0 ? CREWS[w.crew] : OWNER;
-      H.say(w.owner ? 'DRIVER' : k.name, k.quit[Math.floor(this.R() * k.quit.length)], () => new THREE.Vector3(w.x, 2.4, w.z), 2000);
+      const k = w.crew >= 0 ? CREWS[w.crew] : w.bys ? BYSTANDER : OWNER;
+      H.say(w.bys ? 'BYSTANDER' : w.owner ? 'DRIVER' : k.name, k.quit[Math.floor(this.R() * k.quit.length)], () => new THREE.Vector3(w.x, 2.4, w.z), 2000);
       H.sfx('splash', 0.4, 0.8);
       // the last one standing gives up: the crew lets it go
       if (w.crew >= 0 && !this.who.some((o) => o.crew === w.crew && !o.quit && o !== w)) { this.beef.set(w.crew, now + 4000); H.toast(`${CREWS[w.crew].name} BACKED OFF`, 'SOAKED THE WHOLE CREW. THEY\'LL BE BACK IF YOU ROLL THROUGH IN THEIR RIDE', 2400); }
@@ -481,7 +490,7 @@ export class Crews {
     if (Math.floor(w.soaks / 6) > Math.floor(before / 6)) this.hooks.wet(w.rig);
     if (w.soaks >= 24) {
       w.quit = performance.now(); w.foe = undefined;
-      const k = w.crew >= 0 ? CREWS[w.crew] : OWNER;
+      const k = w.crew >= 0 ? CREWS[w.crew] : w.bys ? BYSTANDER : OWNER;
       this.hooks.say(k.name, k.quit[Math.floor(this.R() * k.quit.length)], () => new THREE.Vector3(w.x, 2.4, w.z), 1800);
     } else if (Math.floor(w.soaks / 8) > Math.floor(before / 8)) w.daze = 0.9;
   }

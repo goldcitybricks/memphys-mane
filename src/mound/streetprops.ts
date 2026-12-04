@@ -8,7 +8,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { District } from './kit';
 import type { Colliders, Soft } from './collide';
 
-export type PropKind = 'can' | 'lid' | 'meter' | 'rack' | 'bench';
+export type PropKind = 'can' | 'lid' | 'meter' | 'rack' | 'bench' | 'hydrant' | 'crate';
 
 // ---------- the models: built once, colored per vertex (a can's body is near-white, tinted per copy by instance color)
 function part(g: THREE.BufferGeometry, color: string, x = 0, y = 0, z = 0, ry = 0) {
@@ -39,6 +39,14 @@ function models() {
     rack: mergeGeometries([-0.45, 0.45].flatMap((e) => [box(0.05, 0.85, 0.05, '#18191b', -0.35, 0, e), box(0.05, 0.85, 0.05, '#18191b', 0.35, 0, e), box(0.75, 0.05, 0.05, '#18191b', 0, 0.82, e)]))!,
     // a bench along local z: seat, back toward -x, two cast legs
     bench: mergeGeometries([box(0.45, 0.06, 1.8, '#2a3a30', 0, 0.42), box(0.05, 0.42, 1.8, '#2a3a30', -0.24, 0.48), box(0.42, 0.42, 0.06, '#151617', 0, 0, -0.75), box(0.42, 0.42, 0.06, '#151617', 0, 0, 0.75)])!,
+    // a fire hydrant: silver barrel on a flange, a red bonnet, two hose outlets and the big pumper outlet toward the street (+x)
+    hydrant: mergeGeometries([cyl(0.17, 0.17, 0.06, 10, '#8c9096'), cyl(0.12, 0.11, 0.52, 10, '#b8bcc2', 0, 0.06), cyl(0.15, 0.15, 0.05, 10, '#a8acb2', 0, 0.56),
+      cyl(0.13, 0.03, 0.14, 10, '#c42a22', 0, 0.61), cyl(0.03, 0.03, 0.06, 6, '#c42a22', 0, 0.75),
+      part(new THREE.CylinderGeometry(0.05, 0.05, 0.12, 8).rotateX(Math.PI / 2), '#c42a22', 0, 0.42, 0.15), part(new THREE.CylinderGeometry(0.05, 0.05, 0.12, 8).rotateX(Math.PI / 2), '#c42a22', 0, 0.42, -0.15),
+      part(new THREE.CylinderGeometry(0.075, 0.075, 0.12, 8).rotateZ(Math.PI / 2), '#c42a22', 0.15, 0.36, 0)])!,
+    // a stack of wooden produce crates by a shop door: two on the ground, one on top, dark gaps between the slats
+    crate: mergeGeometries([[-0.33, 0, 0], [0.33, 0, 0.03], [0, 0.42, -0.02]].flatMap(([x, y, z], i) => [
+      box(0.6, 0.4, 0.42, i === 2 ? '#a88452' : '#b8945e', x, y, z), box(0.62, 0.035, 0.44, '#5a4128', x, y + 0.13, z), box(0.62, 0.035, 0.44, '#5a4128', x, y + 0.27, z)]))!,
   };
   return GEO;
 }
@@ -49,12 +57,12 @@ const mat = () => (MAT ??= new THREE.MeshStandardMaterial({ vertexColors: true, 
 // big streets); meters/racks/benches/planters: one every N lamps (0 = none). Downtown is the 2027 Downtown Memphis
 // look (black slatted cans, smart meters at the curb); the shop streets of Midtown get green cans, racks and benches;
 // the neighborhoods keep a can now and then and a bench at the corner
-export interface Furniture { can: string; every: boolean; meters: boolean; racks: number; benches: number; planters: number }
-const DT: Furniture = { can: '#1c1d20', every: true, meters: true, racks: 3, benches: 4, planters: 5 };
-const SHOPS: Furniture = { can: '#2f5a3a', every: true, meters: true, racks: 4, benches: 6, planters: 7 };
-const MID: Furniture = { can: '#2f5a3a', every: false, meters: false, racks: 5, benches: 7, planters: 0 };
-const HOOD: Furniture = { can: '#2f5a3a', every: false, meters: false, racks: 0, benches: 9, planters: 0 };
-const RIVER: Furniture = { can: '#1c1d20', every: true, meters: false, racks: 4, benches: 3, planters: 0 };
+export interface Furniture { can: string; every: boolean; meters: boolean; racks: number; benches: number; planters: number; hydrants: number; crates: number }
+const DT: Furniture = { can: '#1c1d20', every: true, meters: true, racks: 3, benches: 4, planters: 5, hydrants: 3, crates: 7 };
+const SHOPS: Furniture = { can: '#2f5a3a', every: true, meters: true, racks: 4, benches: 6, planters: 7, hydrants: 3, crates: 5 };
+const MID: Furniture = { can: '#2f5a3a', every: false, meters: false, racks: 5, benches: 7, planters: 0, hydrants: 4, crates: 0 };
+const HOOD: Furniture = { can: '#2f5a3a', every: false, meters: false, racks: 0, benches: 9, planters: 0, hydrants: 4, crates: 0 };
+const RIVER: Furniture = { can: '#1c1d20', every: true, meters: false, racks: 4, benches: 3, planters: 0, hydrants: 5, crates: 0 };
 export const FURNITURE: Record<District, Furniture> = {
   downtown: DT, beale: DT, southMain: DT, uptown: DT,
   overtonSquare: SHOPS, cooperYoung: SHOPS, medical: { ...SHOPS, can: '#1e2c50', planters: 0 },
@@ -65,10 +73,12 @@ export const FURNITURE: Record<District, Furniture> = {
 
 // ---------- one chunk's copies
 interface Place { kind: Exclude<PropKind, 'lid'>; x: number; z: number; yaw: number; tint: THREE.Color | null; key: string; r: number }
-const SOFT_R: Record<Place['kind'], number> = { can: 0.38, meter: 0.12, rack: 0.6, bench: 0.85 };
+const SOFT_R: Record<Place['kind'], number> = { can: 0.38, meter: 0.12, rack: 0.6, bench: 0.85, hydrant: 0.2, crate: 0.6 };
 // every copy ever placed, by spot: a chunk that's rebuilt points the same soft collider at its new meshes, and a copy
 // that was knocked over stays gone
 const placed = new Map<string, Soft>();
+// every hydrant standing or knocked, for the blaster refill (main.ts) without looking through all the furniture
+export const HYDRANTS: Soft[] = [];
 
 export class StreetBatch {
   private list: Place[] = [];
@@ -83,7 +93,7 @@ export class StreetBatch {
   build(shadows: boolean): THREE.InstancedMesh[] {
     if (!this.list.length) return [];
     const G = models(), out: THREE.InstancedMesh[] = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0), p = new THREE.Vector3();
-    const kinds: PropKind[] = ['can', 'lid', 'meter', 'rack', 'bench'];
+    const kinds: PropKind[] = ['can', 'lid', 'meter', 'rack', 'bench', 'hydrant', 'crate'];
     const meshes = new Map<PropKind, THREE.InstancedMesh>();
     for (const kd of kinds) {
       const n = this.list.filter((pl) => (kd === 'lid' ? pl.kind === 'can' : pl.kind === kd)).length;
@@ -102,7 +112,7 @@ export class StreetBatch {
         parts.push([im, i]);
       }
       let s = placed.get(pl.key);
-      if (!s) { const ns: Soft = { x: pl.x, z: pl.z, parts, kind: pl.kind }; placed.set(pl.key, ns); this.C.addCircle(pl.x, pl.z, pl.r).soft = ns; }
+      if (!s) { const ns: Soft = { x: pl.x, z: pl.z, parts, kind: pl.kind }; placed.set(pl.key, ns); this.C.addCircle(pl.x, pl.z, pl.r).soft = ns; if (pl.kind === 'hydrant') HYDRANTS.push(ns); }
       else s.parts = parts;
     }
     for (const im of out) { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; im.computeBoundingSphere(); }
@@ -122,6 +132,9 @@ export function trashModels() {
     { g: bag, m: M('#18181a', 0.35) }, { g: bottle, m: M('#3a7a4a', 0.15, 0.1) }, { g: box, m: M('#b08850') }, { g: paper, m: M('#f0f0f0') },
   ];
 }
+// a crate broken apart: loose slats
+export const plankModel = () => new THREE.BoxGeometry(0.6, 0.03, 0.09);
+export const plankMaterial = () => new THREE.MeshStandardMaterial({ color: '#a8844e', roughness: 0.85 });
 export const lidModel = () => mergeGeometries([cyl(0.35, 0.3, 0.1, 14, '#d0d0d0', 0, -0.05), cyl(0.3, 0.12, 0.1, 14, '#d0d0d0', 0, 0.05)])!;
 export const propMaterial = mat;
 
