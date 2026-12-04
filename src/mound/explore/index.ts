@@ -15,7 +15,7 @@ import { VINYL, VINYL_TIERS, VinylField } from './vinyl';
 import { CARDS, CARD_ECON, CARD_ENTRIES, CardField, KNOW_TIERS, MERCHANTS, RARITIES, cardNo, emptyBook, knowledge, rankOf, restock, type CardBook, type Merchant } from './cards';
 import { RARITY } from './cardfacts';
 import { CardUI } from './ui';
-import { JournalUI, MARKERS, MARKER_CASH, MarkerField } from './markers';
+import { HERO_MARKERS, JournalUI, MARKERS, MARKER_CASH, MarkerField } from './markers';
 import { BoltField, LIVE, MAYHEM, MAYHEM_ALL, MAYHEM_ENTRIES, MAYHEM_STEP, emptyMayhemStats, type MayhemStats } from './mayhem';
 import { MayhemRun } from './mayhemrun';
 import { GATE_SITES, gateMenu } from './splashgates';
@@ -31,6 +31,9 @@ export interface ExHost {
   resolve(p: { x: number; z: number }, r: number): void;
   sidewalk(x: number, z: number): { x: number; z: number };
   water?(x: number, z: number): boolean;
+  // a spot standing in a roadway gets the nearest sidewalk spot and the heading that faces the street (null: not in a road)
+  offRoad?(x: number, z: number): { x: number; z: number; yaw: number } | null;
+  solid?(x: number, z: number, r: number): void; // a small solid post Mane can't walk through
   pay(n: number): void;
   spend(n: number): boolean;
   tier(at: number, fresh: boolean): void;
@@ -60,6 +63,7 @@ export class Explore {
   readonly cards: Spot[];
   readonly markers: (Spot & { yaw: number })[];
   private mGrid: Grid<Spot>; private journal: JournalUI | null = null;
+  readonly curbed = new Set<string>(); // markers whose map point was in a street, moved to the sidewalk
   readonly mayhemSpots: { a: { x: number; z: number }; b: { x: number; z: number } }[];
   private bolts: BoltField; run: MayhemRun | null = null; private mayCool = 0; private maySaid = 0; private mayHere = -1;
   readonly merchants: (Merchant & { mx: number; mz: number })[];
@@ -111,6 +115,9 @@ export class Explore {
     // historical markers: on their real spot; one the map puts in the river goes to the nearest walk. Each faces
     // the walk it stands by
     this.markers = MARKERS.map((e, i) => {
+      // one a landmark models itself (the Dr. King slab at the Lorraine) stands where the landmark put it
+      const hero = HERO_MARKERS[e.meta!.db as number];
+      if (hero) return { ...e, x: hero.x, z: hero.z, i, y: 0, yaw: hero.yaw };
       let p = { x: e.x, z: e.z };
       if (host.water?.(p.x, p.z)) p = host.sidewalk(p.x, p.z);
       host.resolve(p, 0.4);
@@ -118,11 +125,35 @@ export class Explore {
       if (host.water?.(p.x, p.z) || Math.hypot(q.x - p.x, q.z - p.z) > 0.01) { p = host.sidewalk(e.x, e.z); host.resolve(p, 0.4); }
       // the river's edge on the game map sits a little east of the real bank: walk inland to dry ground
       if (host.water?.(p.x, p.z)) { for (let k = 0; k < 200 && host.water(p.x, p.z); k++) p.x += 2; p.x += 3; host.resolve(p, 0.4); }
-      const w = host.sidewalk(p.x, p.z), yaw = (w.x - p.x) ** 2 + (w.z - p.z) ** 2 > 0.04 ? Math.atan2(w.x - p.x, w.z - p.z) : 0;
+      const w = host.sidewalk(p.x, p.z);
+      let yaw = (w.x - p.x) ** 2 + (w.z - p.z) ** 2 > 0.04 ? Math.atan2(w.x - p.x, w.z - p.z) : 0;
+      // never in the street: one whose map point is on the pavement goes to the nearest sidewalk, facing the street
+      const o = host.offRoad?.(p.x, p.z);
+      if (o) {
+        this.curbed.add(e.id); yaw = o.yaw;
+        // clear of a wall at the back of the walk too; if a building sits right on the walk there and pushes it back
+        // out into the street, try further along the walk, a few meters at a time each way
+        const ax = Math.cos(o.yaw), az = -Math.sin(o.yaw);
+        for (const d of [0, 3, -3, 6, -6, 9, -9, 12, -12, 16, -16, 20, -20]) {
+          const c = host.offRoad!(o.x + ax * d, o.z + az * d) ?? { x: o.x + ax * d, z: o.z + az * d, yaw: o.yaw };
+          const q = { x: c.x, z: c.z }; host.resolve(q, 0.4);
+          if (!host.offRoad!(q.x, q.z) && !host.water?.(q.x, q.z)) { p = q; yaw = c.yaw; break; }
+        }
+      }
       return { ...e, x: p.x, z: p.z, i, y: 0, yaw };
     });
+    // two markers on one spot (the map has a few pairs half a meter apart) stand side by side along the walk
+    for (let a = 0; a < this.markers.length; a++) for (let b = 0; b < a; b++) {
+      const m = this.markers[a], o = this.markers[b];
+      if (HERO_MARKERS[m.meta!.db as number] || (m.x - o.x) ** 2 + (m.z - o.z) ** 2 >= 1.2 ** 2) continue;
+      const ax = Math.cos(o.yaw), az = -Math.sin(o.yaw);
+      for (const k of [1.3, -1.3, 2.6, -2.6]) { const q = { x: o.x + ax * k, z: o.z + az * k }; host.resolve(q, 0.4); if (!host.offRoad?.(q.x, q.z) && this.markers.every((n, c) => c === a || (n.x - q.x) ** 2 + (n.z - q.z) ** 2 >= 1.2 ** 2)) { m.x = q.x; m.z = q.z; m.yaw = o.yaw; break; } }
+    }
     this.mGrid = new Grid(this.markers);
-    host.scene.add(new MarkerField(this.markers.map((m) => ({ x: m.x, z: m.z, tpl: m.meta!.tpl as string, yaw: m.yaw }))).root);
+    const drawn = this.markers.filter((m) => !HERO_MARKERS[m.meta!.db as number]);
+    host.scene.add(new MarkerField(drawn.map((m) => ({ x: m.x, z: m.z, tpl: m.meta!.tpl as string, yaw: m.yaw }))).root);
+    // solid: Mane walks round a marker's post, he doesn't walk through it
+    for (const m of drawn) host.solid?.(m.x, m.z, m.meta!.tpl === 'riverwalk' ? 0.4 : 0.22);
     // Knowledge milestones re-apply their unlocks every load (cash only the first time, through claim)
     for (const k of KNOW_TIERS) if (knowledge(this.ex.found.C.length) >= k.at) { claim(this.ex, `know:${k.at}`); host.knowTier(k.unlock, false); }
     host.write();
@@ -456,6 +487,9 @@ export class Explore {
       tp: (id: string) => { const e = all().find((q) => q.id === id); if (e) this.host.teleport(e.x + 3, e.z); return !!e; },
       collect: (id: string) => { const s = this.vinyl.find((q) => q.id === id); if (s) this.takeVinyl(s); const c = this.cards.find((q) => q.id === id); if (c) this.addCard(c.i, 'found'); const h = this.markers.find((q) => q.id === id); if (h) this.readMarker(h); return this.ex.found.V.length + this.ex.found.C.length + this.ex.found.H.length; },
       dupes: () => duplicates(all()),
+      // markers moved off the street, and any still standing in one
+      curbed: () => [...this.curbed],
+      inRoad: () => this.markers.filter((m) => !HERO_MARKERS[m.meta!.db as number] && this.host.offRoad?.(m.x, m.z)).map((m) => m.id),
       // spots that are still in the water or inside a wall after the nudge
       validate: (inWall: (x: number, z: number) => boolean) => all().filter((e) => e.meta?.ride === 'boat' ? !this.host.water?.(e.x, e.z) : this.host.water?.(e.x, e.z) || inWall(e.x, e.z)).map((e) => e.id),
       save: () => JSON.parse(JSON.stringify(this.ex)) as ExSave,

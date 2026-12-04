@@ -45,6 +45,15 @@ const ROOMS: [number, number, number][] = []; // [a0, a1, number on the upper fl
   while (a < A1 - 0.1) { if (a >= CORE0 - 0.01 && a < CORE1) { a = CORE1; continue; } ROOMS.push([a, a + 4, n--]); a += 4; }
 }
 
+// the Dr. King memorial slab: on the low wall in front of 306, in a gap in the railing. MLK_MARKER is where it's read
+// from (explore/markers.ts puts HMDB marker 296992 here, and this file draws it; the map point is up by 302)
+const MLK_A = 24, MLK_B = 8.6;
+export const MLK_MARKER = (() => { const [x, z] = L(MLK_A, MLK_B + 0.95), d = dirW(0, 1); return { x, z, yaw: Math.atan2(d[0], d[1]) }; })();
+// the inscription as it is cut in the marble (Jack's photo, Dec 2026), line by line
+export const MLK_LINES = ['MARTIN LUTHER KING, JR.', 'JAN. 15, 1929 — APR. 4, 1968', 'FOUNDING PRESIDENT', 'SOUTHERN CHRISTIAN LEADERSHIP CONFERENCE',
+  '“THEY SAID ONE TO ANOTHER,', 'BEHOLD, HERE COMETH THE DREAMER…', 'LET US SLAY HIM…', 'AND WE SHALL SEE WHAT WILL BECOME OF HIS DREAMS”',
+  'GENESIS 37: 19–20', 'RALPH DAVID ABERNATHY, PRESIDENT'];
+
 export interface CivilRights { root: THREE.Group; skip: Set<number>; setNight(n: number): void }
 
 export function buildCivilRights(D: RealData, C: Colliders, lowSpec: boolean): CivilRights {
@@ -129,7 +138,7 @@ export function buildCivilRights(D: RealData, C: Colliders, lowSpec: boolean): C
     const rail = (a0: number, a1: number, b: number, y: number, h: number) => Rg.wall(L(a0, b), L(a1, b), y, y + h, dirW(0, 1), 0, (a1 - a0) / 4, 0, 1);
     rail(A0, A1, BAL, FL + 0.2, 1.05);
     // the low wall and fence out front, round the parking strip (with a gap to walk in by the stairs)
-    rail(A0, 13, 8.6, 0.95, 0.95); rail(15.5, A1, 8.6, 0.95, 0.95);
+    rail(A0, 13, 8.6, 0.95, 0.95); rail(15.5, MLK_A - 0.75, 8.6, 0.95, 0.95); rail(MLK_A + 0.75, A1, 8.6, 0.95, 0.95); // the gap: the MLK slab
     root.add(Rg.build(railM, shadow));
     const [bc, bg] = canvas(256, 64); bg.fillStyle = '#c89a5a'; bg.fillRect(0, 0, 256, 64);
     for (let y = 0, r = 0; y < 64; y += 8, r++) { bg.fillStyle = 'rgba(80,50,20,0.25)'; bg.fillRect(0, y, 256, 1); for (let x = (r % 2) * 12; x < 256; x += 24) bg.fillRect(x, y, 1, 8); }
@@ -271,13 +280,52 @@ export function buildCivilRights(D: RealData, C: Colliders, lowSpec: boolean): C
     for (let a = A1 - 3; a < A1 + 2; a += 1.6) { const [px, pz] = L(a, 9.6); S.cyl(px, 0, pz, 0.12, 0.12, 0.9, 6, col('#2a2a2a')); }
   }
 
-  // ---------- the plaque on its stand in front of the wall at 306
+  // ---------- the Dr. King slab: grey-white marble with the words cut in, tilted back on a dark steel stand that sits
+  // on the low wall in front of 306 (Jack's photo). Solid, and read from the courtyard side
   {
-    const r306 = ROOMS.find((r) => r[2] === 6)!, a = r306[0] + 1.6, pf = LF(a, 9.6);
-    S.box(pf, 0, 0, 0, 0.1, 0.9, 0.1, col('#3a3a3a'));
-    const [c, g] = canvas(256, 160); g.fillStyle = '#f2f0ea'; g.fillRect(0, 0, 256, 160); g.strokeStyle = '#3a3a3a'; g.lineWidth = 6; g.strokeRect(4, 4, 248, 152);
-    g.fillStyle = '#2a2a2a'; for (let y = 34; y < 140; y += 13) g.fillRect(24, y, 208 - (y % 3) * 10, 4);
-    const pm = plane(tex(c), a, 9.65, 1.15, 1.3, 0.8, 0, 1); pm.rotation.x = -0.35; pm.rotation.order = 'YXZ';
+    const SW_ = 1.3, SH = 1.0, TILT = 0.85, TOP = 0.95; // slab size, lean back from upright, the wall's top
+    const ly = Math.cos(TILT), lz = Math.sin(TILT); // a step up the slab's face, in height and in depth
+    const y0 = TOP + 0.2, z0 = 0.42; // the slab's lower edge, over the courtyard side of the wall
+    const g = new THREE.Group(), [gx, gz] = L(MLK_A, MLK_B), d = dirW(0, 1);
+    g.position.set(gx, 0, gz); g.rotation.y = Math.atan2(d[0], d[1]); // +z out to the courtyard
+    const steel = new THREE.MeshStandardMaterial({ color: '#23211f', roughness: 0.5, metalness: 0.6 });
+    // the marble: a lit face so it reads at night under the balcony lights
+    const [c, cg] = canvas(1040, 800);
+    cg.fillStyle = '#d9d4cf'; cg.fillRect(0, 0, 1040, 800);
+    for (let k = 0; k < 140; k++) { // veins and weathering
+      const x = (k * 337) % 1040, y = (k * 211) % 800, r = 40 + ((k * 53) % 140);
+      cg.fillStyle = k % 3 ? 'rgba(150,140,135,0.06)' : 'rgba(255,255,255,0.08)'; cg.beginPath(); cg.ellipse(x, y, r, r * 0.35, k, 0, Math.PI * 2); cg.fill();
+    }
+    cg.strokeStyle = 'rgba(120,112,108,0.25)'; cg.lineWidth = 1.5;
+    for (let k = 0; k < 9; k++) { cg.beginPath(); cg.moveTo((k * 131) % 1040, 0); for (let y = 0; y <= 800; y += 80) cg.lineTo((k * 131 + Math.sin(y * 0.01 + k) * 60 + y * 0.2) % 1040, y); cg.stroke(); }
+    // cut letters: a dark groove with a light lip below it
+    const cut = (txt: string, x: number, y: number, size: number, max = 940) => {
+      cg.font = `${size}px "Trajan Pro", "Times New Roman", Georgia, serif`; cg.textAlign = 'center'; cg.textBaseline = 'alphabetic';
+      cg.fillStyle = 'rgba(255,255,255,0.75)'; cg.fillText(txt, x + 1.5, y + 2, max);
+      cg.fillStyle = '#4e4844'; cg.fillText(txt, x, y, max);
+    };
+    const groove = (draw: () => void) => { cg.save(); cg.translate(1.5, 2); cg.strokeStyle = 'rgba(255,255,255,0.75)'; draw(); cg.restore(); cg.strokeStyle = '#4e4844'; draw(); };
+    cg.lineWidth = 4;
+    groove(() => { cg.beginPath(); for (let k = 0; k < 10; k++) { const r = k % 2 ? 18 : 44, a = -Math.PI / 2 + (k * Math.PI) / 5; cg.lineTo(260 + Math.cos(a) * r, 80 + Math.sin(a) * r); } cg.closePath(); cg.stroke(); });
+    groove(() => { cg.strokeRect(500, 30, 30, 140); cg.strokeRect(445, 62, 140, 26); });
+    const L_ = MLK_LINES;
+    cut(L_[0], 520, 248, 50); cut(L_[1].replace(' \u2014 ', '      \u2014      '), 520, 302, 40);
+    cut(L_[2], 520, 356, 34); cut(L_[3], 520, 404, 38);
+    cut(L_[4], 520, 462, 36); cut(L_[5], 520, 512, 36); cut(L_[6], 520, 562, 36); cut(L_[7], 520, 612, 36, 960);
+    cg.textAlign = 'right'; cut(L_[8], 880, 676, 36); cut(L_[9], 520, 730, 38);
+    const face = new THREE.MeshStandardMaterial({ map: tex(c), roughness: 0.35, metalness: 0.05, emissive: '#ffffff', emissiveIntensity: 0 });
+    night.push([face, 0.12]);
+    const slab = new THREE.Group(); slab.position.set(0, y0 + (SH / 2) * ly, z0 - (SH / 2) * lz); slab.rotation.x = -TILT; g.add(slab);
+    const stone = new THREE.Mesh(new THREE.BoxGeometry(SW_, SH, 0.06), new THREE.MeshStandardMaterial({ color: '#cfc9c3', roughness: 0.4 })); slab.add(stone);
+    const fr = new THREE.Mesh(new THREE.BoxGeometry(SW_ + 0.05, SH + 0.05, 0.05), steel); fr.position.z = -0.03; slab.add(fr); // the steel tray it sits in
+    const fm = new THREE.Mesh(new THREE.PlaneGeometry(SW_ - 0.02, SH - 0.02), face); fm.position.z = 0.031; slab.add(fm);
+    // the stand: a steel frame under it, short at the front, tall at the back, on a base bar
+    const under = (z: number) => y0 + ((z0 - z) / lz) * ly - 0.04; // the underside of the slab above depth z
+    for (const x of [-0.5, 0.5]) for (const z of [0.28, -0.2]) { const h = under(z) - TOP; const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, h, 0.05), steel); leg.position.set(x, TOP + h / 2, z); g.add(leg); }
+    for (const z of [0.28, -0.2]) { const bar = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.05, 0.05), steel); bar.position.set(0, TOP + 0.025, z); g.add(bar); }
+    g.traverse((o) => { (o as THREE.Mesh).castShadow = shadow; });
+    root.add(g);
+    C.addPoly(quadAt(MLK_A - SW_ / 2 - 0.05, MLK_B - 0.3, MLK_A + SW_ / 2 + 0.05, MLK_B + z0 + 0.08), 1.9);
   }
 
   // ---------- the two white cars, parked where they were, below the balcony
@@ -293,7 +341,7 @@ export function buildCivilRights(D: RealData, C: Colliders, lowSpec: boolean): C
 
   // ---------- the Lorraine sign out on the courtyard by the lawn
   {
-    const sg = new THREE.Group(), sa = 14, sb = 24;
+    const sg = new THREE.Group(), sa = 14, sb = 24; sg.name = 'lorraineSign';
     const tealM = new THREE.MeshStandardMaterial({ color: '#3aa8a8', roughness: 0.55 });
     const post = (x: number) => { const p = new THREE.Mesh(new THREE.BoxGeometry(0.55, 11, 0.3), tealM); p.position.set(x, 5.5, 0); p.castShadow = shadow; sg.add(p); };
     post(-1.35); post(1.35);
@@ -319,25 +367,37 @@ export function buildCivilRights(D: RealData, C: Colliders, lowSpec: boolean): C
       g.lineWidth = 8; g.strokeStyle = '#141414'; g.strokeText('Lorraine', 256, 100, 420); g.fillStyle = '#c8202a'; g.fillText('Lorraine', 256, 100, 420);
       lg.fillStyle = '#806a10'; lg.beginPath(); lg.ellipse(256, 96, 238, 80, 0, 0, Math.PI * 2); lg.fill(); lg.fillStyle = '#ff4040'; lg.font = g.font; lg.textAlign = 'center'; lg.textBaseline = 'middle'; lg.fillText('Lorraine', 256, 100, 420);
       const oval = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.5, 40), new THREE.MeshStandardMaterial({ color: '#141414' })); oval.scale.set(2.6, 1, 0.98); oval.rotation.x = Math.PI / 2; oval.position.set(0.3, 9.5, 0); sg.add(oval);
-      const mk = (s: number) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(5.1, 1.9), lit({ map: tex(c), emissiveMap: tex(l), transparent: true }, 1)); m.position.set(0.3, 9.5, 0.27 * s); m.rotation.y = s > 0 ? 0 : Math.PI; sg.add(m); };
+      // one texture for both faces: a second texture of the same canvas came out black on the back (the canvas is let
+      // go once it's uploaded), so the back read blank
+      const om = lit({ map: tex(c), emissiveMap: tex(l), transparent: true }, 1);
+      const mk = (s: number) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(5.1, 1.9), om); m.position.set(0.3, 9.5, 0.27 * s); m.rotation.y = s > 0 ? 0 : Math.PI; sg.add(m); };
       mk(1); mk(-1);
     }
-    // MOTEL: five white discs with red letters
-    'MOTEL'.split('').forEach((ch, k) => {
-      const x = -2.2 + k * 1.1 + 0.2;
-      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.5, 28), new THREE.MeshStandardMaterial({ color: '#2a2a2a' })); disc.rotation.x = Math.PI / 2; disc.position.set(x, 7.6, 0); sg.add(disc);
+    // MOTEL: five white discs with red letters. Each side spells it left to right as you look at it: the back faces
+    // are turned round, so the disc that shows M from the front shows L from behind (it read LETOM back there)
+    const WORD = 'MOTEL', disc = (ch: string) => {
       const [c, g] = canvas(128, 128), [l, lg] = canvas(128, 128);
       g.fillStyle = '#f4f2ec'; g.beginPath(); g.arc(64, 64, 62, 0, Math.PI * 2); g.fill();
       g.fillStyle = '#c8202a'; g.font = '900 84px Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 64, 68);
       lg.fillStyle = '#000'; lg.fillRect(0, 0, 128, 128); lg.fillStyle = '#505050'; lg.beginPath(); lg.arc(64, 64, 62, 0, Math.PI * 2); lg.fill(); lg.fillStyle = '#ff3030'; lg.font = g.font; lg.textAlign = 'center'; lg.textBaseline = 'middle'; lg.fillText(ch, 64, 68);
-      for (const s of [1, -1]) { const m = new THREE.Mesh(new THREE.CircleGeometry(0.6, 24), lit({ map: tex(c), emissiveMap: tex(l), transparent: true }, 1)); m.position.set(x, 7.6, 0.27 * s); m.rotation.y = s > 0 ? 0 : Math.PI; sg.add(m); }
+      return lit({ map: tex(c), emissiveMap: tex(l), transparent: true }, 1);
+    };
+    const faces = new Map([...new Set(WORD)].map((ch) => [ch, disc(ch)]));
+    WORD.split('').forEach((ch, k) => {
+      const x = -2.2 + k * 1.1 + 0.2;
+      const d = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.5, 28), new THREE.MeshStandardMaterial({ color: '#2a2a2a' })); d.rotation.x = Math.PI / 2; d.position.set(x, 7.6, 0); sg.add(d);
+      for (const s of [1, -1]) {
+        const m = new THREE.Mesh(new THREE.CircleGeometry(0.6, 24), faces.get(s > 0 ? ch : WORD[WORD.length - 1 - k])!);
+        m.position.set(x, 7.6, 0.27 * s); m.rotation.y = s > 0 ? 0 : Math.PI; sg.add(m);
+      }
     });
     void two;
     // the marquee box under it, and the loop of wire below
     {
       const mb = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.8, 0.5), new THREE.MeshStandardMaterial({ color: '#2a2a2a' })); mb.position.set(0, 5.6, 0); sg.add(mb);
       const [c, g] = canvas(256, 112); g.fillStyle = '#f2f0ea'; g.fillRect(0, 0, 256, 112); g.fillStyle = '#c8c4b8'; for (let y = 10; y < 112; y += 12) g.fillRect(6, y, 244, 2);
-      for (const s of [1, -1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(3.9, 1.55), lit({ map: tex(c) }, 0.6)); m.position.set(0, 5.6, 0.27 * s); m.rotation.y = s > 0 ? 0 : Math.PI; sg.add(m); }
+      const mm = lit({ map: tex(c) }, 0.6);
+      for (const s of [1, -1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(3.9, 1.55), mm); m.position.set(0, 5.6, 0.27 * s); m.rotation.y = s > 0 ? 0 : Math.PI; sg.add(m); }
     }
     sg.traverse((o) => { (o as THREE.Mesh).castShadow = shadow; });
     const [x, z] = L(sa, sb), d = dirW(-0.6, 0.8); sg.position.set(x, 0, z); sg.rotation.y = Math.atan2(d[0], d[1]);
