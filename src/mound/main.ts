@@ -12,6 +12,7 @@ import { footprint, RealTraffic } from './realtraffic';
 import { WetLook } from './wetlook';
 import { dropFrame, liftFrame, slopeAt, loadTerrain, surfaceY, groundY, railGround, railDug } from './terrain';
 import { bridgeKeep, bridgeOpen, nearBridge, onDeck } from './bridge';
+import { LM_FOG, VIEW_FAR, viewK, viewReach } from './farview';
 import { SEMI_DOOR_Z, type BridgeRide } from './bridgetraffic';
 import { Trains } from './trains';
 import { buildRealWorld, loadReal, realMode, realStreetLabels, REAL_MAP_SCALE, REAL_WIDE, REAL_ZONES, type RealData } from './real';
@@ -1417,7 +1418,7 @@ async function boot() {
   }
   // ---------- day, night and weather: one real second is one minute on the clock
   type Weather = 'clear' | 'cloudy' | 'rain';
-  let weather: Weather = 'clear', weatherT = 150 + Math.random() * 120, rainK = 0, cloudK = 0, wet = 0, nightK = 0, lookKey = '', vistaK = 0;
+  let weather: Weather = 'clear', weatherT = 150 + Math.random() * 120, rainK = 0, cloudK = 0, wet = 0, nightK = 0, lookKey = '', vistaK = 0, farK = 0;
   const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const C_SUN = new THREE.Color('#fff2dc'), C_DUSK = new THREE.Color('#ff8a48'), C_MOON = new THREE.Color('#7f98d8');
   const F_NIGHT2 = new THREE.Color('#2a2a36'); // the haze over a lit city: not black
@@ -1540,7 +1541,16 @@ async function boot() {
         const VF = (lowSpec ? 1800 : 2600) * (1 - rainK * 0.5);
         fog.far += (VF - fog.far) * vistaK; fog.near += (VF * 0.25 - fog.near) * vistaK;
       }
-      const cf = Math.max(FOG + 60, fog.far + 100);
+      // downtown the Pyramid and the bridge show through the haze (farview.ts): their own fog reaches far out and the
+      // far plane follows to take them in; the rest of the city keeps the scene's fog
+      const vk = Math.max(viewK(vx, vz), vistaK);
+      farK += (vk - farK) * Math.min(1, dt * 0.8);
+      const LF = VIEW_FAR(lowSpec) * (1 - rainK * 0.5);
+      LM_FOG.near.value = fog.near + (Math.max(fog.near, FOG * 0.6) - fog.near) * farK;
+      LM_FOG.far.value = Math.max(fog.far, fog.far + (LF - fog.far) * farK);
+      LM_FOG.near.value = Math.min(LM_FOG.near.value, LM_FOG.far.value * 0.8); // smoothstep needs near < far (a NaN goes black under bloom)
+      let cf = Math.max(FOG + 60, fog.far + 100);
+      if (farK > 0.01) cf = Math.max(cf, Math.min(LM_FOG.far.value, viewReach(camera.position.x, camera.position.z)));
       if (Math.abs(camera.far - cf) > 20) { camera.far = cf; camera.updateProjectionMatrix(); }
       world.setVista(vistaK);
     }
