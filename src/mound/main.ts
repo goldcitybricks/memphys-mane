@@ -2475,6 +2475,8 @@ async function boot() {
       pay: (n) => { save.cash += n; save.earned += n; },
       spend: (n) => { if (save.cash < n) return false; save.cash -= n; writeSave(save); return true; },
       sidewalk: (x, z) => realTraffic ? realTraffic.sidewalkAt(x, z) : { x, z },
+      offRoad: realTraffic ? (x, z) => realTraffic.offRoad(x, z) : undefined,
+      solid: (x, z, r) => { C.addCircle(x, z, r); },
       unlocked: (u) => exUnlock(u),
       // MAYHEM
       ride: () => mode === 'car' ? { kind: isBoat(cur.model.style.kind) ? 'boat' : 'car', v: cur.v } : { kind: mode === 'board' ? 'board' : 'foot', v: 0 },

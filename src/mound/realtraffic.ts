@@ -316,6 +316,47 @@ export class RealTraffic extends Traffic implements StreetNav {
     const r = this.D.roads[l.ri], q = this.at(l.ri, 1, l.s), off = r.k === 6 ? r.w / 4 : r.w / 2 + SW / 2;
     return { x: q.x - q.dz * off, z: q.z + q.dx * off };
   }
+  // something that has to stand off the pavement (a historical marker): null when (x, z) is clear of every roadway,
+  // otherwise the nearest sidewalk spot (the curb side it was already on, toward the back of the walk), clear of any
+  // other street at a corner, with the heading that faces the street. Alleys and drives have no walk: just off the edge
+  offRoad(x: number, z: number, r = 0.4): { x: number; z: number; yaw: number } | null {
+    const segs = this.roadSegs ??= (() => {
+      const g = new Map<number, number[][]>();
+      this.D.roads.forEach((rd, ri) => {
+        if (rd.k < 1 || rd.k > 5 || rd.b2) return; // the streets cars use, at ground level (bridge decks pass overhead)
+        for (let k = 0; k + 3 < rd.p.length; k += 2) {
+          const sg = [rd.p[k], rd.p[k + 1], rd.p[k + 2], rd.p[k + 3], rd.w / 2, ri];
+          const pad = rd.w / 2 + 2;
+          for (let i = Math.floor((Math.min(sg[0], sg[2]) - pad) / 50); i <= Math.floor((Math.max(sg[0], sg[2]) + pad) / 50); i++)
+            for (let j = Math.floor((Math.min(sg[1], sg[3]) - pad) / 50); j <= Math.floor((Math.max(sg[1], sg[3]) + pad) / 50); j++) (g.get(i * 100003 + j) ?? g.set(i * 100003 + j, []).get(i * 100003 + j)!).push(sg);
+        }
+      });
+      return g;
+    })();
+    // the street (x, z) is deepest into: how far in past the edge, the nearest point on its middle line, its direction
+    const worst = (x: number, z: number) => {
+      let best: { inside: number; px: number; pz: number; ux: number; uz: number; hw: number; ri: number } | null = null;
+      for (const [ax, az, ex, ez, hw, ri] of segs.get(Math.floor(x / 50) * 100003 + Math.floor(z / 50)) ?? []) {
+        const dx = ex - ax, dz = ez - az, L2 = dx * dx + dz * dz || 1, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
+        const px = ax + dx * t, pz = az + dz * t, inside = hw + r - Math.hypot(x - px, z - pz), l = Math.sqrt(L2);
+        if (inside > 0 && (!best || inside > best.inside)) best = { inside, px, pz, ux: dx / l, uz: dz / l, hw, ri };
+      }
+      return best;
+    };
+    let w = worst(x, z); if (!w) return null;
+    let px = x, pz = z, face = { x: w.px, z: w.pz };
+    for (let n = 0; n < 6 && w; n++) {
+      // out the side of this street it already leans to (the left of the line when it's dead center)
+      const nx = -w.uz, nz = w.ux, side = (px - w.px) * nx + (pz - w.pz) * nz >= 0 ? 1 : -1;
+      const out = w.hw + (this.D.roads[w.ri].k <= 4 ? SW * 0.65 : 1.0);
+      if (n === 0) face = { x: w.px, z: w.pz };
+      px = w.px + nx * side * out; pz = w.pz + nz * side * out;
+      w = worst(px, pz);
+    }
+    if (w) return null; // boxed in by streets on every side: leave it to the caller
+    return { x: px, z: pz, yaw: Math.atan2(face.x - px, face.z - pz) };
+  }
+  private roadSegs?: Map<number, number[][]>;
   // a spot on the sidewalk, the middle of the street beside it, and the street's heading there
   curbAt(x: number, z: number) {
     const l = this.nearestWalk(x, z); if (!l) return null;

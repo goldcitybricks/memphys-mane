@@ -8,6 +8,13 @@ import { surfaceY } from '../terrain';
 import type { Entry } from './registry';
 import { MARKER_SPOTS } from './markerspots';
 import { MARKER_TEXT } from './markertext';
+import { MLK_LINES, MLK_MARKER } from '../civilrights';
+
+// markers a hero landmark models itself, to match the real one: they stand where the landmark put them (not on the
+// map point), the shared models leave them out, and the panel shows the words actually cut in them
+export const HERO_MARKERS: Record<number, { x: number; z: number; yaw: number; lines: string[] }> = {
+  296992: { ...MLK_MARKER, lines: MLK_LINES }, // Dr. King's slab in front of room 306 (civilrights.ts)
+};
 
 export const MARKER_CASH = 100;
 export const markerId = (db: number) => `H${db}`;
@@ -16,7 +23,7 @@ export const TEMPLATES = { thc: 'STATE HISTORICAL MARKER', plaque: 'HISTORIC PLA
 export type Template = keyof typeof TEMPLATES;
 
 export const MARKERS: Entry[] = MARKER_SPOTS.map(([db, title, code, x, z, district, tpl, check]) => ({
-  id: markerId(db), cat: 'marker', name: title, desc: MARKER_TEXT[db], x, z, district,
+  id: markerId(db), cat: 'marker', name: title, desc: MARKER_TEXT[db], x: HERO_MARKERS[db]?.x ?? x, z: HERO_MARKERS[db]?.z ?? z, district,
   asset: `marker:${tpl}`, radius: 2.4, collect: 'interact', reward: { cash: MARKER_CASH }, respawn: 'never',
   status: 'live', sources: [{ org: 'Historical Marker Database (HMDB)', url: hmdbUrl(db), status: check ? 'needs-check' : 'verified' }],
   meta: { db, code, tpl },
@@ -81,7 +88,8 @@ export class JournalUI {
   constructor(private box: HTMLElement, private h: MarkerHost) {}
   marker(e: Entry, fresh: boolean) {
     const db = e.meta!.db as number, tpl = e.meta!.tpl as Template, code = e.meta!.code as string;
-    const text = e.desc ? `<p>${esc(e.desc)}</p>` : `<p class="exSrc">The summary of this marker's inscription is still being written. Its full text is on the record below.</p>`;
+    const cut = HERO_MARKERS[db]?.lines;
+    const text = cut ? `<p class="exCut">${cut.map(esc).join('<br>')}</p>${e.desc ? `<p>${esc(e.desc)}</p>` : ''}` : e.desc ? `<p>${esc(e.desc)}</p>` : `<p class="exSrc">The summary of this marker's inscription is still being written. Its full text is on the record below.</p>`;
     this.box.innerHTML = `<div class="exHead"><b>${TEMPLATES[tpl]}${code ? ` · ${esc(code)}` : ''}</b><span>${esc(e.district)}</span></div>
       <div class="exMarker"><h3>${esc(e.name)}</h3>${text}
       <p class="exSrc">Source: <a href="${hmdbUrl(db)}" target="_blank" rel="noopener">Historical Marker Database, marker ${db}</a>${e.sources?.[0].status === 'needs-check' ? ' (placement still being checked)' : ''}</p>
