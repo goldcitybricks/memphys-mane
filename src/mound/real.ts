@@ -18,7 +18,7 @@ import { buildHandyPark, handyParkIds } from './handypark';
 import { buildForum, forumIds } from './fedexforum';
 import { buildPyramid, pyramidIds } from './pyramid';
 import { buildCivilRights, civilRightsIds } from './civilrights';
-import { bridgeSolids, buildBridge } from './bridge';
+import { bridgeClearRoads, bridgeOver, bridgeSolids, buildBridge } from './bridge';
 import { buildBridgeTraffic } from './bridgetraffic';
 import { buildVista } from './vista';
 import { longHaze } from './farview';
@@ -395,6 +395,8 @@ function grimy<T extends THREE.MeshStandardMaterial>(m: T): T {
 }
 
 export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World & { stream(x: number, z: number): void; credit: string; control: Control; inspect: InspectSource } {
+  // the Pyramid lot's roads stop at the I-40 ramp's walls instead of running in under it (bridge.ts)
+  bridgeClearRoads(D);
   const root = new THREE.Group();
   const C = new Colliders();
   const [bx0, bz0, bx1, bz1] = D.box;
@@ -1123,7 +1125,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       // placed here on an earlier build of this chunk: its own collider is in the way of the free() test now, so it
       // must go back exactly where it was (skipping it would leave an invisible pole for cars to hit)
       const was = (x: number, z: number) => lampHeld.has(`${Math.round(x * 4)},${Math.round(z * 4)}`);
-      const free = (x: number, z: number, r: number) => C.free(x - r, z - r, x + r, z + r) && paveGap(x, z) > Math.min(r, 0.3) && !roofed(x, z);
+      const free = (x: number, z: number, r: number) => C.free(x - r, z - r, x + r, z + r) && paveGap(x, z) > Math.min(r, 0.3) && !roofed(x, z) && !bridgeOver(x, z);
       const seen2 = new Set<number>();
       for (const code of b.roads) {
         const ri = Math.floor(code / 100000), k = code % 100000, r = D.roads[ri];
