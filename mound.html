@@ -115,6 +115,11 @@
     .exMarker { max-width: 640px; line-height: 1.5; font-size: 15px; } #exBox button.exRow { font: inherit; color: inherit; border: 0; text-align: left; cursor: pointer; }
     #mayhemHud { display: none; position: absolute; left: 50%; top: 64px; transform: translateX(-50%); text-align: center; pointer-events: none; font-family: 'Arial Black', sans-serif; color: #fff; text-shadow: 0 2px 0 #000, 0 0 10px rgba(0,0,0,0.6); z-index: 6; }
     body.mayhem #exNote { top: 36%; }
+    #exBox .gList { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+    #exBox .gRow { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: #10284a; border: 2px solid #2f6fae; color: #e8fbff; font-size: 15px; font-weight: bold; }
+    #exBox .gRow b { width: 26px; height: 26px; border-radius: 50%; background: #7fe6ff; color: #082040; display: grid; place-items: center; flex: none; }
+    #exBox .gRow small { display: block; font-size: 11px; font-weight: normal; color: #9fd8ee; margin-top: 2px; }
+    #exBox button.gRow:hover { background: #18406e; border-color: #7fe6ff; } #exBox .gRow.locked { opacity: 0.45; } #exBox .gRow.here { border-style: dashed; opacity: 0.75; }
     #mayhemHud b { display: block; font-size: 30px; color: #ff4a3a; letter-spacing: 2px; } #mayhemHud i { display: block; font-style: normal; font-size: 18px; color: #ffd84a; } #mayhemHud span { display: block; font-size: 14px; }
     /* RESPECT +: chunky rounded green letters with a dark outline, popping in under the money */
     #respect { position: absolute; right: 18px; top: 128px; font-family: 'Arial Black', 'Arial Rounded MT Bold', sans-serif; font-weight: 900; font-size: 34px; letter-spacing: 0; text-transform: none; color: #7bd848; -webkit-text-stroke: 2px #12300a; paint-order: stroke fill; text-shadow: 0 3px 0 #1d4a10, 0 0 10px rgba(120,230,80,0.45); opacity: 0; transform: scale(0.6); pointer-events: none; transition: opacity 0.25s, transform 0.25s; }

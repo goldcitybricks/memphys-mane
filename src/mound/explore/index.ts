@@ -3,7 +3,8 @@
 // Systems: Vinyl Records (vinyl.ts), Aquifer Cards + Knowledge + GamesOver (cards.ts, cardfacts.ts, ui.ts),
 // historical markers + MEMPHIS HISTORY JOURNAL (markers.ts), 36 Unique Stunt Jumps (jumps.ts; the ramps and the
 // flight are main.ts's driving code, which calls jumpTry/jumpLand), MAYHEM (mayhem.ts data + icons, mayhemrun.ts
-// one run; main.ts passes punches, water and soaks in through mayhemMelee/mayhemWet/mayhemSoak).
+// one run; main.ts passes punches, water and soaks in through mayhemMelee/mayhemWet/mayhemSoak), 8 Splashgates
+// (splashgates.ts sites + destination menu; main.ts draws the portals and moves you, calling gateFound/openGates).
 // The save block and the reward ledger are in state.ts.
 import * as THREE from 'three';
 import { Sound } from '../sound';
@@ -17,6 +18,7 @@ import { CardUI } from './ui';
 import { JournalUI, MARKERS, MARKER_CASH, MarkerField } from './markers';
 import { BoltField, LIVE, MAYHEM, MAYHEM_ALL, MAYHEM_ENTRIES, MAYHEM_STEP, emptyMayhemStats, type MayhemStats } from './mayhem';
 import { MayhemRun } from './mayhemrun';
+import { GATE_SITES, gateMenu } from './splashgates';
 import type { WetHit } from '../blasters';
 import { JUMPS, JUMP_ALL, emptyJumpStats, judge, jumpPay, type JumpStats } from './jumps';
 
@@ -128,6 +130,21 @@ export class Explore {
   get markerCount() { return this.ex.found.H.length; }
   get mayhemStats() { return this.ex.mayhem as MayhemStats; }
   get mayhemCount() { return this.ex.found.MY.length; }
+  get mayhemOn() { return !!this.run; }
+  get gateCount() { return this.ex.found.G.length; }
+  gateKnown(id: string) { return this.ex.found.G.includes(id); }
+  // a Splashgate seen for the first time: discovered for good, and a fast-travel destination from then on
+  gateFound(id: string) {
+    if (!mark(this.ex, 'G', id)) return false;
+    const g = GATE_SITES.find((q) => q.id === id)!, n = this.ex.found.G.length;
+    Sound.jingle('card', 0.4);
+    this.notify('SPLASHGATE DISCOVERED', `${g.name} · ${n}/${GATE_SITES.length}${n > 1 ? ' · STEP IN TO TRAVEL' : ' · FIND ANOTHER TO TRAVEL'}`, '#7fe6ff', 2800);
+    this.host.write(); this.host.changed();
+    return true;
+  }
+  openGates(here: number, from: { x: number; z: number }, hot: boolean, pick: (i: number) => void) {
+    gateMenu(this.host.openPanel(), here, new Set(this.ex.found.G), from, hot, pick);
+  }
   get mayhemLive() { return LIVE.length; }
   // where challenge i's bolt is now (it moves to the other arena after a failed run, where that's on)
   boltAt(i: number) { const s = this.mayhemSpots[i]; return this.ex.mayhem?.at[MAYHEM[i].id] ? s.b : s.a; }
@@ -428,7 +445,7 @@ export class Explore {
       sell: (id: string) => { const c = CARDS.find((q) => q.id === id); return !!c && this.sell(id, Math.round(c.value * CARD_ECON.sellMult)); },
       trade: (r: string, up = false) => this.trade(r, up),
       merchants: () => this.merchants.map((m) => ({ id: m.id, x: Math.round(m.mx), z: Math.round(m.mz) })),
-      completion: () => ({ vinyl: `${this.ex.found.V.length}/${VINYL.length}`, cards: `${this.ex.found.C.length}/50`, knowledge: knowledge(this.ex.found.C.length), markers: `${this.ex.found.H.length}/${this.markers.length}`, jumps: `${this.ex.found.J.length}/${JUMPS.length}`, mayhem: `${this.ex.found.MY.length}/${MAYHEM.length}`, mayhemLive: LIVE.length }),
+      completion: () => ({ vinyl: `${this.ex.found.V.length}/${VINYL.length}`, cards: `${this.ex.found.C.length}/50`, knowledge: knowledge(this.ex.found.C.length), markers: `${this.ex.found.H.length}/${this.markers.length}`, jumps: `${this.ex.found.J.length}/${JUMPS.length}`, mayhem: `${this.ex.found.MY.length}/${MAYHEM.length}`, mayhemLive: LIVE.length, gates: `${this.ex.found.G.length}/${GATE_SITES.length}` }),
     };
   }
 }

@@ -50,6 +50,7 @@ import { Explore } from './explore';
 import { VINYL } from './explore/vinyl';
 import type { ExSave } from './explore/state';
 import { jumpRamps } from './explore/jumps';
+import { GATE_COOL, GATE_FIND_R, GATE_SITES } from './explore/splashgates';
 
 declare const __BUILD__: string;
 const $ = (id: string) => document.getElementById(id)!;
@@ -1259,12 +1260,12 @@ async function boot() {
   const clock = (t: number) => `${Math.floor(Math.max(0, t) / 60)}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`;
 
 
-  // ---------- the Splashgate: swirling water portals on the sidewalk, in pairs. Overton Square and Beale; Orange Mound
-  // (2280 Park Ave, just west of Airways) and the riverfront by the Pyramid (on the riverside drive, south of the I-40
-  // ramp). Walk or drive into one and you come out at its partner
-  type Gate = { name: string; to: string; x: number; z: number; rx: number; rz: number; yaw: number; g: THREE.Group; swirl: THREE.ShaderMaterial };
+  // ---------- the Splashgates: swirling water portals on the sidewalk in eight neighborhoods (explore/splashgates.ts).
+  // Get close and it's discovered; step in (on foot or in a car) and the destination menu lists every gate found.
+  // Sealed during MAYHEM, a bust or DEHYDRATED, and for GATE_COOL seconds after a trip
+  type Gate = { id: string; name: string; i: number; x: number; z: number; rx: number; rz: number; yaw: number; g: THREE.Group; swirl: THREE.ShaderMaterial; lb: THREE.Sprite };
   const gates: Gate[] = [];
-  let gateArmed = true, gateT = 0;
+  let gateArmed = true, gateT = 0, gateCool = 0, gateSaid = 0;
   if (REAL && realTraffic) {
     const swirlSrc = {
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
@@ -1286,52 +1287,64 @@ async function boot() {
     };
     const ringMat = new THREE.MeshBasicMaterial({ color: '#7fe6ff', toneMapped: false });
     const padMat = new THREE.MeshBasicMaterial({ color: '#3ab8ff', transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-    const spots: [string, string, number, number][] = [['OVERTON SQUARE', 'BEALE ST', 950, -600], ['BEALE ST', 'OVERTON SQUARE', -4700, -1062],
-      ['ORANGE MOUND', 'THE PYRAMID', 1338, 2384], ['THE PYRAMID', 'ORANGE MOUND', -4824, -2492]];
-    for (const [name, to, x, z] of spots) {
-      const c = realTraffic.curbAt(x, z); if (!c) continue;
-      const g = new THREE.Group(); g.position.set(c.x, 0, c.z);
+    GATE_SITES.forEach((site, i) => {
+      const c = realTraffic.curbAt(site.x, site.z);
+      const at = c && Math.hypot(c.x - site.x, c.z - site.z) < 40 ? c : { x: site.x, z: site.z, rx: site.x, rz: site.z, yaw: 0 };
+      const g = new THREE.Group(); g.position.set(at.x, 0, at.z);
       const swirl = new THREE.ShaderMaterial({ ...swirlSrc, uniforms: { uT: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
       const face = new THREE.Group(); face.position.y = 2.4; g.add(face);
       face.add(new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.18, 10, 40), ringMat));
       face.add(new THREE.Mesh(new THREE.CircleGeometry(2.0, 40), swirl));
       const pad = new THREE.Mesh(new THREE.RingGeometry(1.4, 2.6, 40), padMat); pad.rotation.x = -Math.PI / 2; pad.position.y = 0.06; g.add(pad);
-      const lb = label(`SPLASHGATE · TO ${to}`); lb.position.y = 5.4; g.add(lb);
+      const lb = label(`SPLASHGATE · ${site.name}`); lb.position.y = 5.4; g.add(lb);
       g.userData.face = face; scene.add(g);
-      gates.push({ name, to, x: c.x, z: c.z, rx: c.rx, rz: c.rz, yaw: c.yaw, g, swirl });
-    }
+      gates.push({ id: site.id, name: site.name, i, x: at.x, z: at.z, rx: at.rx, rz: at.rz, yaw: at.yaw, g, swirl, lb });
+    });
   }
+  const gateFound = () => gates.filter((g) => explore?.gateKnown(g.id));
   function gateStep(dt: number) {
     if (!gates.length) return;
-    gateT += dt;
+    gateT += dt; gateCool -= dt;
     const ax = mode === 'car' ? cur.x : P.x, az = mode === 'car' ? cur.z : P.z;
     let near = Infinity;
     for (const gt of gates) {
+      const d = Math.hypot(ax - gt.x, az - gt.z); near = Math.min(near, d);
+      if (d > 260) continue; // too far to see: skip the swirl
       gt.swirl.uniforms.uT.value = gateT;
       const face = gt.g.userData.face as THREE.Group;
       face.rotation.y = Math.atan2(camera.position.x - gt.x, camera.position.z - gt.z);
       face.position.y = 2.4 + Math.sin(gateT * 2) * 0.08;
-      const d = Math.hypot(ax - gt.x, az - gt.z); near = Math.min(near, d);
+      if (d < GATE_FIND_R && explore && !explore.gateKnown(gt.id)) explore.gateFound(gt.id);
       if (!gateArmed || mode === 'board' || d > (mode === 'car' ? 3.6 : 1.9)) continue;
-      const dest = gates.find((q) => q.name === gt.to && q.to === gt.name); if (!dest) continue;
       gateArmed = false;
-      // out the far side: on foot a few steps down the sidewalk, in a car in the street, headed down it
-      const ox = Math.sin(dest.yaw), oz = Math.cos(dest.yaw);
-      let nx: number, nz: number;
-      if (mode === 'car') { nx = dest.rx + ox * 8; nz = dest.rz + oz * 8; cur.yaw = dest.yaw; cur.lat = 0; }
-      else { nx = dest.x + ox * 4; nz = dest.z + oz * 4; P.yaw = dest.yaw; }
-      const dx = nx - ax, dz = nz - az;
-      if (mode === 'car') { cur.x = nx; cur.z = nz; } else { P.x = nx; P.z = nz; P.y = groundAt(nx, nz); C.resolve(P, 0.42); }
-      camPos.x += dx; camPos.z += dz;
-      shake = Math.max(shake, 0.25);
-      Sound.sfx('splash', 0.7, 1.3); Sound.sfx('ding', 0.4, 1.5);
-      // the water washes it all off: every wanted star and every club that was mad at you
-      const hot = heat.level > 0 || heat.units.length > 0, beef = [...crews.beef.values()].some((t) => t > performance.now());
-      heat.clear(); crews.clear();
-      toast('SPLASHGATE', `${gt.name} → ${dest.name}${hot || beef ? ' · WASHED CLEAN: NO STARS, NO BEEF' : ''}`, hot || beef ? 2600 : 1800);
+      const sealed = explore?.mayhemOn ? 'SEALED WHILE MAYHEM IS ON' : bust.on || dry.on ? 'NOT NOW' : gateCool > 0 ? `RECHARGING · ${Math.ceil(gateCool)}s` : '';
+      const dests = gateFound().filter((q) => q !== gt);
+      if (sealed || !dests.length) { if (gateT > gateSaid) { gateSaid = gateT + 3; toast(`SPLASHGATE · ${gt.name}`, sealed || 'FIND ANOTHER SPLASHGATE TO TRAVEL', 1800); } return; }
+      if (mode === 'car') cur.v = 0;
+      const hot = heat.level > 0 || heat.units.length > 0;
+      explore!.openGates(gt.i, { x: ax, z: az }, hot, (to) => { closeMenu(); gateTravel(gt, gates[to]); });
       return;
     }
     if (!gateArmed && near > 7) gateArmed = true;
+  }
+  // through the water: out the far side, on foot a few steps down the sidewalk, in a car in the street headed down it
+  function gateTravel(from: Gate, dest: Gate) {
+    if (explore?.mayhemOn || bust.on || dry.on) return;
+    const ax = mode === 'car' ? cur.x : P.x, az = mode === 'car' ? cur.z : P.z;
+    const ox = Math.sin(dest.yaw), oz = Math.cos(dest.yaw);
+    let nx: number, nz: number;
+    if (mode === 'car') { nx = dest.rx + ox * 8; nz = dest.rz + oz * 8; cur.yaw = dest.yaw; cur.lat = 0; cur.v = Math.min(cur.v, 6); }
+    else { nx = dest.x + ox * 4; nz = dest.z + oz * 4; P.yaw = dest.yaw; }
+    const dx = nx - ax, dz = nz - az;
+    if (mode === 'car') { cur.x = nx; cur.z = nz; } else { P.x = nx; P.z = nz; P.y = groundAt(nx, nz); C.resolve(P, 0.42); }
+    camPos.x += dx; camPos.z += dz;
+    gateArmed = false; gateCool = GATE_COOL;
+    shake = Math.max(shake, 0.25);
+    Sound.sfx('splash', 0.7, 1.3); Sound.sfx('ding', 0.4, 1.5);
+    // the water washes it all off: every wanted star and every club that was mad at you (never a MAYHEM run: sealed)
+    const hot = heat.level > 0 || heat.units.length > 0, beef = [...crews.beef.values()].some((t) => t > performance.now());
+    heat.clear(); crews.clear();
+    toast('SPLASHGATE', `${from.name} → ${dest.name}${hot || beef ? ' · WASHED CLEAN: NO STARS, NO BEEF' : ''}`, hot || beef ? 2600 : 1800);
   }
   // ---------- where you come to (real map): hospitals and police stations, by their real names
   type Place = { name: string; x: number; z: number };
@@ -2069,7 +2082,7 @@ async function boot() {
     if (mudLaunch) out.push({ x: mudLaunch.x, z: mudLaunch.z, color: '#2a6a3a', letter: '~', r: 6 });
     if (run.on) { const s = run.stops[run.i]; out.push({ x: s.x, z: s.z, color: '#f5c542', letter: '$', r: 8 }); }
     for (const u of heat.units) out.push({ x: u.x, z: u.z, color: u.parked ? '#ff8a8a' : '#ff2a2a', letter: '', r: 4.5, ring: '#2a6aff' });
-    for (const gt of gates) out.push({ x: gt.x, z: gt.z, color: '#7fe6ff', letter: 'G', r: 8, ring: '#1a6aff' });
+    for (const gt of gateFound()) out.push({ x: gt.x, z: gt.z, color: '#7fe6ff', letter: 'G', r: 8, ring: '#1a6aff' });
     return out;
   }
   function refreshMap() {
@@ -3325,7 +3338,7 @@ async function boot() {
     const t = Math.floor(save.played), hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60);
     const rows: [string, string][] = [
       ['TIME IN THE CITY', `${hh}H ${String(mm).padStart(2, '0')}M`], ['WALKED', `${(save.walked / 1609).toFixed(1)} MI`], ['DROVE', `${(save.drove / 1609).toFixed(1)} MI`],
-      ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['RIDES LIST', `${save.driven.filter((d) => COLLECTIBLE.some((c) => c.id === d)).length}/${COLLECTIBLE.length}`], ['VINYL RECORDS', `${explore?.vinylCount ?? 0}/${VINYL.length}`], ['AQUIFER CARDS', `${explore?.cardCount ?? 0}/50`], ['KNOWLEDGE', `${Math.round(((explore?.cardCount ?? 0) / 50) * 100)}%`], ['HISTORICAL MARKERS', `${explore?.markerCount ?? 0}/${explore?.markers.length ?? 0}`], ['MAYHEM', `${explore?.mayhemCount ?? 0}/20 (${explore?.mayhemLive ?? 0} PLAYABLE NOW)`], ...((REAL ? [['UNIQUE STUNT JUMPS', `${explore?.jumpCount ?? 0}/${RAMPS.length}`], ['STUNT TRIES / MISSES', `${explore?.jumpStats.tries ?? 0} / ${explore?.jumpStats.fails ?? 0}`], ['STUNT BESTS', `${explore?.jumpStats.bestDist ?? 0} M · ${explore?.jumpStats.bestHeight ?? 0} M UP · ${explore?.jumpStats.bestAir ?? 0} S`], ['STUNT MONEY', `$${(explore?.ex.money.jumps ?? 0).toLocaleString()}`]] : [['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`]]) as [string, string][]), ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)], ['TIPS PICKED UP', `$${save.tips}`], ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`],
+      ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['RIDES LIST', `${save.driven.filter((d) => COLLECTIBLE.some((c) => c.id === d)).length}/${COLLECTIBLE.length}`], ['VINYL RECORDS', `${explore?.vinylCount ?? 0}/${VINYL.length}`], ['AQUIFER CARDS', `${explore?.cardCount ?? 0}/50`], ['KNOWLEDGE', `${Math.round(((explore?.cardCount ?? 0) / 50) * 100)}%`], ['HISTORICAL MARKERS', `${explore?.markerCount ?? 0}/${explore?.markers.length ?? 0}`], ['MAYHEM', `${explore?.mayhemCount ?? 0}/20 (${explore?.mayhemLive ?? 0} PLAYABLE NOW)`], ['SPLASHGATES', `${explore?.gateCount ?? 0}/${GATE_SITES.length}`], ...((REAL ? [['UNIQUE STUNT JUMPS', `${explore?.jumpCount ?? 0}/${RAMPS.length}`], ['STUNT TRIES / MISSES', `${explore?.jumpStats.tries ?? 0} / ${explore?.jumpStats.fails ?? 0}`], ['STUNT BESTS', `${explore?.jumpStats.bestDist ?? 0} M · ${explore?.jumpStats.bestHeight ?? 0} M UP · ${explore?.jumpStats.bestAir ?? 0} S`], ['STUNT MONEY', `$${(explore?.ex.money.jumps ?? 0).toLocaleString()}`]] : [['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`]]) as [string, string][]), ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)], ['TIPS PICKED UP', `$${save.tips}`], ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`],
       ['RIB RUNS', String(save.runs)], ['BEST RIB RUN', `$${save.bestRun}`], ['BEST SKATE JAM', save.bestJam.toLocaleString()], ['BEST COMBO', save.bestCombo.toLocaleString()],
       ['HIGHEST HEAT', String(save.maxHeat)], ['TIMES WRITTEN UP', String(save.writeups)], ['CAR WASHES', String(save.washes)],
       ['PLACES OWNED', `${homes.filter((h) => save.owned.includes(h.id)).length}/${homes.length}`], ['CASH EARNED', `$${save.earned}`], ['CASH ON HAND', `$${save.cash}`],
@@ -5188,7 +5201,7 @@ async function boot() {
     for (const w of washes) dot(w.x, w.z, '#3a7ae0', 3);
     for (const h of homes) if (save.owned.includes(h.id)) dot(h.door.x, h.door.z, '#3ae07a', 3.2);
     { const fl = Math.floor(performance.now() / 160) % 2 === 0; for (const u of heat.units) dot(u.x, u.z, fl ? '#ff2a2a' : '#2a6aff', 3.2); }
-    for (const gt of gates) { dot(gt.x, gt.z, '#1a6aff', 4.6); dot(gt.x, gt.z, '#7fe6ff', 3.2); }
+    for (const gt of gateFound()) { dot(gt.x, gt.z, '#1a6aff', 4.6); dot(gt.x, gt.z, '#7fe6ff', 3.2); }
     mapG.restore();
     const edge = (x: number, z: number, col: string) => {
       const dx = (x - tx) * MAP_SCALE * k, dz = (z - tz) * MAP_SCALE * k;
@@ -5201,7 +5214,8 @@ async function boot() {
     };
     if (waypoint) edge(waypoint.x, waypoint.z, '#fff1a8');
     // with the cops on you, the nearest Splashgate shows on the rim: run for it
-    if (heat.level > 0 && gates.length) { const g = gates.reduce((a, q) => (Math.hypot(q.x - tx, q.z - tz) < Math.hypot(a.x - tx, a.z - tz) ? q : a)); edge(g.x, g.z, '#7fe6ff'); }
+    const gf = heat.level > 0 ? gateFound() : [];
+    if (gf.length) { const g = gf.reduce((a, q) => (Math.hypot(q.x - tx, q.z - tz) < Math.hypot(a.x - tx, a.z - tz) ? q : a)); edge(g.x, g.z, '#7fe6ff'); }
     if (run.on) {
       const s = run.stops[run.i];
       const dx = (s.x - tx) * MAP_SCALE * k, dz = (s.z - tz) * MAP_SCALE * k;
@@ -5234,7 +5248,7 @@ async function boot() {
     mane, takeBridge, runOver, get downT() { return downT; }, liftOf, get jack() { return jack; },
     get trains() { return trains; }, startBust, takeCruiser: (u: Unit) => takeCruiser(u), get bust() { return bust; }, get swimming() { return swimming; },
     makeClassic, ARCHES, cast: { all: CAST, temperArch, onStreet, recast: (p: Ped) => recast(p), get queued() { return recastQ.size; }, get pooled() { return pooled; } }, wetHit: (h: WetHit) => wetHit(h), get spills() { return spills.length; }, ffSpills: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { updateSpills(0.05); for (const c of traffic.cars) if (c.spill) c.spill = Math.max(0, c.spill - 0.05); } },
-    surfaceY, terrain: { groundY, railGround, railDug }, crews, potholes, ffCrews: (sec: number) => { for (let t = 0; t < sec; t += 0.05) crews.update(0.05, crewState()); }, damage, flatTire, repair, blue, gates, gateStep, blastStep, smokeStep, writtenUp, thirsty, get burnt() { return burnt.size; }, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, fare, rc, tro, get trolley() { return trolley; }, flying, rideHorn, startFare, chime, launchRC, ff3c: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { stage3cStep(0.05); loopStep(0.05); } }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
+    surfaceY, terrain: { groundY, railGround, railDug }, crews, potholes, ffCrews: (sec: number) => { for (let t = 0; t < sec; t += 0.05) crews.update(0.05, crewState()); }, damage, flatTire, repair, blue, gates, gateStep, gateTravel: (a: number, b: number) => gateTravel(gates[a], gates[b]), get gateCool() { return gateCool; }, set gateCool(v: number) { gateCool = v; }, blastStep, smokeStep, writtenUp, thirsty, get burnt() { return burnt.size; }, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, fare, rc, tro, get trolley() { return trolley; }, flying, rideHorn, startFare, chime, launchRC, ff3c: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { stage3cStep(0.05); loopStep(0.05); } }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
     setTime: (h: number) => { gameMin = h * 60; }, setWeather: (w: Weather) => { weather = w; weatherT = 9999; }, get wet() { return wet; }, set wet(v: number) { wet = v; }, get rainK() { return rainK; }, set rainK(v: number) { rainK = v; cloudK = v; },
     THREE, Raycaster: THREE.Raycaster, V3: THREE.Vector3,
     feel: { get hitStop() { return hitStop; }, get jumpK() { return jumpK; }, get camSpeed() { return camSpeed; }, get camFov() { return camFov; }, get shake() { return shake; }, camPos, feelHit, dentAt: (v: Veh, x: number, z: number, nx: number, nz: number, k: number) => dentAt(v, x, z, nx, nz, k), get slides() { return slides.size; }, get junk() { return junk.length; }, camera_: (dt: number) => camera_(dt), plantWheels },
