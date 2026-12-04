@@ -57,22 +57,25 @@ const ORDER: Punch[] = ['jab', 'cross', 'hook'];
 const GUARD = { L: v(0.19, 1.08, 0.43), R: v(-0.2, 1.05, 0.41) };
 // the bat, carried on the shoulder and through the swing: [u, right fist, the way the bat points, hips]
 type BatKey = [number, THREE.Vector3, THREE.Vector3, number];
+// at rest the bat leans out over the right shoulder, wide of the hat brim (Jack, 4 Dec 2026: it went through the
+// hat when it stood up straighter). Clear of a 0.46 m brim with the fat end of the barrel
+const REST: BatKey = [0, v(-0.3, 0.92, 0.3), v(-0.58, 0.66, -0.47), 0];
 const BAT_KEYS: BatKey[] = [
-  [0, v(-0.22, 0.92, 0.36), v(-0.25, 0.75, -0.6), 0], // on the shoulder
+  REST, // on the shoulder
   [0.3, v(-0.3, 1.12, 0.36), v(0.15, 0.6, -0.8), -0.55], // loaded back behind the head
   [0.4, v(-0.26, 1.0, 0.42), v(-0.9, 0.12, 0.25), -0.3], // coming round flat, the barrel trailing
   [0.48, v(-0.03, 0.92, 0.46), v(0.3, 0.04, 1), 0.28], // through the hitting zone
   [0.68, v(0.12, 1.0, 0.4), v(0.85, 0.35, -0.4), 0.75], // wrapped round the left shoulder
-  [1, v(-0.22, 0.92, 0.36), v(-0.25, 0.75, -0.6), 0],
+  [1, REST[1], REST[2], 0],
 ];
 export const BAT_DUR = 0.58, BAT_HIT = 0.27;
 // the bat on somebody who's down: up over the head with both hands and straight down in front of him
 const CHOP_KEYS: BatKey[] = [
-  [0, v(-0.22, 0.92, 0.36), v(-0.25, 0.75, -0.6), 0],
+  REST,
   [0.38, v(-0.1, 1.38, 0.22), v(0.05, 0.35, -0.95), -0.1], // up and back over the head
   [0.52, v(-0.06, 0.72, 0.5), v(0.05, -0.75, 0.66), 0.05], // down on them
   [0.72, v(-0.06, 0.74, 0.48), v(0.05, -0.7, 0.7), 0.05], // a beat there
-  [1, v(-0.22, 0.92, 0.36), v(-0.25, 0.75, -0.6), 0],
+  [1, REST[1], REST[2], 0],
 ];
 export const CHOP_DUR = 0.62, CHOP_HIT = 0.32;
 // a kick at somebody on the ground: the right leg draws back, then drives forward and down

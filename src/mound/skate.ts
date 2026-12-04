@@ -304,7 +304,9 @@ export class Skater {
       const u = 1 - this.bail / 1.3;
       mane.root.position.y = this.y + Math.sin(Math.min(1, u * 2) * Math.PI) * 0.4;
       mane.body.rotation.set(Math.min(1, u * 2.5) * 1.5, Math.PI / 2, 0);
-      mane.body.position.y = -0.4 * Math.min(1, u * 2.5);
+      // lying flat the can's axis runs through the body's origin: lift it by the can's radius (plus a little for a
+      // tilted street or dirt) so he lies on the ground, not half under it (Jack, 4 Dec 2026)
+      mane.body.position.y = 0.38 * Math.sin(Math.min(1, u * 2.5) * 1.5);
       b.root.position.set(this.x + Math.sin(this.yaw) * u * 2, this.y, this.z + Math.cos(this.yaw) * u * 2);
       b.trick.rotation.z = u * 6;
     }
