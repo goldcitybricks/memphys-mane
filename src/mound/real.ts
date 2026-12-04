@@ -39,6 +39,7 @@ import { roofed, setCurb, groundY, nodeDeck, railDeck, railDug, railGround, road
 import * as T from './textures';
 import type { Assets, Surface } from './assets';
 import { OLD_LOOK } from './assets';
+import { StreetBatch, FURNITURE, type Furniture } from './streetprops';
 import type { Spot, World } from './world';
 
 declare const __BUILD__: string;
@@ -163,43 +164,31 @@ const col = (h: string) => new THREE.Color(h);
 // and a roughness map (glass is smooth, so it picks up the sky), so the walls read as having depth in the sun.
 interface Facade { map: THREE.Texture; lit: THREE.Texture; nor: THREE.Texture; rough: THREE.Texture; bw: number; bh: number; cols: number; rows: number }
 type FacKind = 'brick' | 'stucco' | 'glass' | 'siding';
-// ---------- Downtown street furniture (the 2027 look): built into the chunk's prop mesh, so it costs no draw calls
-const DT_DISTRICTS = new Set(['downtown', 'beale', 'southMain', 'uptown']);
-const DTC = { can: col('#1c1d20'), canBand: col('#3a3c40'), meter: col('#2c2e33'), meterHead: col('#4a4e56'), meterGlass: col('#7fa8c8'),
-  rack: col('#18191b'), bench: col('#2a3a30'), benchLeg: col('#151617'), planter: col('#b8b2a6'), shrub: col('#3e6a2c'), bloom: col('#c84a6a') };
+// ---------- street furniture (the 2027 look), every district its own way (streetprops.ts FURNITURE): trash cans,
+// meters, bike racks and benches are soft (a ride knocks them over: streetprops.ts StreetBatch); planters stay solid
+// and go in the chunk's prop mesh
+const PLANTER = col('#b8b2a6'), SHRUB = col('#3e6a2c'), BLOOM = col('#c84a6a');
 type SpotTest = (x: number, z: number) => boolean;
-function dressDowntown(G: Geo, x: number, z: number, ux: number, uz: number, ox: number, oz: number, yaw: number, n: number, k: number,
+// a chunk going away: free its own meshes; the street furniture's models are shared (only its copies' buffers go)
+function dropMesh(o: THREE.Object3D) {
+  const me = o as THREE.Mesh;
+  if (o.userData.shared) (o as THREE.InstancedMesh).dispose();
+  else if (me.isMesh || (o as THREE.LineSegments).isLineSegments) me.geometry.dispose();
+}
+function dressStreet(G: Geo, S: StreetBatch, F: Furniture, x: number, z: number, ux: number, uz: number, ox: number, oz: number, yaw: number, n: number, k: number,
   was: SpotTest, free: (x: number, z: number, r: number) => boolean, held: (x: number, z: number, r: number) => void) {
   // along: meters along the street from the lamp; back: meters from the lamp's curb line toward the buildings
   const at = (along: number, back: number): [number, number] => [x + ux * along - ox * back, z + uz * along - oz * back];
-  const ok = (p: [number, number], r: number) => was(p[0], p[1]) || free(p[0], p[1], r);
-  const syaw = Math.atan2(-ux, uz); // a box's depth along the street
-  // a trash can every lamp: black steel slats around a liner, a domed lid with a side opening
-  { const p = at(2.4, 0.15); if (ok(p, 0.4)) {
-    G.cyl(p[0], 0, p[1], 0.32, 0.92, 12, DTC.can); G.cyl(p[0], 0.16, p[1], 0.335, 0.08, 12, DTC.canBand); G.cyl(p[0], 0.74, p[1], 0.335, 0.08, 12, DTC.canBand);
-    G.cyl(p[0], 0.92, p[1], 0.35, 0.05, 12, DTC.canBand, 0.12); held(p[0], p[1], 0.4);
-  } }
-  // parking meters on the curb of the through streets: a post and a smart-meter head
-  if (k <= 3) for (const along of [-7, 7]) {
-    const p = at(along, -0.1); if (!ok(p, 0.15)) continue;
-    G.box(p[0], 0, p[1], 0.07, 1.05, 0.07, yaw, DTC.meter);
-    G.box(p[0], 1.05, p[1], 0.2, 0.34, 0.16, syaw, DTC.meterHead); G.box(p[0], 1.27, p[1], 0.14, 0.08, 0.17, syaw, DTC.meterGlass);
-    G.cyl(p[0], 1.39, p[1], 0.1, 0.02, 8, DTC.meterHead, 0.06); held(p[0], p[1], 0.12);
-  }
-  // every third lamp a bike rack (two inverted U's), every fourth a bench facing the street, every fifth a planter
-  if (n % 3 === 1) { const p = at(-4.5, 0.4); if (ok(p, 0.9)) {
-    for (const e of [-0.45, 0.45]) { const q = [p[0] + ux * e, p[1] + uz * e]; for (const s2 of [-0.35, 0.35]) G.box(q[0] - ox * s2, 0, q[1] - oz * s2, 0.05, 0.85, 0.05, yaw, DTC.rack); G.box(q[0], 0.82, q[1], 0.75, 0.05, 0.05, yaw, DTC.rack); }
-    held(p[0], p[1], 0.7);
-  } }
-  if (n % 4 === 2) { const p = at(5, 0.9); if (ok(p, 1.1)) {
-    G.box(p[0], 0.42, p[1], 0.45, 0.06, 1.8, syaw, DTC.bench); // seat
-    G.box(p[0] - ox * 0.24, 0.48, p[1] - oz * 0.24, 0.05, 0.42, 1.8, syaw, DTC.bench); // back, toward the buildings
-    for (const e of [-0.75, 0.75]) G.box(p[0] + ux * e, 0, p[1] + uz * e, 0.42, 0.42, 0.06, syaw, DTC.benchLeg);
-    held(p[0], p[1], 0.9);
-  } }
-  if (n % 5 === 3) { const p = at(-8.5, 0.5); if (ok(p, 0.8)) {
-    G.box(p[0], 0, p[1], 1.0, 0.55, 1.0, yaw, DTC.planter); G.cyl(p[0], 0.55, p[1], 0.42, 0.18, 8, DTC.shrub, 0.42);
-    for (let f = 0; f < 3; f++) G.cyl(p[0] + Math.cos(f * 2.1 + n) * 0.25, 0.7, p[1] + Math.sin(f * 2.1 + n) * 0.25, 0.09, 0.08, 5, DTC.bloom, 0.06);
+  const ok = (p: [number, number], r: number) => S.had(p[0], p[1]) || was(p[0], p[1]) || free(p[0], p[1], r);
+  const syaw = Math.atan2(-oz, ox); // turns a model's +x out toward the street (a bench's back, on -x, to the buildings)
+  const every = (m: number, r: number) => m > 0 && ((n % m) + m) % m === r; // n runs negative west and north of the origin
+  if (F.every || (k <= 3 && n % 2 === 0)) { const p = at(2.4, 0.15); if (ok(p, 0.4)) S.add('can', p[0], p[1], syaw, F.can); }
+  if (F.meters && k <= 3) for (const along of [-7, 7]) { const p = at(along, -0.1); if (ok(p, 0.15)) S.add('meter', p[0], p[1], syaw); }
+  if (k <= 3 && every(F.racks, 1)) { const p = at(-4.5, 0.4); if (ok(p, 0.9)) S.add('rack', p[0], p[1], syaw); }
+  if (k <= 3 && every(F.benches, 2)) { const p = at(5, 0.9); if (ok(p, 1.1)) S.add('bench', p[0], p[1], syaw); }
+  if (k <= 3 && every(F.planters, 3)) { const p = at(-8.5, 0.5); if (ok(p, 0.8)) {
+    G.box(p[0], 0, p[1], 1.0, 0.55, 1.0, yaw, PLANTER); G.cyl(p[0], 0.55, p[1], 0.42, 0.18, 8, SHRUB, 0.42);
+    for (let f = 0; f < 3; f++) G.cyl(p[0] + Math.cos(f * 2.1 + n) * 0.25, 0.7, p[1] + Math.sin(f * 2.1 + n) * 0.25, 0.09, 0.08, 5, BLOOM, 0.06);
     held(p[0], p[1], 0.7);
   } }
 }
@@ -1120,6 +1109,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     // street lamps: both sides of the big streets (staggered), one side of the neighborhood ones
     if (b) {
       const L = { pole: new Geo(), head: new Geo(), pool: new Geo(), prop: new Geo() }, POLE = col('#5e6066');
+      const SB = new StreetBatch(C);
       const WOOD = col('#6a5440'), BIN = col('#2f5a3a'), BINLID = col('#24442c'), MAIL = col('#2a4a8a'), GLASS = col('#a8c0d0'), BENCH = col('#4a4a50');
       const NEWS = [col('#c8282e'), col('#e8e0d0'), col('#2a6aa8'), col('#e8b828')];
       const wires: number[] = [];
@@ -1151,8 +1141,8 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
             held(x, z, 0.2);
             // Downtown's sidewalks (the 2027 look): the black slatted cans, parking meters at the curb, bike racks,
             // benches and concrete planters, the way the Downtown Memphis streets are furnished
-            const dt = !OLD_LOOK && DT_DISTRICTS.has(kitCity.areaAt(x, z).district);
-            if (dt) dressDowntown(L.prop, x, z, ux, uz, ox, oz, yaw, n, r.k, was, free, held);
+            const dt = !OLD_LOOK;
+            if (dt) dressStreet(L.prop, SB, FURNITURE[kitCity.areaAt(x, z).district], x, z, ux, uz, ox, oz, yaw, n, r.k, was, free, held);
             // the sidewalk things around a lamp on the bigger streets: a trash can, a corner of mailbox and news boxes, a bus stop
             if (r.k <= 3) {
               const at = (along: number, back: number): [number, number] => [x + ux * along - ox * back, z + uz * along - oz * back];
@@ -1204,6 +1194,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
         }
       }
       if (!L.prop.empty) g.add(L.prop.build(propMat, !lowSpec));
+      for (const im of SB.build(!lowSpec)) g.add(im);
       if (wires.length) { const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wires, 3)); g.add(new THREE.LineSegments(wg, wireMat)); }
       if (!L.pole.empty) { g.add(L.pole.build(lampPoleMat, !lowSpec)); g.add(L.head.build(lampHeadMat)); const pm = L.pool.build(lampPoolMat); pm.renderOrder = 2; pm.receiveShadow = false; g.add(pm); }
     }
@@ -1316,7 +1307,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       for (const [k, ch] of chunks) {
         if (Math.abs(ch.i - ci) > RAD + 1 || Math.abs(ch.j - cj) > RAD + 1) {
           root.remove(ch.g);
-          ch.g.traverse((o) => { const me = o as THREE.Mesh; if (me.isMesh || (o as THREE.LineSegments).isLineSegments) me.geometry.dispose(); });
+          ch.g.traverse(dropMesh);
           chunks.delete(k);
         }
       }
@@ -1340,7 +1331,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       const old = chunks.get(key(i, j)), near = isNear(i, j);
       if (old && old.near === near) continue;
       const { g: gr, parts } = buildChunk(i, j, near); chunks.set(key(i, j), { g: gr, i, j, near, parts }); root.add(gr);
-      if (old) { root.remove(old.g); old.g.traverse((o) => { const me = o as THREE.Mesh; if (me.isMesh || (o as THREE.LineSegments).isLineSegments) me.geometry.dispose(); }); }
+      if (old) { root.remove(old.g); old.g.traverse(dropMesh); }
     }
     // the kit's small pieces (walks, awnings, lamps, trim paint) only close up
     for (const ch of chunks.values()) if (ch.parts.length) { const d = Math.hypot((ch.i + 0.5) * CH - x, (ch.j + 0.5) * CH - z) - CH * 0.71; for (const me of ch.parts) if (me.userData.detail) me.visible = d < 180; }
