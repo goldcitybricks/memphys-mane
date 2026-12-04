@@ -2301,7 +2301,7 @@ async function boot() {
   function refreshMap() {
     const a = actorPos();
     bigmap.state = { you: { x: a.x, z: a.z, yaw: mode === 'car' ? cur.yaw : mode === 'board' ? sk.yaw : P.yaw }, icons: mapIcons(), waypoint, notes: save.notes };
-    $('mapInfo').textContent = `${zoneAt(a.x, a.z)}${waypoint ? ` · WAYPOINT ${Math.round(Math.hypot(waypoint.x - a.x, waypoint.z - a.z))} M` : ` · ${pinMode ? 'TAP WHERE THE NOTE GOES' : 'TAP THE MAP TO DROP A WAYPOINT'}`}`;
+    $('mapInfo').textContent = `${zoneHere(a.x, a.z)}${waypoint ? ` · WAYPOINT ${Math.round(Math.hypot(waypoint.x - a.x, waypoint.z - a.z))} M` : ` · ${pinMode ? 'TAP WHERE THE NOTE GOES' : 'TAP THE MAP TO DROP A WAYPOINT'}`}`;
     bigmap.draw();
   }
   function showBigMap() {
