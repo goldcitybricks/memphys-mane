@@ -10,9 +10,32 @@ export const SPECIES: Species[] = ['oak', 'magnolia', 'myrtle'];
 interface Part { pos: number[]; nor: number[]; uv: number[]; col: number[] }
 const part = (): Part => ({ pos: [], nor: [], uv: [], col: [] });
 
+// ---------- the 2027 look: real leaves and bark (CC0 Poly Haven, packed by tools/mound/look.py), set before the city is
+// built. Without it (?oldlook) the leaves are painted ovals and the bark is drawn, as before.
+export interface TreeLook { bark: THREE.Texture; barkNor: THREE.Texture; leaves: HTMLImageElement }
+let LOOK: TreeLook | null = null;
+export const setTreeLook = (l: TreeLook | null) => { LOOK = l; kits.clear(); };
+// where each leaf sits in leaves.png, per kind (printed by look.py): narrow willow oak leaves, glossy magnolia, small myrtle
+const LEAF_SPRITES = [[[26, 2, 33, 124], [111, 2, 32, 124], [194, 2, 37, 123], [31, 130, 23, 124], [116, 130, 23, 124], [203, 130, 19, 124]], [[270, 2, 57, 124], [363, 2, 40, 124], [441, 2, 54, 124], [282, 130, 32, 124], [364, 130, 38, 124], [443, 130, 51, 124]], [[514, 12, 81, 104], [599, 18, 81, 92], [684, 19, 81, 89], [514, 167, 81, 50], [599, 151, 81, 81], [696, 130, 57, 124]]];
+const LEAF_USE = [[0, 1, 2, 0, 1, 2, 4], [0, 1, 2, 3, 4, 5], [0, 1, 2, 4, 5]]; // the willow's dry brown leaves only now and then
+// each leaf in three lights: the shaded inside of the crown, as photographed, and sunlit on top
+function leafStamps(img: HTMLImageElement) {
+  return LEAF_SPRITES.map((kind, ki) => kind.map(([x, y, w, h]) => [['rgba(10,30,5,0.42)', 'source-atop'], null, ['rgba(235,255,170,0.12)', 'source-atop']].map((o) => {
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d')!;
+    g.drawImage(img, x, y, w, h, 0, 0, w, h);
+    g.globalCompositeOperation = 'source-atop';
+    if (ki === 0) { g.fillStyle = 'rgba(44,90,20,0.5)'; g.fillRect(0, 0, w, h); } // the willow leaves were shot pale: a Memphis-summer green
+    if (ki === 1) { g.fillStyle = 'rgba(16,44,12,0.34)'; g.fillRect(0, 0, w, h); } // magnolia: darker, waxier
+    if (o) { g.globalCompositeOperation = o[1] as GlobalCompositeOperation; g.fillStyle = o[0]; g.fillRect(0, 0, w, h); }
+    return c;
+  })));
+}
+
 // ---------- the leaf atlas: three columns, one per kind
-function leafAtlas() {
-  const S = 256, c = document.createElement('canvas'); c.width = S * 3; c.height = S; const g = c.getContext('2d')!;
+function leafAtlas(lowSpec: boolean) {
+  const S = LOOK && !lowSpec ? 512 : 256, c = document.createElement('canvas'); c.width = S * 3; c.height = S; const g = c.getContext('2d')!;
+  const stamps = LOOK ? leafStamps(LOOK.leaves) : null;
+  g.scale(S / 256, S / 256); // everything below is laid out on a 256 cell
   const rng = (() => { let s = 1234567; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
   const kinds: { greens: string[]; leaf: [number, number]; n: number; bloom?: string[] }[] = [
     { greens: ['#3f6a2a', '#4f7d30', '#5f8f38', '#365c24', '#6a9a40', '#2e5020'], leaf: [9, 5], n: 620 },
@@ -20,13 +43,13 @@ function leafAtlas() {
     { greens: ['#4a7a30', '#5a8a38', '#3e6a28'], leaf: [7, 4], n: 380, bloom: ['#e070b0', '#d050a0', '#f090c8', '#c84898'] },
   ];
   kinds.forEach((k, col) => {
-    const ox = col * S, cx = ox + S / 2, cy = S / 2;
+    const ox = col * 256, cx = ox + 128, cy = 128;
     // a couple of twigs under the leaves
     g.strokeStyle = '#4a3a2a'; g.lineWidth = 3;
     for (let t = 0; t < 5; t++) { const a = rng() * Math.PI * 2; g.beginPath(); g.moveTo(cx, cy + 20); g.lineTo(cx + Math.cos(a) * 90, cy + Math.sin(a) * 90); g.stroke(); }
     // leaves in clumps, dense in the middle, ragged at the edge
     const clumps = Array.from({ length: 7 }, () => { const a = rng() * Math.PI * 2, r = rng() * 62; return [cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.9]; });
-    for (let t = 0; t < k.n; t++) {
+    for (let t = 0, n = stamps ? Math.round(k.n * 1.7) : k.n; t < n; t++) {
       const [qx, qy] = clumps[Math.floor(rng() * clumps.length)];
       const a = rng() * Math.PI * 2, r = Math.pow(rng(), 0.7) * 58;
       const x = qx + Math.cos(a) * r, y = qy + Math.sin(a) * r;
@@ -34,16 +57,27 @@ function leafAtlas() {
       const shade = (y - cy) / 120; // lighter on top
       g.fillStyle = k.greens[Math.floor(rng() * k.greens.length)];
       g.save(); g.translate(x, y); g.rotate(rng() * Math.PI);
-      g.globalAlpha = 1; g.beginPath(); g.ellipse(0, 0, k.leaf[0] * (0.7 + rng() * 0.6), k.leaf[1] * (0.7 + rng() * 0.6), 0, 0, Math.PI * 2); g.fill();
-      if (shade < -0.2 && rng() < 0.5) { g.fillStyle = 'rgba(220,240,160,0.25)'; g.fill(); }
-      if (shade > 0.3 && rng() < 0.5) { g.fillStyle = 'rgba(0,20,0,0.25)'; g.fill(); }
+      if (stamps) {
+        // a real leaf, about as long as the painted one was wide, lit by where it sits in the clump
+        const use = LEAF_USE[col], st = stamps[col][use[Math.floor(rng() * use.length)]];
+        const im = st[shade < -0.2 && rng() < 0.6 ? 2 : shade > 0.25 && rng() < 0.6 ? 0 : 1], len = k.leaf[0] * 2.3 * (0.75 + rng() * 0.5);
+        g.drawImage(im, -len * (im.width / im.height) / 2, -len / 2, len * (im.width / im.height), len);
+      } else {
+        g.globalAlpha = 1; g.beginPath(); g.ellipse(0, 0, k.leaf[0] * (0.7 + rng() * 0.6), k.leaf[1] * (0.7 + rng() * 0.6), 0, 0, Math.PI * 2); g.fill();
+        if (shade < -0.2 && rng() < 0.5) { g.fillStyle = 'rgba(220,240,160,0.25)'; g.fill(); }
+        if (shade > 0.3 && rng() < 0.5) { g.fillStyle = 'rgba(0,20,0,0.25)'; g.fill(); }
+      }
       g.restore();
     }
     if (k.bloom) for (let t = 0; t < 520; t++) {
       const [qx, qy] = clumps[Math.floor(rng() * clumps.length)];
       const a = rng() * Math.PI * 2, r = Math.pow(rng(), 0.8) * 50, x = qx + Math.cos(a) * r, y = qy + Math.sin(a) * r - 6;
       if (Math.hypot(x - cx, y - cy) > 110) continue;
-      g.fillStyle = k.bloom[Math.floor(rng() * k.bloom.length)]; g.beginPath(); g.arc(x, y, 2 + rng() * 2.5, 0, Math.PI * 2); g.fill();
+      if (stamps) {
+        // a crepe myrtle bloom is a cone of crinkled little flowers: a few small dots, lit from above
+        const c0 = k.bloom[Math.floor(rng() * k.bloom.length)];
+        for (let f = 0; f < 4; f++) { g.fillStyle = f === 3 ? 'rgba(255,220,240,0.7)' : c0; g.beginPath(); g.arc(x + (rng() - 0.5) * 4, y + (rng() - 0.5) * 4 - (f === 3 ? 1 : 0), f === 3 ? 0.8 : 1 + rng() * 1.2, 0, Math.PI * 2); g.fill(); }
+      } else { g.fillStyle = k.bloom[Math.floor(rng() * k.bloom.length)]; g.beginPath(); g.arc(x, y, 2 + rng() * 2.5, 0, Math.PI * 2); g.fill(); }
     }
   });
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true;
@@ -129,9 +163,16 @@ function template(kind: Species, seed: number): Template {
 export interface TreeKit { barkMat: THREE.MeshStandardMaterial; leafMat: THREE.MeshStandardMaterial; bake(list: { x: number; z: number; kind: Species; scale: number; yaw: number; tint: number }[], shadows: boolean): THREE.Mesh[]; radius(kind: Species): number;
   // one tree's own bark and leaf geometry, for an InstancedMesh of many copies (far-off woods: shared, so no per-tree memory)
   geo(kind: Species, variant: number): { bark: THREE.BufferGeometry; leaf: THREE.BufferGeometry }; variants: number }
+// one kit per quality, shared by every builder that plants trees (one leaf atlas in memory, not one per landmark)
+const kits = new Map<boolean, TreeKit>();
 export function makeTreeKit(lowSpec: boolean): TreeKit {
-  const bark = barkTex(), atlas = leafAtlas();
-  const barkMat = new THREE.MeshStandardMaterial({ map: bark, vertexColors: true, roughness: 1 });
+  let k = kits.get(lowSpec);
+  if (!k) { k = newTreeKit(lowSpec); kits.set(lowSpec, k); }
+  return k;
+}
+function newTreeKit(lowSpec: boolean): TreeKit {
+  const bark = LOOK ? LOOK.bark : barkTex(), atlas = leafAtlas(lowSpec);
+  const barkMat = new THREE.MeshStandardMaterial({ map: bark, vertexColors: true, roughness: 1, ...(LOOK && !lowSpec ? { normalMap: LOOK.barkNor } : {}) });
   const leafMat = new THREE.MeshStandardMaterial({ map: atlas, vertexColors: true, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.85 });
   // both sides of a leaf card keep the crown's outward normal (no dark backsides): skip three's flip for back faces
   leafMat.onBeforeCompile = (sh) => { sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', '')); };
