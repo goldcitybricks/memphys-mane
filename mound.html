@@ -64,11 +64,16 @@
     #noteChips button, #noteBtns button { min-width: 0; padding: 5px 8px; font-size: 11px; }
     #noteBtns { display: flex; gap: 6px; justify-content: center; }
     #mapLegend { position: absolute; left: 6px; right: 6px; bottom: 6px; display: flex; flex-wrap: wrap; gap: 4px 10px; justify-content: center; font-size: 10px; color: var(--cream); background: rgba(7,10,28,0.72); border-radius: 8px; padding: 4px 6px; pointer-events: none; }
+    #mapCats { position: absolute; left: 52px; right: 50px; top: 36px; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+    #mapCats button { min-width: 0; font: inherit; font-size: 10px; padding: 3px 8px; border-radius: 12px; border: 1px solid #3a5a8a; background: rgba(16,32,62,0.85); color: #8aa; cursor: pointer; text-decoration: line-through; }
+    #mapCats button.on { background: #f5c542; color: #10203e; border-color: #f5c542; text-decoration: none; }
     #mapLegend span { display: inline-flex; align-items: center; gap: 4px; }
     #mapLegend b { display: inline-flex; width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid #000; color: #070a1c; font-size: 9px; align-items: center; justify-content: center; }
     #statsBox { display: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 18px; height: min(86vh, 58vw); aspect-ratio: 3 / 2; max-width: 72vw; box-sizing: border-box; border: 3px solid var(--gold); border-radius: 12px; background: rgba(7,10,28,0.9); padding: 14px 18px; align-content: start; overflow: auto; font-size: 13px; }
     #statsBox div { display: flex; justify-content: space-between; border-bottom: 1px dashed rgba(245,197,66,0.3); padding: 5px 0; color: var(--cream); }
     #statsBox b { color: var(--goldHi); }
+    #statsBox h4 { grid-column: 1 / -1; margin: 10px 0 0; color: #7fe6ff; font-size: 13px; letter-spacing: 2px; } #statsBox h4:first-of-type { margin-top: 2px; }
+    #statsBox .sRoam { grid-column: 1 / -1; margin: 0 0 4px; padding: 8px 10px; border-radius: 8px; background: rgba(245,197,66,0.12); color: var(--cream); font-size: 15px; } #statsBox .sRoam b { font-size: 20px; margin-left: 8px; } #statsBox .sRoam small { display: block; font-size: 10px; opacity: 0.8; margin-top: 3px; }
     #fade { position: fixed; inset: 0; background: #000; color: var(--goldHi); font: italic 800 26px ui-monospace, Menlo, monospace; display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity 0.5s; z-index: 25; }
     #mSide { display: flex; flex-direction: column; gap: 10px; align-items: center; max-width: 300px; }
     @media (max-height: 500px) { #mapLegend { gap: 1px 7px; padding: 2px 4px; bottom: 4px; } #menu h1 { font-size: 20px; } #mSide button, #mSide a.button { min-width: 150px; padding: 7px 10px; font-size: 13px; } #mSide #menuHelp { display: none; } #mapLegend { font-size: 8px; } #mapZoom button { width: 30px; height: 30px; } }
@@ -261,7 +266,7 @@
   <div class="overlay" id="menu">
     <div id="statsBox"></div>
     <div id="exBox"></div>
-    <div id="mapBox"><canvas id="bigmap"></canvas><div id="mapZoom"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">&minus;</button><button id="zMe" aria-label="Find me">&#9673;</button><button id="zPin" aria-label="Pin a note">&#9873;</button></div><div id="mapInfo"></div><div id="noteBox"><div id="noteHead">PIN A NOTE HERE</div><input id="noteText" maxlength="20" autocomplete="off" placeholder="WHAT'S HERE?"><div id="noteChips"></div><div id="noteBtns"><button id="noteSave">PIN IT</button><button id="noteDel">REMOVE</button><button id="noteCancel">CANCEL</button></div></div><div id="mapLegend"></div></div>
+    <div id="mapBox"><canvas id="bigmap"></canvas><div id="mapZoom"><button id="zIn" aria-label="Zoom in">+</button><button id="zOut" aria-label="Zoom out">&minus;</button><button id="zMe" aria-label="Find me">&#9673;</button><button id="zPin" aria-label="Pin a note">&#9873;</button></div><div id="mapInfo"></div><div id="noteBox"><div id="noteHead">PIN A NOTE HERE</div><input id="noteText" maxlength="20" autocomplete="off" placeholder="WHAT'S HERE?"><div id="noteChips"></div><div id="noteBtns"><button id="noteSave">PIN IT</button><button id="noteDel">REMOVE</button><button id="noteCancel">CANCEL</button></div></div><div id="mapLegend"></div><div id="mapCats"></div></div>
     <div id="mSide">
       <h1>PAUSED</h1>
       <button id="mResume">RESUME</button>
