@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import type { RealData } from './real';
 import type { Road } from './layout';
 import { rng } from './textures';
+import { surfaceY } from './terrain';
 
 export interface Pothole { x: number; z: number; r: number; yaw: number }
 export interface PotCar { x: number; z: number; yaw: number; v: number; air: boolean; model: { root: THREE.Object3D; length: number; width: number; style: { kind: string } } }
@@ -118,6 +119,10 @@ export class Potholes {
     if (!car || car.air || car.model.style.kind === 'boat' || Math.abs(car.v) < 2.5) return;
     const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw), L = car.model.length / 2, W = car.model.width / 2;
     const cx = Math.floor(car.x / 40), cz = Math.floor(car.z / 40);
+    // up on a bridge deck the holes in the street down under it aren't in your lanes (Island Drive's, under the I-40
+    // bridge, jolted and slowed every car crossing Mud Island)
+    const sy = car.model.root.userData.standY as number | undefined;
+    if (sy !== undefined && sy - surfaceY(car.x, car.z) > 1.5) return;
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
       for (const i of this.grid.get(`${cx + a},${cz + b}`) ?? []) {
         if (this.cool[i] > 0) continue;
