@@ -25,6 +25,7 @@ import { jostle, Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { signTex as signTexture } from './textures';
 import { animateWalk, HAND_Y, handOf, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, makeMane, makeOfficer, makePerson, makeTag, optimizeCar, setCarQuality, type CarModel, type CarStyle, type Rig } from './models';
 import { loadAssets, SUN_DIR } from './assets';
+import { SKY, makeSkyShow, sunDir, moonDir, moonPhase, moonLit, MOON_FIX } from './sunset';
 import { setTreeLook } from './trees';
 import { trashModels, lidModel, furnitureNear } from './streetprops';
 import { GradeShader, makeWeatherSky } from './look';
@@ -539,6 +540,7 @@ async function boot() {
     // look tests: set the clock (hours) and lock the weather, fully settled (rain soaks the streets at once)
     furniture: (r = 40) => furnitureNear(P.x, P.z, r), get canJunk() { return canJunk.length; },
     clock: (h: number) => { gameMin = h * 60; },
+    moon: (p: number) => { MOON_FIX.phase = p; },
     weather: (w: 'clear' | 'cloudy' | 'rain') => { weather = w; weatherT = 1e9; rainK = w === 'rain' ? 1 : 0; cloudK = w === 'clear' ? 0 : 1; wet = w === 'rain' ? 1 : 0; lookKey = ''; },
     draw: () => render(performance.now()),
     // run the world forward at 60 steps a second without drawing (each step calls back, for traces)
@@ -862,7 +864,7 @@ async function boot() {
     if (Input.consume('board')) { if (mode === 'foot' && !jack && downT <= 0) boardOn(); else if (mode === 'board') boardOff(); }
     if (mode !== 'foot' && wheelOpen) closeWheel(false);
     if (mode === 'board') hyd -= dt * 0.12 * (maneMode > 0 ? 0 : 1);
-    gameMin = (gameMin + dt) % 1440;
+    gameMin = (gameMin + dt * clockRate) % 1440;
     streetClock.hour = gameMin / 60;
     skyStep(dt); crowdStep(dt);
     updatePicks(dt, now);
@@ -1452,12 +1454,41 @@ async function boot() {
     transparent: true, depthWrite: false, side: THREE.BackSide, fog: false,
   }));
   duskSky.frustumCulled = false; duskSky.renderOrder = -1; scene.add(duskSky);
+  // the 2027 look's sky show (sunset.ts): the sun on its real arc, setting over the river, the sunset painted over the
+  // photo, tonight's real moon and the stars. It replaces the dusk glow above; ?oldlook keeps that and the fixed sun
+  const show = NEW_LOOK ? makeSkyShow(FOG + 20, lowSpec) : null;
+  const sunV = new THREE.Vector3(), moonV = new THREE.Vector3(), lightDir = SUN_DIR.clone(), tmpV = new THREE.Vector3();
+  let clockRate = 1;
+  if (show) { SKY.photo.value = A.sky; SKY.photoSun.value.copy(SUN_DIR); scene.add(show.group); liftSkip.add(show.group); duskSky.visible = false; }
   // the 2027 look: the gray sky rolls in over the blue one, the city glows on the haze at night, and a soft sky-and-
   // bounce fill keeps the shade side of a street readable (blue moonlight from above, warm bounce off the street from below)
   const wsky = A.look ? makeWeatherSky(FOG + 30, A.look.overcast) : null;
   if (wsky) scene.add(wsky.dome);
   const fill = new THREE.HemisphereLight('#9fb8e8', '#6a4a30', 0);
   if (NEW_LOOK) scene.add(fill);
+  // the sky show each frame: where the sun and moon are, how much sunset, stars and moon there are, and where the light
+  // comes from (the sun down to a few degrees up, then the moon when it's up, else a high night light as before)
+  function showStep(h: number) {
+    if (!show) return;
+    sunDir(h, sunV); SKY.sun.value.copy(sunV);
+    const e = sunV.y, phase = moonPhase();
+    moonDir(h, phase, moonV); SKY.moon.value.copy(moonV);
+    const cloud = Math.min(1, cloudK * 0.6 + rainK * 0.4);
+    SKY.show.value = smooth(0.32, 0.05, e) * smooth(-0.3, -0.07, e);
+    SKY.haze.value.copy((scene.fog as THREE.Fog).color);
+    SKY.time.value = performance.now() / 1000;
+    const clear = 1 - Math.min(1, cloudK * 1.1 + rainK);
+    SKY.moonK.value = nightK * moonLit(phase) * clear;
+    show.set({ cloud, stars: smooth(-0.07, -0.22, e) * clear, moonA: (0.3 + 0.7 * nightK) * clear, phase, camera, px: renderer.getPixelRatio() });
+    // the light: the real sun, held a few degrees up so the long evening shadows stay on the map
+    tmpV.copy(sunV); tmpV.y = Math.max(tmpV.y, 0.07); tmpV.normalize();
+    lightDir.copy(moonV); lightDir.y = Math.max(lightDir.y, 0.4); lightDir.normalize();
+    lightDir.lerp(SUN_DIR, 1 - smooth(-0.05, 0.2, moonV.y)).normalize();
+    lightDir.lerp(tmpV, day01(e)).normalize();
+    // golden hour and twilight run at half speed, so the sunset over the river lasts about three minutes
+    clockRate = Math.abs(e) < 0.12 ? 0.5 : 1;
+  }
+  const day01 = (e: number) => smooth(-0.12, 0.02, e);
   function pickWeather() {
     const r = Math.random();
     weather = r < 0.6 ? 'clear' : r < 0.8 ? 'cloudy' : 'rain';
@@ -1478,7 +1509,7 @@ async function boot() {
     sun.intensity = (NEW_LOOK ? 2.9 * (1 - rainK * 0.55) : 3.1) * day * (1 - gloom) + (NEW_LOOK ? 0.4 : 0.55) * nightK;
     duskSky.position.copy(camera.position);
     if (wsky) { wsky.dome.position.copy(camera.position); wsky.dome.scale.setScalar((camera.far * 0.97) / (FOG + 30)); }
-    (duskSky.material as THREE.ShaderMaterial).uniforms.k.value = Math.min(1, dusk) * (1 - gloom);
+    (duskSky.material as THREE.ShaderMaterial).uniforms.k.value = show ? 0 : Math.min(1, dusk) * (1 - gloom);
     (duskSky.material as THREE.ShaderMaterial).uniforms.sun.value.copy(sun.position).sub(sun.target.position);
     sun.color.copy(C_MOON).lerp(C_SUN, day).lerp(C_DUSK, Math.min(1, dusk) * 0.65 * day + Math.min(1, dusk) * 0.3 * nightK);
     scene.environmentIntensity = NEW_LOOK ? (0.78 * day + 0.16 * nightK) * (1 - gloom * 0.15) : 0.5 * (0.22 + 0.78 * day) * (1 - gloom * 0.3);
@@ -1499,6 +1530,7 @@ async function boot() {
     tmpC.lerp(F_RAIN.clone().multiplyScalar(0.2 + 0.8 * day), rainK * 0.7);
     fog.color.copy(tmpC);
     fog.far = FOG * (1 - rainK * 0.45); fog.near = FOG * 0.3 * (1 - rainK * 0.6);
+    if (show) showStep(h);
     // up on the I-40 bridge the haze pulls back: the Pyramid, the skyline and Arkansas across the river
     if (REAL && world.setVista) {
       const vo = mode === 'car' ? cur.model.root : mane.root, vx = mode === 'car' ? cur.x : P.x, vz = mode === 'car' ? cur.z : P.z;
@@ -5587,7 +5619,9 @@ async function boot() {
     gfx.update(now, a);
     // the real ground: everything that moves (and the camera) sits on it just for this draw; the sun's box rides along
     const ay = liftFrame(scene, camera, mode === 'car' ? cur.model.root : mane.root, liftSkip);
-    sun.position.set(sx + SUN_DIR.x * 200, ay + SUN_DIR.y * 200, sz + SUN_DIR.z * 200);
+    sun.position.set(sx + lightDir.x * 200, ay + lightDir.y * 200, sz + lightDir.z * 200);
+    show?.group.position.copy(camera.position);
+    show?.group.scale.setScalar(Math.max(1, (camera.far * 0.9) / (FOG + 20)));
     sun.target.position.set(sx, ay, sz);
     if (composer) composer.render(); else renderer.render(scene, camera);
     dropFrame(camera);
