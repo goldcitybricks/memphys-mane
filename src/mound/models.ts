@@ -4,6 +4,8 @@ import { makeClassic, type Arch } from './classic';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { memphysCanTex, signTex } from './textures';
 import { makeSkinned, walkSkinned, type PersonOpts, type SkinState } from './people';
+import { walkHuman, type HumanState } from './humans';
+import { makeCar2, setCars2Quality, type CarParts } from './cars';
 
 const lam = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0, ...o });
 const shade = <T extends THREE.Object3D>(o: T) => { o.traverse((c) => { if ((c as THREE.Mesh).isMesh) { c.castShadow = true; c.receiveShadow = true; } }); return o; };
@@ -22,7 +24,7 @@ function classicArch(seed: number, o: PersonOpts): Arch {
   if (o.look === 'elder') return seed % 3 === 0 ? 'churchLady' : 'porchElder';
   return STREET[((seed * 7919) >>> 0) % STREET.length];
 }
-export interface Rig { root: THREE.Group; body: THREE.Group; armL: THREE.Object3D; armR: THREE.Object3D; legL: THREE.Object3D; legR: THREE.Object3D; glow?: THREE.Mesh; skin?: SkinState }
+export interface Rig { root: THREE.Group; body: THREE.Group; armL: THREE.Object3D; armR: THREE.Object3D; legL: THREE.Object3D; legR: THREE.Object3D; glow?: THREE.Mesh; skin?: SkinState; human?: HumanState }
 
 // MEMPHYS Mane, after Jack's mascot art: a cream MEMPHYS can with the face printed on it (the label is baked from
 // the art by tools/mound/mane_label.py), black rubber-hose arms and legs, white four-finger cartoon gloves and
@@ -221,6 +223,7 @@ export function makeDog(): Rig {
 // walk cycle: phase in radians, amount 0..1
 export function animateWalk(r: Rig, phase: number, amount: number, bob = 0.05) {
   if (r.skin) { walkSkinned(r, phase, amount); return; }
+  if (r.human) { walkHuman(r, phase, amount); return; }
   const s = Math.sin(phase) * amount;
   const knee = r.legL.children[0];
   if (knee && (knee as THREE.Bone).isBone) {
@@ -252,10 +255,12 @@ export type CarKind = 'sedan' | 'coupe' | 'aether' | 'van' | 'boxy' | 'suv' | 'p
 // id: the roster slot (roster.ts) when it's one of the named MEMPHYS rides; prof: a body shape tweaked from its family's
 export interface CarStyle { body: string; roof?: string; kind: CarKind | 'moto' | 'scooter' | 'dirt' | 'truck' | 'tow' | 'boat'; name?: string; id?: string; prof?: Partial<Prof>; wheel?: number; open?: boolean }
 
-export interface CarModel { root: THREE.Group; wheels: THREE.Object3D[]; front: THREE.Object3D[]; brake: THREE.MeshStandardMaterial; length: number; width: number; style: CarStyle; top: number; accel: number }
+export interface CarModel { root: THREE.Group; wheels: THREE.Object3D[]; front: THREE.Object3D[]; brake: THREE.MeshStandardMaterial; length: number; width: number; style: CarStyle; top: number; accel: number;
+  // the 2027 cars: the windshield on its own, and the parts that come off (pivots at the hinges)
+  glass?: THREE.Mesh; parts?: CarParts }
 
 let HQ = true; // glossy clear-coat paint on desktops, plain gloss on phones
-export function setCarQuality(hq: boolean) { HQ = hq; }
+export function setCarQuality(hq: boolean) { HQ = hq; setCars2Quality(hq); }
 
 export type Prof = { L: number; W: number; base: number; belt: number; hood: [number, number]; cabin: [number, number, number, number]; roof: number; trunk: number };
 const PROFILES: Record<CarKind, Prof> = {
@@ -270,8 +275,12 @@ const PROFILES: Record<CarKind, Prof> = {
 };
 const STATS: Record<CarKind, [number, number]> = { sedan: [27, 10], coupe: [31, 12], aether: [29, 11], boxy: [26, 10], suv: [25, 9], van: [22, 8], pickup: [25, 9] };
 
+// the 2027 cars (cars.ts) are everyone's now; ?oldcars brings back these extruded ones
+let cars2 = true;
+export function useCars2(on: boolean) { cars2 = on; }
 export function makeCar(style: CarStyle): CarModel {
   const P: Prof = { ...PROFILES[style.kind as CarKind], ...style.prof };
+  if (cars2) { const [top, accel] = STATS[style.kind as CarKind]; return makeCar2(style, P, { top, accel }); }
   const root = new THREE.Group();
   const paint = HQ ? new THREE.MeshPhysicalMaterial({ color: style.body, metalness: 0.35, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08 }) : lam({ color: style.body, metalness: 0.35, roughness: 0.3 });
   const glass = new THREE.MeshStandardMaterial({ color: '#1a2230', metalness: 0.9, roughness: 0.06 });
@@ -416,8 +425,12 @@ export function optimizeCar(c: CarModel): CarModel {
     const mesh = new THREE.Mesh(merged, mats); mesh.castShadow = true; mesh.receiveShadow = true;
     parent.add(mesh);
   };
-  for (const w of c.wheels) mergeInto(w, new Set());
-  mergeInto(c.root, new Set(c.wheels));
+  if (!c.root.userData.v2) for (const w of c.wheels) mergeInto(w, new Set()); // (2027 wheels already share one geometry)
+  // the 2027 cars: each part that comes off stays its own (merged within itself), and so does the windshield
+  const own = [...Object.values(c.parts ?? {}), ...(c.glass ? [c.glass] : [])].filter(Boolean) as THREE.Object3D[];
+  for (const p of own) if (p !== c.glass) mergeInto(p, new Set());
+  for (const n of ['reardoor1L', 'reardoor1R']) { const d = c.root.getObjectByName(n); if (d) { own.push(d); mergeInto(d, new Set()); } }
+  mergeInto(c.root, new Set([...c.wheels, ...own]));
   return c;
 }
 

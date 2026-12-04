@@ -11,6 +11,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Rig } from './models';
+import { poseHuman, updateHumans } from './humans';
 
 declare const __BUILD__: string;
 const BASE = 'assets/mound/people/';
@@ -174,6 +175,7 @@ export function attachHand(r: Rig, obj: THREE.Object3D, primitiveDrop = -0.82) {
 }
 
 export function setPose(r: Rig, p: Pose) {
+  if (r.human) { poseHuman(r, p); return; }
   const s = r.skin;
   if (!s) {
     // the old primitive people: sitting is legs forward and the body lowered
@@ -238,6 +240,7 @@ function inScene(o: THREE.Object3D) {
 
 // once a frame, before drawing: animate everybody near the camera
 export function updatePeople(dt: number, cam: THREE.Vector3, far = 85) {
+  updateHumans(dt, cam, far);
   const wp = new THREE.Vector3();
   for (const s of live) {
     if (!inScene(s.rig.root)) { s.gone += dt; if (s.gone > 20) live.delete(s); continue; }

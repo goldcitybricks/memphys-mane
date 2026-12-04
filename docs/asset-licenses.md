@@ -15,8 +15,10 @@ license before it goes in (a free download is not automatically usable).
 | island_tree_01 (leaf texture) | [Poly Haven model](https://polyhaven.com/a/island_tree_01) | CC0 | southern magnolia leaves (2027 look) | `leaves.png` |
 | searsia_lucida (leaf texture) | [Poly Haven model](https://polyhaven.com/a/searsia_lucida) | CC0 | crepe myrtle leaves (2027 look) | `leaves.png` |
 | Ultimate Animated Character Pack (17 bodies + animations) | [Quaternius via OpenGameArt](https://opengameart.org/content/ultimate-animated-character-pack) | CC0 | `?oldpeople` rigged people | `public/assets/mound/people/` |
+| Universal Base Characters (male + female bodies, hair, eyebrows, skin textures) | Quaternius ([quaternius.com](https://quaternius.com)), copy fetched from the [atelier-packs release](https://github.com/WaviestSun/atelier-packs/releases) (sha256 in `tools/mound/humans/fetch.sh`) | CC0 | every street person (clothes, hats, afros, locs and props are drawn in code) | `public/assets/mound/humans/body_*.glb`, `hair.glb`, `skin*.jpg`, `hair*.jpg`, `eye.jpg` (`tools/mound/humans/build.mjs`) |
+| Universal Animation Library 1 + 2 (42 of the clips) | Quaternius, copies fetched from GitHub (sha256 in `tools/mound/humans/fetch.sh`) | CC0 | walk, jog, idle, sit, phone, fights, hits, falls, dance | `public/assets/mound/humans/anims.glb` |
 | Map data | [OpenStreetMap](https://www.openstreetmap.org/copyright) | ODbL (credited on screen) | streets, buildings, land use | `memphis.json` |
 
-Everything else in the open world (buildings, cars, people, props, signs) is drawn in code.
+Everything else in the open world (buildings, cars, clothing, props, signs) is drawn in code. Car bodies (`cars.ts`) are original designs with no real brand's shapes or badges.
 
 Poly Haven states that all of its assets are CC0: free for any use, commercial included, no attribution required.

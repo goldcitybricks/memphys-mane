@@ -24,6 +24,7 @@ import { PAD_HELP, Pads } from './pads';
 import { Sound } from './sound';
 import { jostle, Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { signTex as signTexture } from './textures';
+import { useCars2 } from './models';
 import { animateWalk, HAND_Y, handOf, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, makeMane, makeOfficer, makePerson, makeTag, optimizeCar, setCarQuality, type CarModel, type CarStyle, type Rig } from './models';
 import { loadAssets, SUN_DIR } from './assets';
 import { SKY, makeSkyShow, sunDir, moonDir, moonPhase, moonLit, MOON_FIX } from './sunset';
@@ -35,7 +36,8 @@ import { GradeShader, makeWeatherSky } from './look';
 import { setLean } from './lean';
 import { setPaintScale } from './orangemound';
 import { attachHand, loadPeople, setPose, updatePeople } from './people';
-import { makeClassic, ARCHES } from './classic';
+import { makeClassic, ARCHES, setHumanMaker } from './classic';
+import { loadHumans, makeHuman, playHuman, humanCount } from './humans';
 import { makeInspector } from './inspector';
 import { CAST, CAST_BY_ID, castLine, districtAt, fits as castFits, pickCast, speedOf, temperArch, type Cast } from './cast';
 import { useClassicPeople } from './models';
@@ -112,7 +114,7 @@ else void boot();
 
 interface Veh {
   model: CarModel; x: number; z: number; yaw: number; v: number; steer: number; roll: number; pitch: number; name: string; home: boolean; taken: number;
-  lat: number; dmg: number; flat: number; door: THREE.Group; doorT: number; doorOpen: number; paint: THREE.MeshStandardMaterial | null; paintBase: THREE.Color; smokeT: number; dead: boolean;
+  lat: number; dmg: number; flat: number; door: THREE.Group; realDoor?: THREE.Object3D; doorT: number; doorOpen: number; paint: THREE.MeshStandardMaterial | null; paintBase: THREE.Color; smokeT: number; dead: boolean;
   // off a stunt ramp: height, climb speed, in the air, air time, where you took off
   y: number; vy: number; air: boolean; airT: number; climb: number; launch: { x: number; z: number; ramp: number; peak?: number } | null;
   // Engine 9: the roof cannon and the light bar
@@ -126,7 +128,7 @@ interface Veh {
   panels?: (Panel | null)[]; sideHits?: number;
 }
 // a hood or trunk lid sprung open on its hinge (or the driver's door hanging open), swinging with the ride
-interface Panel { g: THREE.Group; plate: THREE.Object3D; end: 0 | 1 | 2; a: number; av: number; gone: boolean; bay?: THREE.Mesh }
+interface Panel { g: THREE.Object3D; plate: THREE.Object3D; end: 0 | 1 | 2; a: number; av: number; gone: boolean; bay?: THREE.Mesh; home?: { parent: THREE.Object3D; pos: THREE.Vector3; rot: THREE.Euler } }
 // a touch in a crash (see driveCar)
 interface Contact { nx: number; nz: number; s: number; os?: number; oyaw?: number; mass?: number; vx?: number; vz?: number; shove?: (dvx: number, dvz: number, w: number) => void }
 // a bumper knocked loose: it hangs off one corner and swings, then falls off for good
@@ -174,6 +176,10 @@ async function boot() {
   // the classic-style Memphis people are everyone now; ?oldpeople brings back the rigged models from before
   const oldPeople = new URLSearchParams(location.search).has('oldpeople');
   useClassicPeople(!oldPeople);
+  // the 2027 street people (humans.ts); ?blockpeople keeps the classic low-poly ones
+  useCars2(!new URLSearchParams(location.search).has('oldcars'));
+  const humansOn = !oldPeople && !new URLSearchParams(location.search).has('blockpeople') && !new URLSearchParams(location.search).has('simple');
+  const humansP = humansOn ? loadHumans(lowSpec).then(() => setHumanMaker(makeHuman)).catch((e) => console.warn('humans', e)) : Promise.resolve();
   const peopleP = !oldPeople || new URLSearchParams(location.search).has('simple') ? Promise.resolve() : loadPeople(lowSpec).catch((e) => console.warn('people', e));
   // ?real: the real Memphis from OpenStreetMap (a test mode while it's built out)
   const REAL = realMode();
@@ -182,7 +188,7 @@ async function boot() {
   let realData: RealData | null = null;
   // the real ground under it (the bluff, the river bottoms, the hills of Midtown); flat if it can't load
   const realP = REAL ? Promise.all([loadReal().then((d) => { realData = d; }), loadTerrain()]) : Promise.resolve();
-  try { A = await loadAssets(renderer, (f) => { $('loadP').textContent = `LOADING THE NEIGHBORHOOD... ${Math.round(f * 100)}%`; }, lowSpec); await peopleP; $('loadP').textContent = REAL ? 'LOADING MEMPHIS...' : $('loadP').textContent; await realP; }
+  try { A = await loadAssets(renderer, (f) => { $('loadP').textContent = `LOADING THE NEIGHBORHOOD... ${Math.round(f * 100)}%`; }, lowSpec); await peopleP; await humansP; $('loadP').textContent = REAL ? 'LOADING MEMPHIS...' : $('loadP').textContent; await realP; }
   catch { $('loadP').textContent = "COULDN'T LOAD THE NEIGHBORHOOD. CHECK YOUR CONNECTION AND RELOAD."; return; }
   $('loadP').textContent = 'BUILDING THE BLOCK...';
   await new Promise((r) => setTimeout(r, 20));
@@ -427,7 +433,10 @@ async function boot() {
     panel.position.set(0.03, 0, -0.52); panel.castShadow = true; door.add(panel);
     const win = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.38, 0.85), new THREE.MeshStandardMaterial({ color: '#1a2230', metalness: 0.9, roughness: 0.06 })); win.position.set(0.03, 0.48, -0.5); door.add(win);
     door.position.set(model.width / 2 - 0.04, 0.62, 0.85); door.visible = false; model.root.add(door);
-    const v: Veh = { model, x, z, yaw, v: 0, steer: 0, roll: 0, pitch: 0, name, home, taken: 0, lat: 0, dmg: 0, flat: -1, door, doorT: 0, doorOpen: 0, paint, paintBase: body.clone(), smokeT: 0, dead: false, y: 0, vy: 0, air: false, airT: 0, climb: 0, launch: null };
+    // the 2027 cars have a real driver's door: the stand-in above only carries the swing (panelStep copies it over)
+    const realDoor = model.parts?.doorL;
+    if (realDoor) for (const c of door.children) c.visible = false;
+    const v: Veh = { model, x, z, yaw, v: 0, steer: 0, roll: 0, pitch: 0, name, home, taken: 0, lat: 0, dmg: 0, flat: -1, door, doorT: 0, doorOpen: 0, paint, paintBase: body.clone(), smokeT: 0, dead: false, y: 0, vy: 0, air: false, airT: 0, climb: 0, launch: null, realDoor };
     model.root.position.set(x, 0, z); model.root.rotation.y = yaw; model.root.userData.tilt = [model.length, model.width];
     if (!model.root.parent) scene.add(model.root);
     vehicles.push(v); return v;
@@ -526,9 +535,29 @@ async function boot() {
   let fistL = false, fistR = false;
   // ?dev: a handle for testing poses and scenes from the console (freeze stops the clock but keeps posing)
   let devFreeze = false, devCam: number[] | null = null;
+  const lineupObjs: THREE.Object3D[] = [], lineupRigs: Rig[] = [];
   if (new URLSearchParams(location.search).has('dev')) (window as unknown as { __dev: unknown }).__dev = {
     P, mane, moves, guns, handL, handR,
     freeze: (on: boolean) => { devFreeze = on; },
+    // a row of people (by type) or rides (roster ids) standing in front of Mane, for look checks; [] clears it
+    lineup: (items: string[], gap = 1.1, d = 4) => {
+      for (const o of lineupObjs) o.removeFromParent();
+      lineupObjs.length = 0;
+      const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw), rx = Math.cos(P.yaw), rz = -Math.sin(P.yaw);
+      items.forEach((it, i) => {
+        const off = (i - (items.length - 1) / 2) * gap;
+        let o: THREE.Object3D;
+        if (it.startsWith('unit:')) { const [k, ang] = it.slice(5).split('@'); const h = heat as unknown as { makeUnit: (k: string, x: number, z: number, y: number, r: unknown, p: boolean) => { model: CarModel }; units: { model: CarModel }[] }; const u = h.makeUnit(k, 0, 0, 0, null, true); h.units.splice(h.units.findIndex((v) => v === u), 1); o = u.model.root; o.removeFromParent(); o.rotation.y = P.yaw + Math.PI / 2 + (+ang || 0); }
+        else if (it.startsWith('car:')) { const [id, ang] = it.slice(4).split('@'); const sp = SPEC.get(id)!; const m = makeVehicle(styleOf(sp), 7 + i); o = m.root; o.rotation.y = P.yaw + Math.PI / 2 + (+ang || 0); }
+        else { const rg = makeClassic(it, 9000 + i * 7919); o = rg.root; o.rotation.y = P.yaw; lineupRigs.push(rg); }
+        o.position.set(P.x + fx * d + rx * off, P.y, P.z + fz * d + rz * off);
+        scene.add(o); lineupObjs.push(o);
+      });
+      return lineupObjs.length;
+    },
+    lineupRigs: () => lineupRigs,
+    humans: () => humanCount(),
+    play: (i: number, clip: string) => playHuman(lineupRigs[i], clip),
     // street details: litter in the air, a hydrant gushing, bark marks; knock a prop over at a spot
     get litterFlying() { return streetLitter?.flying ?? -1; }, geyser: (x: number, z: number) => startGeyser(x, z), get geysers() { return geysers.length; }, get barks() { return barks.length; },
     breakAt: (x: number, z: number, r = 1) => breakNear(x, z, r, true, 1, 0), get litterAt() { return streetLitter?.where() ?? []; },
@@ -5589,6 +5618,12 @@ async function boot() {
     v.ends = [0, 0]; v.sideHits = 0;
     if (v.bumper) { v.bumper.g.removeFromParent(); v.bumper = null; }
     for (const pn of v.panels ?? []) if (pn) {
+      if (pn.home) { // a real part back on its hinge
+        const at = junk.findIndex((j) => j.m === pn.plate); if (at >= 0) junk.splice(at, 1);
+        pn.plate.removeFromParent(); pn.home.parent.add(pn.plate); pn.plate.position.copy(pn.home.pos); pn.plate.rotation.copy(pn.home.rot);
+        if (pn.end === 2) { v.door.visible = false; v.door.rotation.y = 0; }
+        continue;
+      }
       if (pn.end === 2) { if (pn.plate.parent !== v.door) { pn.plate.removeFromParent(); v.door.add(pn.plate); pn.plate.position.set(0.03, 0, -0.52); pn.plate.rotation.set(0, 0, 0); } v.door.visible = false; v.door.rotation.y = 0; }
       else { pn.g.removeFromParent(); pn.bay?.removeFromParent(); if (pn.plate.parent && pn.plate.parent !== pn.g) pn.plate.removeFromParent(); }
     }
@@ -5630,10 +5665,15 @@ async function boot() {
   function springPanel(v: Veh, end: 0 | 1 | 2) {
     const L = v.model.length, W = v.model.width;
     let pn: Panel;
+    const part = end === 2 ? v.realDoor : end === 0 ? v.model.parts?.hood : v.model.parts?.trunk;
+    const home = part?.parent ? { parent: part.parent, pos: part.position.clone(), rot: part.rotation.clone() } : undefined;
     if (end === 2) {
       // the driver's door: the one that swings open to get in, now hanging open
       v.door.visible = true;
-      pn = { g: v.door, plate: v.door.children[0], end, a: 0.5, av: 2, gone: false };
+      pn = { g: v.door, plate: v.realDoor ?? v.door.children[0], end, a: 0.5, av: 2, gone: false, home };
+    } else if (part) {
+      // the 2027 cars: the real hood or trunk lid swings on its own hinge (the bay under it is built in)
+      pn = { g: part, plate: part, end, a: 0.35, av: 3, gone: false, home };
     } else {
       // a lid in the paint color, hinged at the windshield (hood) or the rear glass (trunk), with the dark bay under it
       const s = end === 0 ? 1 : -1, hinge = s * L * 0.2, tip = s * (L / 2 - 0.12), len = Math.abs(tip - hinge);
@@ -5660,6 +5700,7 @@ async function boot() {
     if (mode === 'car' && cur === v) toast(pn.end === 0 ? 'THERE GOES THE HOOD' : pn.end === 1 ? 'LOST THE TRUNK LID' : 'THERE GOES THE DOOR', 'THE SUDS CAN PUT IT BACK ON', 1300);
   }
   function panelStep(dt: number) {
+    for (const v of vehicles) if (v.realDoor && v.realDoor.parent === v.door.parent) v.realDoor.rotation.y = v.door.visible ? v.door.rotation.y : 0;
     for (const v of vehicles) for (const pn of v.panels ?? []) {
       if (!pn || pn.gone) continue;
       const moving = mode === 'car' && cur === v ? Math.abs(v.v) : 0;
