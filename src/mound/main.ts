@@ -49,6 +49,7 @@ import { PARTNERS, REAL_WASHES, SAVE_SPOTS, roadSpot, sideToward } from './place
 import { Explore } from './explore';
 import { VINYL } from './explore/vinyl';
 import type { ExSave } from './explore/state';
+import { jumpRamps } from './explore/jumps';
 
 declare const __BUILD__: string;
 const $ = (id: string) => document.getElementById(id)!;
@@ -104,7 +105,7 @@ interface Veh {
   model: CarModel; x: number; z: number; yaw: number; v: number; steer: number; roll: number; pitch: number; name: string; home: boolean; taken: number;
   lat: number; dmg: number; flat: number; door: THREE.Group; doorT: number; doorOpen: number; paint: THREE.MeshStandardMaterial | null; paintBase: THREE.Color; smokeT: number; dead: boolean;
   // off a stunt ramp: height, climb speed, in the air, air time, where you took off
-  y: number; vy: number; air: boolean; airT: number; climb: number; launch: { x: number; z: number; ramp: number } | null;
+  y: number; vy: number; air: boolean; airT: number; climb: number; launch: { x: number; z: number; ramp: number; peak?: number } | null;
   // Engine 9: the roof cannon and the light bar
   cannon?: THREE.Object3D; lights?: THREE.MeshBasicMaterial[]; sirenOn?: boolean;
   // the Porchlight's hydraulics: how high the front and the back sit, and how fast they're moving
@@ -163,6 +164,8 @@ async function boot() {
   const peopleP = !oldPeople || new URLSearchParams(location.search).has('simple') ? Promise.resolve() : loadPeople(lowSpec).catch((e) => console.warn('people', e));
   // ?real: the real Memphis from OpenStreetMap (a test mode while it's built out)
   const REAL = realMode();
+  // the real map's stunt ramps are the 36 Unique Stunt Jumps (explore/jumps.ts); the classic map keeps its 12
+  if (REAL) RAMPS.splice(0, RAMPS.length, ...jumpRamps());
   let realData: RealData | null = null;
   // the real ground under it (the bluff, the river bottoms, the hills of Midtown); flat if it can't load
   const realP = REAL ? Promise.all([loadReal().then((d) => { realData = d; }), loadTerrain()]) : Promise.resolve();
@@ -785,6 +788,7 @@ async function boot() {
     timeScale = wheelOpen ? 0.2 : 1;
     // hit-stop: a crash or a slap freezes the world for a few frames so it lands
     if (hitStop > 0 && !paused) { hitStop -= dt; timeScale *= 0.05; }
+    if (stuntSlow()) timeScale *= 0.45;
     if (paused || mode !== 'car') Sound.squeal(0);
     if (!paused) step(devFreeze ? 0 : dt * timeScale, now);
     peopleDt = paused ? 0 : dt * timeScale;
@@ -794,6 +798,13 @@ async function boot() {
     // a desktop that can't keep up on High steps down to Normal first
     if (gfx.high && !keepHigh && now > 12000 && fps < 30 && !paused) { gfx.set(false, false); gfxLabel(); fps = 45; toast('GRAPHICS: NORMAL', 'HIGH WAS TOO HEAVY HERE. YOU CAN TURN IT BACK ON IN THE MENU', 2600); }
     else if (quality === 1 && now > 8000 && fps < 28 && !paused) { quality = 0; renderer.setPixelRatio(Math.min(window.devicePixelRatio, lowSpec ? 1 : 1.1)); resize(); }
+  }
+
+  // ---------- Unique Stunt Jumps: slow motion for the flight
+  let cineAt = -1e9;
+  function stuntSlow() {
+    if (!REAL || mode !== 'car' || !cur.air || !cur.launch || cur.launch.ramp < 0 || flying.has(cur)) return false;
+    return performance.now() - cineAt < 3000;
   }
 
   function camForward() { return { fx: Math.sin(camYaw + Math.PI), fz: Math.cos(camYaw + Math.PI) }; }
@@ -2051,7 +2062,7 @@ async function boot() {
     for (const c of services.calls) if (c.state !== 'done') out.push({ x: c.x, z: c.z, color: c.kind === 'fire' ? '#ff5a1a' : '#ffffff', letter: '!', r: 7, ring: '#d42a2a' });
     if (litter) out.push({ x: litter.ped.x, z: litter.ped.z, color: '#b8e05a', letter: '!', r: 6 });
     if (mode !== 'car' || !cur.cannon) out.push({ x: engine.x, z: engine.z, color: '#c8202a', letter: '9', r: 6 });
-    for (const r of RAMPS) out.push({ x: r.x, z: r.z, color: save.stunts.includes(r.id) ? '#8a8a90' : '#ff7a1a', letter: '^', r: 6 });
+    for (const r of RAMPS) out.push({ x: r.x, z: r.z, color: (REAL ? explore?.jumpDone(r.id) : save.stunts.includes(r.id)) ? '#8a8a90' : '#ff7a1a', letter: '^', r: 6 });
     if (mode !== 'car' || cur !== blue) out.push({ x: blue.x, z: blue.z, color: '#5ca0ff', letter: 'B', r: 6 });
     if (bus && (mode !== 'car' || cur !== bus)) out.push({ x: bus.x, z: bus.z, color: '#1c9f98', letter: 'L', r: 6 });
     if (loop.on) { const s2 = loop.stops[loop.i]; out.push({ x: s2.x, z: s2.z, color: '#5ce1d0', letter: String(loop.i + 1), r: 7 }); }
@@ -2155,7 +2166,7 @@ async function boot() {
     if (unlockedRides.has(id) || !SPEC.get(id)) return;
     const h = homes.find((q) => save.owned.includes(q.id)); if (!h) return;
     unlockedRides.add(id);
-    const yaw = bayYaw(h.bay), off = id === 'velari' ? 8 : 15;
+    const yaw = bayYaw(h.bay), off = id === 'velari' ? 8 : id === 'bluff-v8' ? 22 : 15;
     const v = rosterVeh(id, h.bay.x + Math.sin(yaw) * off, h.bay.z + Math.cos(yaw) * off, yaw, body);
     v.name = name; v.home = false;
   }
@@ -2187,7 +2198,37 @@ async function boot() {
     blue.paintBase.set(c);
   }
   const vinylHave = () => explore?.vinylCount ?? 0;
-  const homeRewards = () => { for (const r of CAN_REWARDS) if (vinylHave() >= r.at) canReward(r, false); };
+  const homeRewards = () => { for (const r of CAN_REWARDS) if (vinylHave() >= r.at) canReward(r, false); if (explore?.ex.unlocks.includes('veh:bluff-king')) exUnlock('veh:bluff-king'); };
+  // MAYHEM lends a blaster for a run (and full water for it), then puts everything back the way it was. The lent one
+  // never reaches the save: save.carried is left alone, and a run's end takes it back out of both lists
+  let lent: { b: number; had: boolean; ammo: number; wpn: number } | null = null;
+  function lendBlaster(b: number | null) {
+    if (b === null) {
+      if (!lent) return;
+      const L = lent; lent = null;
+      if (L.had) ammo[L.b] = L.ammo;
+      else { carried = carried.filter((q) => q !== L.b); save.carried = save.carried.filter((q) => q !== L.b); }
+      if (wpn !== L.wpn) equip(L.wpn < 0 || carried.includes(L.wpn) ? L.wpn : -1, false);
+      return;
+    }
+    if (lent) lendBlaster(null);
+    lent = { b, had: carried.includes(b), ammo: ammo[b], wpn };
+    if (!lent.had) carried = [...carried, b];
+    ammo[b] = BLASTERS[b].max; equip(b, false);
+  }
+  // open harbor water off the Mud Island launch, for River Ruckus
+  function harborSpots() {
+    const out: { x: number; z: number }[] = [];
+    if (!mudLaunch || !world.waterAt) return out;
+    const w = world.waterAt;
+    for (let dz = -160; dz <= 160; dz += 40) for (let dx = -20; dx >= -80; dx -= 12) {
+      const x = mudLaunch.x + dx, z = mudLaunch.z + dz;
+      if ([[0, 0], [14, 0], [-14, 0], [0, 14], [0, -14]].every(([a, b]) => w(x + a, z + b))) { out.push({ x, z }); break; }
+    }
+    return out;
+  }
+  // the exploration layer's exclusive rides: all 36 Unique Stunt Jumps park the King of the Bluff V8 at your place
+  function exUnlock(u: string) { if (u === 'veh:bluff-king') parkUnlock('bluff-v8', '#7a1020', 'KING OF THE BLUFF V8'); }
 
   // ---------- stunt ramps: hit one fast, fly, land it. Each spot pays once more the first time you clear it.
   for (const r of RAMPS) scene.add(makeRamp(r));
@@ -2195,19 +2236,21 @@ async function boot() {
     const L = car.launch; car.launch = null;
     if (!L) return;
     const dist = Math.hypot(car.x - L.x, car.z - L.z), air = car.airT;
+    // a Unique Stunt Jump (real map): judged and paid by the exploration layer, even when it falls short
+    const unique = REAL && L.ramp >= 0 && explore ? explore.jumpLand(L.ramp, dist, air, L.peak ?? 0) : '';
     if (air < 0.5 || dist < 8) return;
     const clean = hardness < 13 && Math.abs(car.lat) < 4;
     let bonus = Math.round(dist * 1.5 + air * 30);
     if (clean) bonus = Math.round(bonus * 1.5);
     save.jumps++; save.bestAir = Math.max(save.bestAir, +air.toFixed(1)); save.bestJump = Math.max(save.bestJump, Math.round(dist));
-    const ramp = RAMPS[L.ramp];
-    let first = '';
+    const ramp = REAL ? undefined : RAMPS[L.ramp];
+    let first = unique ? ` · ${unique}` : '';
     if (ramp && dist >= ramp.need && !save.stunts.includes(ramp.id)) {
       save.stunts.push(ramp.id); bonus += 100;
       first = ` · STUNT SPOT ${save.stunts.length}/${RAMPS.length}: ${ramp.name} +$100`;
     }
     save.cash += bonus; save.earned += bonus; writeSave(save);
-    toast(save.stunts.length === RAMPS.length && first ? 'EVERY STUNT SPOT CLEARED!' : clean ? 'BIG AIR, CLEAN LANDING!' : 'BIG AIR!', `${air.toFixed(1)} S IN THE AIR · ${Math.round(dist)} M · +$${bonus}${first}`, first ? 3600 : 2400);
+    toast(!REAL && save.stunts.length === RAMPS.length && first ? 'EVERY STUNT SPOT CLEARED!' : clean ? 'BIG AIR, CLEAN LANDING!' : 'BIG AIR!', `${air.toFixed(1)} S IN THE AIR · ${Math.round(dist)} M · +$${bonus}${first}`, first ? 3600 : 2400);
     Sound.sfx(first ? 'ding' : 'pickup', 0.6);
   }
 
@@ -2281,6 +2324,14 @@ async function boot() {
       pay: (n) => { save.cash += n; save.earned += n; },
       spend: (n) => { if (save.cash < n) return false; save.cash -= n; writeSave(save); return true; },
       sidewalk: (x, z) => realTraffic ? realTraffic.sidewalkAt(x, z) : { x, z },
+      unlocked: (u) => exUnlock(u),
+      // MAYHEM
+      ride: () => mode === 'car' ? { kind: isBoat(cur.model.style.kind) ? 'boat' : 'car', v: cur.v } : { kind: mode === 'board' ? 'board' : 'foot', v: 0 },
+      hurt: (n) => hurt(n),
+      down: () => bust.on || dry.on,
+      lend: (b) => lendBlaster(b),
+      harbor: () => harborSpots(),
+      mayhemHud: (h) => { const el = $('mayhemHud'); el.innerHTML = h ?? ''; el.style.display = h ? 'block' : 'none'; document.body.classList.toggle('mayhem', !!h); },
       knowTier: (u) => { if (u === 'livery:aquifer' && !save.goldBlue) paintAquifer(); stats(); },
       openPanel: () => {
         if (!paused) openMenu();
@@ -3274,7 +3325,7 @@ async function boot() {
     const t = Math.floor(save.played), hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60);
     const rows: [string, string][] = [
       ['TIME IN THE CITY', `${hh}H ${String(mm).padStart(2, '0')}M`], ['WALKED', `${(save.walked / 1609).toFixed(1)} MI`], ['DROVE', `${(save.drove / 1609).toFixed(1)} MI`],
-      ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['RIDES LIST', `${save.driven.filter((d) => COLLECTIBLE.some((c) => c.id === d)).length}/${COLLECTIBLE.length}`], ['VINYL RECORDS', `${explore?.vinylCount ?? 0}/${VINYL.length}`], ['AQUIFER CARDS', `${explore?.cardCount ?? 0}/50`], ['KNOWLEDGE', `${Math.round(((explore?.cardCount ?? 0) / 50) * 100)}%`], ['HISTORICAL MARKERS', `${explore?.markerCount ?? 0}/${explore?.markers.length ?? 0}`], ['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`], ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)], ['TIPS PICKED UP', `$${save.tips}`], ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`],
+      ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['RIDES LIST', `${save.driven.filter((d) => COLLECTIBLE.some((c) => c.id === d)).length}/${COLLECTIBLE.length}`], ['VINYL RECORDS', `${explore?.vinylCount ?? 0}/${VINYL.length}`], ['AQUIFER CARDS', `${explore?.cardCount ?? 0}/50`], ['KNOWLEDGE', `${Math.round(((explore?.cardCount ?? 0) / 50) * 100)}%`], ['HISTORICAL MARKERS', `${explore?.markerCount ?? 0}/${explore?.markers.length ?? 0}`], ['MAYHEM', `${explore?.mayhemCount ?? 0}/20 (${explore?.mayhemLive ?? 0} PLAYABLE NOW)`], ...((REAL ? [['UNIQUE STUNT JUMPS', `${explore?.jumpCount ?? 0}/${RAMPS.length}`], ['STUNT TRIES / MISSES', `${explore?.jumpStats.tries ?? 0} / ${explore?.jumpStats.fails ?? 0}`], ['STUNT BESTS', `${explore?.jumpStats.bestDist ?? 0} M · ${explore?.jumpStats.bestHeight ?? 0} M UP · ${explore?.jumpStats.bestAir ?? 0} S`], ['STUNT MONEY', `$${(explore?.ex.money.jumps ?? 0).toLocaleString()}`]] : [['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`]]) as [string, string][]), ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)], ['TIPS PICKED UP', `$${save.tips}`], ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`],
       ['RIB RUNS', String(save.runs)], ['BEST RIB RUN', `$${save.bestRun}`], ['BEST SKATE JAM', save.bestJam.toLocaleString()], ['BEST COMBO', save.bestCombo.toLocaleString()],
       ['HIGHEST HEAT', String(save.maxHeat)], ['TIMES WRITTEN UP', String(save.writeups)], ['CAR WASHES', String(save.washes)],
       ['PLACES OWNED', `${homes.filter((h) => save.owned.includes(h.id)).length}/${homes.length}`], ['CASH EARNED', `$${save.earned}`], ['CASH ON HAND', `$${save.cash}`],
@@ -3422,6 +3473,7 @@ async function boot() {
     }
   }
   function slapHit() {
+    if (explore?.mayhemMelee(P.x, P.z, P.yaw, 1.9)) { feelHit(0.3); return; }
     if (crews.slap(P.x, P.z, P.yaw)) { feelHit(0.3); return; }
     // an officer right in front of you: a slap puts them on the ground (and that's heat)
     for (const o of heat.officers) {
@@ -3607,6 +3659,7 @@ async function boot() {
   }
   function batHitNow() {
     const { fx, fz } = camForward(), mx = Math.sin(P.yaw), mz = Math.cos(P.yaw);
+    if (explore?.mayhemMelee(P.x, P.z, P.yaw, 2.6)) { feelHit(0.36); Sound.sfx('tonk', 0.8, 0.55); return; }
     if (crews.slap(P.x, P.z, P.yaw, true)) { feelHit(0.36); Sound.sfx('tonk', 0.8, 0.55); return; }
     for (const o of heat.officers) {
       if (o.down > 0) continue;
@@ -3853,6 +3906,7 @@ async function boot() {
     const burst = h.power >= 4;
     let struck = false;
     if (services.wet(h.x, h.z, h.y)) return true;
+    if (explore?.mayhemWet(h)) { if (!quietHits) hitConfirm(h.x, h.y, h.z, burst); return true; }
     const mark = (x: number, z: number) => { if (!quietHits) hitConfirm(x, h.y, z, burst); };
     if (crews.wet(h.x, h.y, h.z, burst, h.r)) { mark(h.x, h.z); return true; }
     for (const k of locals) if (Math.hypot(k.rig.root.position.x - h.x, k.rig.root.position.z - h.z) < (burst ? h.r : 0.55) && h.y < 2.1) {
@@ -3992,6 +4046,7 @@ async function boot() {
   const drench = new WeakMap<Ped, number>(), tipped = new WeakMap<Ped, number>();
   const TIP = ['OK OK! HERE, TAKE IT! I GIVE UP!', 'HA! YOU WIN, MANE. HERE GO A FEW DOLLARS.', 'THAT\'S THE BEST I FELT ALL DAY. KEEP THE CHANGE!', 'MY POCKETS SOAKED! IT\'S ALL FALLING OUT!'];
   function soak(p: Ped, burst = false) {
+    explore?.mayhemSoak(p);
     wetLook.soak(p.rig); // dark, shiny clothes and drips, drying off over the next 16 seconds or so
     // down already: the stream keeps them there (and jolts them), a splash keeps them there longer
     if (p.down > 0) {
@@ -4498,6 +4553,7 @@ async function boot() {
     if (!boat && !car.air && g > car.y + 0.6) { car.x = ox; car.z = oz; hit = true; side = 1; g = groundAt(ox, oz); }
     if (car.air) {
       car.vy -= 15 * dt; car.y += car.vy * dt; car.airT += dt;
+      if (car.launch) car.launch.peak = Math.max(car.launch.peak ?? 0, car.y - g);
       if (car.y <= g) {
         const hard = -car.vy;
         car.y = g; car.air = false; car.vy = 0;
@@ -4511,6 +4567,7 @@ async function boot() {
       const a = rampAt(car.x - fx * 1.5, car.z - fz * 1.5);
       car.launch = { x: car.x, z: car.z, ramp: a ? a.r.id : -1 };
       Sound.sfx('boost', 0.4);
+      if (REAL && a && car === cur && mode === 'car') { cineAt = performance.now(); explore?.jumpTry(a.r.id); }
     } else {
       car.climb = car.climb * 0.5 + ((g - car.y) / Math.max(dt, 1e-3)) * 0.5;
       car.y = g;
@@ -5172,7 +5229,7 @@ async function boot() {
     give: (b: number) => { if (!carried.includes(b)) carried.push(b); ammo[b] = BLASTERS[b].max; equip(b, false); }, get thrown() { return thrown.length; }, get dropped() { return dropped.length; }, get scope() { return scope; }, get lock() { return lockOn; },
     enterCar: () => enterCar(blue), enterVeh: (v: Veh) => enterCar(v), exitCar, startRun, startJam, boardOn, boardOff, takeRide, camera, renderer, scene,
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },
-    heat, addHeat, washes, fits, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; },
+    heat, addHeat, washes, fits, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; }, get timeScale() { return timeScale; }, get stuntSlow() { return stuntSlow(); },
     get idleT() { return idleT; }, set idleT(v: number) { idleT = v; },
     mane, takeBridge, runOver, get downT() { return downT; }, liftOf, get jack() { return jack; },
     get trains() { return trains; }, startBust, takeCruiser: (u: Unit) => takeCruiser(u), get bust() { return bust; }, get swimming() { return swimming; },

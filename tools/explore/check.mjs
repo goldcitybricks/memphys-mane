@@ -142,6 +142,53 @@ await boot(undefined);
 ok((await ex(() => window.__dev.ex.completion().markers)) === '1/331' && (await ex(() => window.__mound.save.cash)) === mc0 + 100, 'marker read survives reload, no double pay');
 if (process.argv[5]) { await ex((m) => { const P = window.__mound.P; P.x = m.x + 3; P.z = m.z + 3; }, casey); await page.waitForTimeout(1500); await page.screenshot({ path: process.argv[5] }); }
 
+// ---------- unique stunt jumps
+const jl = await ex(() => window.__dev.ex.list('jump'));
+ok(jl.length === 36 && (await ex(() => window.__mound.RAMPS.length)) === 36, '36 Unique Stunt Jumps registered, 36 ramps on the real map');
+ok(new Set(jl.map((j) => j.district)).size >= 12, `jumps in ${new Set(jl.map((j) => j.district)).size} districts`);
+// every run-up, ramp and landing strip is clear of the game's own walls and water
+const blocked = await ex(() => { const out = []; for (const r of window.__mound.RAMPS) { for (let t = -20; t <= r.len + r.need + 10; t += 2) { for (const s of [-2.5, 0, 2.5]) { const x = r.x + r.dx * t - r.dz * s, z = r.z + r.dz * t + r.dx * s; const p = { x, z }; window.__mound.C.resolve(p, 0.5); if (Math.hypot(p.x - x, p.z - z) > 0.05 || window.__dev.wet?.(x, z)) { out.push(`${r.id}@${t}`); t = 1e9; break; } } } } return out; });
+ok(blocked.length === 0, `every jump's run is clear${blocked.length ? `: ${blocked.join(' ')}` : ''}`);
+// fly one for real: the first easy jump, at speed
+const j0 = await ex(() => window.__mound.RAMPS.findIndex((r) => r.need === 18));
+const jc0 = await ex(() => window.__mound.save.cash);
+await ex(() => window.__mound.enterCar());
+await page.waitForTimeout(1200);
+const fly = (i) => ex((i) => { const r = window.__mound.RAMPS[i], c = window.__mound.car; c.yaw = Math.atan2(r.dx, r.dz); c.x = r.x - r.dx * 14; c.z = r.z - r.dz * 14; c.y = 0; c.air = false; c.v = 30; }, i);
+await fly(j0);
+ok(await page.waitForFunction(() => window.__mound.stuntSlow, null, { timeout: 30000 }).then(() => true, () => false), 'slow motion on take-off');
+await page.waitForFunction(() => !window.__mound.car.air, null, { timeout: 30000 }).catch(() => {});
+ok(!(await ex(() => window.__mound.stuntSlow)) && (await ex(() => window.__mound.timeScale)) === 1, 'normal speed again after landing');
+const js = await ex(() => ({ s: window.__dev.ex.jumps(), c: window.__dev.ex.completion().jumps }));
+ok(js.s.tries >= 1, `flight counted (${js.c}, best ${JSON.stringify(js.s.best)})`);
+const flown = js.c === '1/36';
+ok(!flown || (await ex(() => window.__mound.save.cash)) - jc0 >= 500, flown ? 'flown jump paid $500 (plus the air bonus)' : 'flight fell short, reported as a miss');
+// slow motion lets go if you bail mid-air
+await fly(j0);
+await page.waitForFunction(() => window.__mound.stuntSlow, null, { timeout: 30000 }).catch(() => {});
+await ex(() => window.__mound.exitCar?.());
+ok(!(await ex(() => window.__mound.stuntSlow)), 'slow motion ends when you get out mid-air');
+await page.waitForTimeout(800);
+// payouts: escalating, once each, a miss pays nothing, all 36 = $100,000 + KING OF THE BLUFF
+const n0 = Number(js.c.split('/')[0]);
+const pc0 = await ex(() => window.__mound.save.cash);
+const other = await ex((j0) => window.__mound.RAMPS.findIndex((r, i) => i !== j0), j0);
+await ex((i) => window.__dev.ex.jump(i, 3, 0.4), other);
+ok((await ex(() => window.__mound.save.cash)) === pc0 && (await ex(() => window.__dev.ex.jumps().fails)) >= 1, 'a short jump pays nothing and counts a miss');
+await ex((i) => window.__dev.ex.jump(i, 60, 2.5), other);
+ok((await ex(() => window.__mound.save.cash)) === pc0 + 500 * (n0 + 1), `jump #${n0 + 1} pays $${500 * (n0 + 1)}`);
+await ex((i) => window.__dev.ex.jump(i, 60, 2.5), other);
+ok((await ex(() => window.__mound.save.cash)) === pc0 + 500 * (n0 + 1), 'the same jump never pays twice');
+const pc1 = await ex(() => window.__mound.save.cash);
+let expect = 0;
+for (let i = 0; i < 36; i++) { const done = await ex((i) => window.__mound.explore.jumpDone(i), i); if (!done) { expect += 500 * ((await ex(() => window.__dev.ex.save().found.J.length)) + 1); await ex((i) => window.__dev.ex.jump(i, 60, 2.5), i); } }
+const sj = await ex(() => window.__dev.ex.save());
+ok(sj.found.J.length === 36 && sj.ach.includes('KING OF THE BLUFF') && sj.unlocks.includes('veh:bluff-king'), 'all 36: KING OF THE BLUFF + the King of the Bluff V8');
+ok((await ex(() => window.__mound.save.cash)) === pc1 + expect + 100000, `escalating pay + $100,000 (got ${(await ex(() => window.__mound.save.cash)) - pc1})`);
+const pc2 = await ex(() => window.__mound.save.cash);
+await boot(undefined);
+ok((await ex(() => window.__mound.save.cash)) === pc2 && (await ex(() => window.__dev.ex.completion().jumps)) === '36/36', 'jumps survive reload, no double pay');
+
 ok(errors.length === 0, `no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
 await browser.close();
 console.log(fail.length ? `${fail.length} FAILED` : 'ALL OK');
