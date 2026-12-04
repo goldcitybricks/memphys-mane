@@ -555,7 +555,7 @@ async function boot() {
       });
       return lineupObjs.length;
     },
-    lineupRigs: () => lineupRigs,
+    lineupRigs: () => lineupRigs, wetRig: (r: Rig) => wetLook.soak(r),
     humans: () => humanCount(),
     play: (i: number, clip: string) => playHuman(lineupRigs[i], clip),
     // street details: litter in the air, a hydrant gushing, bark marks; knock a prop over at a spot
