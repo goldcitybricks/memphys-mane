@@ -49,21 +49,22 @@ export const SKY = {
 // overhead, and opposite the sun the pink "belt of Venus" over the earth's blue shadow. The photo's clouds catch it all.
 const SKY_GLSL = /* glsl */ `
   uniform vec3 uSun, uPhotoSun, uHaze; uniform float uShow; uniform sampler2D uPhoto;
-  vec3 lin(vec3 c){ return pow(c, vec3(2.2)); }
+  vec3 lin(vec3 c){ return pow(max(c, vec3(0.0)), vec3(2.2)); }
   vec3 sunsetSky(vec3 d, bool clouds){
     float e = uSun.y, h = max(d.y, 0.0);
-    vec2 sh = normalize(uSun.xz + vec2(1e-4)), dh = normalize(d.xz + vec2(1e-4));
-    float t = dot(dh, sh) * 0.5 + 0.5;                 // 1 toward the sun, 0 away
+    vec2 sh = uSun.xz / max(length(uSun.xz), 1e-4), dh = d.xz / max(length(d.xz), 1e-4);
+    // clamped: straight away from the sun this lands a hair under 0, and a power of a negative is NaN (black, spread by bloom)
+    float t = clamp(dot(dh, sh) * 0.5 + 0.5, 0.0, 1.0);                 // 1 toward the sun, 0 away
     float lowSun = smoothstep(-0.12, 0.06, e);          // twilight deepens as the sun sinks
     vec3 zen = mix(vec3(0.10, 0.12, 0.28), vec3(0.28, 0.40, 0.70), lowSun);
     vec3 hzSun = mix(vec3(0.86, 0.30, 0.14), mix(vec3(1.0, 0.45, 0.13), vec3(1.0, 0.68, 0.30), smoothstep(0.03, 0.2, e)), smoothstep(-0.09, 0.0, e));
     vec3 hzAway = mix(vec3(0.30, 0.30, 0.48), vec3(0.88, 0.60, 0.66), smoothstep(-0.1, 0.02, e));
-    vec3 hz = mix(hzAway, hzSun, pow(t, 2.5));
+    vec3 hz = mix(hzAway, hzSun, pow(max(t, 0.0), 2.5));
     vec3 c = mix(zen, hz, exp(-h * mix(3.0, 5.0, t)));
     // the earth's shadow: a blue-gray band right at the horizon opposite the sun once it has set
-    c = mix(c, vec3(0.30, 0.34, 0.52), (1.0 - t) * exp(-h * 22.0) * smoothstep(0.02, -0.05, e) * 0.7);
+    c = mix(c, vec3(0.30, 0.34, 0.52), (1.0 - t) * exp(-h * 22.0) * (1.0 - smoothstep(-0.05, 0.02, e)) * 0.7);
     // the pink band above the gold
-    float pb = exp(-pow((h - 0.16) / 0.12, 2.0)) * (0.35 + 0.65 * t) * smoothstep(-0.16, 0.0, e);
+    float pb = exp(-((h - 0.16) * (h - 0.16)) / 0.0144) * (0.35 + 0.65 * t) * smoothstep(-0.16, 0.0, e);
     c = mix(c, vec3(0.96, 0.50, 0.58), pb * 0.5);
     // the glow around the sun, and the disc itself
     float cs = dot(d, uSun);
@@ -73,8 +74,8 @@ const SKY_GLSL = /* glsl */ `
       // the photo's clouds (white, not blue), away from the photo's own sun, lit from underneath by the sunset
       vec2 uv = vec2(atan(d.z, d.x) * 0.15915494 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5);
       vec3 p = texture2D(uPhoto, uv).rgb;
-      float m = smoothstep(0.62, 0.8, p.r / max(p.b, 1e-3)) * smoothstep(0.14, 0.3, p.g) * smoothstep(0.985, 0.95, dot(d, uPhotoSun)) * smoothstep(0.0, 0.06, d.y);
-      vec3 lit = mix(vec3(0.55, 0.36, 0.52), vec3(1.0, 0.58, 0.36), pow(t, 1.4));
+      float m = smoothstep(0.62, 0.8, p.r / max(p.b, 1e-3)) * smoothstep(0.14, 0.3, p.g) * (1.0 - smoothstep(0.95, 0.985, dot(d, uPhotoSun))) * smoothstep(0.0, 0.06, d.y);
+      vec3 lit = mix(vec3(0.55, 0.36, 0.52), vec3(1.0, 0.58, 0.36), pow(max(t, 0.0), 1.4));
       lit = mix(vec3(0.30, 0.24, 0.38), lit, smoothstep(-0.13, 0.0, e));
       lit = mix(lit, vec3(1.0, 0.75, 0.55), smoothstep(0.05, 0.25, e) * 0.5);
       col = mix(col, lin(lit) * (0.45 + 1.4 * p.g), m * 0.92);
@@ -82,8 +83,8 @@ const SKY_GLSL = /* glsl */ `
     float disc = smoothstep(0.99972, 0.99984, cs) * smoothstep(-0.004, 0.006, d.y);
     col = mix(col, lin(vec3(1.0, 0.80, 0.52)) * 2.6, disc);
     // into the haze at and under the horizon (the fog's color, so the land and the sky meet)
-    col = mix(col, uHaze, smoothstep(0.04, -0.02, d.y) * 0.85);
-    return col;
+    col = mix(col, uHaze, (1.0 - smoothstep(-0.02, 0.04, d.y)) * 0.85);
+    return max(col, vec3(0.0));
   }`;
 
 /** the sunset dome, the stars and the moon, all in one group that rides on the camera */
@@ -144,7 +145,7 @@ export function makeSkyShow(radius: number, lowSpec: boolean) {
       }`,
     fragmentShader: `
       varying vec3 vc; varying float va;
-      void main(){ vec2 p = gl_PointCoord - 0.5; float r = dot(p, p) * 4.0; gl_FragColor = vec4(vc, va * smoothstep(1.0, 0.15, r)); }`,
+      void main(){ vec2 p = gl_PointCoord - 0.5; float r = dot(p, p) * 4.0; gl_FragColor = vec4(vc, va * (1.0 - smoothstep(0.15, 1.0, r))); }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
   });
   const stars = new THREE.Points(sg, starMat);
@@ -187,7 +188,7 @@ export function makeSkyShow(radius: number, lowSpec: boolean) {
           float l = smoothstep(-0.04, 0.08, dot(n, L));
           vec3 face = texture2D(map, p * 0.5 + 0.5).rgb;
           c = face * tint * (l * 1.6 * uBright + 0.035);
-          a = smoothstep(1.0, 0.96, r) * max(l, 0.35);
+          a = (1.0 - smoothstep(0.96, 1.0, r)) * max(l, 0.35);
         }
         float halo = exp(-max(r - 1.0, 0.0) * 1.6) * 0.35 * lit * step(1.0, r);
         c += tint * halo * 0.6 * uBright; a = max(a, halo);
@@ -251,7 +252,7 @@ export function waterShow(mat: THREE.MeshStandardMaterial) {
             1.0,
             (sin(q.y * 1.1 - tt * 1.1) + 0.6 * sin(q.y * 2.9 + q.x * 1.3 + tt * 1.7) + 0.35 * sin(q.x * 3.7 - q.y * 0.9 - tt * 2.6)) * 0.035));
           vec3 R = reflect(V, wn); R.y = abs(R.y);
-          float fres = 0.04 + 0.96 * pow(1.0 - clamp(dot(-V, wn), 0.0, 1.0), 5.0);
+          float fres = 0.04 + 0.96 * pow(clamp(1.0 - dot(-V, wn), 0.0, 1.0), 5.0);
           if (uShow > 0.003) gl_FragColor.rgb = mix(gl_FragColor.rgb, sunsetSky(R, false) * 0.7, uShow * clamp(fres * 1.2 + 0.25, 0.0, 0.85));
           float up = smoothstep(-0.02, 0.03, uSun.y);
           gl_FragColor.rgb += vec3(1.0, 0.62, 0.3) * pow(max(dot(R, uSun), 0.0), 420.0) * 7.0 * up * (0.2 + 0.8 * uShow);
