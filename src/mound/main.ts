@@ -2075,7 +2075,7 @@ async function boot() {
   if (REAL) mapCats();
   $('mapLegend').innerHTML = LEGEND.map(([c, l, n]) => `<span><b style="background:${c}">${l}</b>${n}</span>`).join('');
   function mapIcons(): MapIcon[] {
-    const show = (c: MapCat) => !(save.mapHide ?? []).includes(c), places = show('PLACES');
+    const show = (c: MapCat) => !REAL || !(save.mapHide ?? []).includes(c), places = show('PLACES');
     const out: MapIcon[] = [];
     if (places) out.push({ x: world.pitCounter.x, z: world.pitCounter.z, color: '#d43a3a', letter: 'T', r: 8 });
     if (places) out.push({ x: JAM_SPOT.x, z: JAM_SPOT.z, color: '#b07cff', letter: 'S', r: 8 });
