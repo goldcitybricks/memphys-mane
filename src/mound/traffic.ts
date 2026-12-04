@@ -194,6 +194,13 @@ export class Traffic {
     p.jolt = 0.28;
     return true;
   }
+  // keep someone lying there (knocked out cold, waiting on the medics): at least `secs` more, without the jolt of a hit
+  hold(p: Ped, secs: number) {
+    if (p.down <= 0) return false;
+    if (p.rx) { const add = Math.max(0, secs - p.down); p.down += add; p.rx.dur += add; }
+    else p.down = Math.min(KNOCK - 0.55, Math.max(p.down, secs));
+    return true;
+  }
   // soaked: a stream from a blaster, or a big splash (a balloon, a bucket, anything that bursts)
   drench(p: Ped, hit: 'spray' | 'splash', fromX: number, fromZ: number) {
     if (p.down > 0) return;

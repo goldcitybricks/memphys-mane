@@ -10,7 +10,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { buildWorld, MAP_SCALE, setMapScale } from './world';
 import { footprint, RealTraffic } from './realtraffic';
 import { WetLook } from './wetlook';
-import { dropFrame, liftFrame, slopeAt, loadTerrain, surfaceY, groundY, railGround, railDug, decksAt, standY as terrainStand } from './terrain';
+import { dropFrame, liftFrame, slopeAt, loadTerrain, surfaceY, groundY, railGround, railDug, decksAt, standY as terrainStand, curbY } from './terrain';
 import { bridgeKeep, bridgeOpen, nearBridge, onDeck, toSU, PW, deckY, DX, DZ, STOP } from './bridge';
 import { LM_FOG, VIEW_FAR, viewK, viewReach } from './farview';
 import { SEMI_DOOR_Z, type BridgeRide } from './bridgetraffic';
@@ -28,7 +28,9 @@ import { animateWalk, HAND_Y, handOf, makeBeam, makeBigBlue, makeCar, makeDog, m
 import { loadAssets, SUN_DIR } from './assets';
 import { SKY, makeSkyShow, sunDir, moonDir, moonPhase, moonLit, MOON_FIX } from './sunset';
 import { setTreeLook } from './trees';
-import { trashModels, lidModel, furnitureNear } from './streetprops';
+import { trashModels, lidModel, furnitureNear, HYDRANTS, plankModel, plankMaterial } from './streetprops';
+import { Litter, type Gust } from './litter';
+import { WetPrints } from './wetprints';
 import { GradeShader, makeWeatherSky } from './look';
 import { setLean } from './lean';
 import { setPaintScale } from './orangemound';
@@ -120,7 +122,11 @@ interface Veh {
   // the feel pass: yaw rate (turning has weight), body roll and pitch springs, how far into a handbrake slide it is,
   // how long a crash spin keeps going, how beaten up each end is, and the bumper hanging off it
   yr?: number; rv?: number; pv?: number; drift?: number; spinT?: number; ends?: [number, number]; bumper?: Bumper | null;
+  // body panels shaken loose by crashes: the hood, the trunk lid, the driver's door (ajar and rattling, then gone)
+  panels?: (Panel | null)[]; sideHits?: number;
 }
+// a hood or trunk lid sprung open on its hinge (or the driver's door hanging open), swinging with the ride
+interface Panel { g: THREE.Group; plate: THREE.Object3D; end: 0 | 1 | 2; a: number; av: number; gone: boolean; bay?: THREE.Mesh }
 // a touch in a crash (see driveCar)
 interface Contact { nx: number; nz: number; s: number; os?: number; oyaw?: number; mass?: number; vx?: number; vz?: number; shove?: (dvx: number, dvz: number, w: number) => void }
 // a bumper knocked loose: it hangs off one corner and swings, then falls off for good
@@ -316,6 +322,11 @@ async function boot() {
   const control = (world as { control?: { update(dt: number): void; light(n: number, fx: number, fz: number): 'g' | 'y' | 'r' | null; stopAt(ri: number, e: 'a' | 'b'): boolean } }).control ?? null;
   if (realTraffic && control) realTraffic.ctl = control;
   const water = new Water(scene, lowSpec);
+  // newspapers and leaves in the gutters and on the sidewalks, blown about by fast cars (litter.ts). Real map only:
+  // it lays them along the streets
+  // pools under anyone knocked out, Mane's wet footprints, damp tire tracks (wetprints.ts; wetStep)
+  const wetPrints = new WetPrints(scene, lowSpec);
+  const streetLitter = realTraffic ? new Litter(scene, lowSpec, (cx, cz, r0, r1) => realTraffic.curbSpot(cx, cz, r0, r1, -1.4 + Math.random() * 3.6), curbY) : null;
   const waterStop = { x: 0, y: 0, z: 0, r: 0.5, h: 1.5 };
   const wetLook = new WetLook(scene);
   const save = readSave();
@@ -518,6 +529,16 @@ async function boot() {
   if (new URLSearchParams(location.search).has('dev')) (window as unknown as { __dev: unknown }).__dev = {
     P, mane, moves, guns, handL, handR,
     freeze: (on: boolean) => { devFreeze = on; },
+    // street details: litter in the air, a hydrant gushing, bark marks; knock a prop over at a spot
+    get litterFlying() { return streetLitter?.flying ?? -1; }, geyser: (x: number, z: number) => startGeyser(x, z), get geysers() { return geysers.length; }, get barks() { return barks.length; },
+    breakAt: (x: number, z: number, r = 1) => breakNear(x, z, r, true, 1, 0), get litterAt() { return streetLitter?.where() ?? []; },
+    get wetness() { return { pools: wetPrints.poolCount, prints: wetPrints.printCount, feet: feetWet }; }, pool: (x: number, z: number, r = 1.2) => wetPrints.pool(null, x, z, groundAtCurb(x, z), r), poolOf: (k: object) => wetPrints.poolSize(k), get steps() { return wetPrints.stepList; }, wp: wetPrints,
+    crash: (end: 'front' | 'back' | 'side', k = 1) => { const v = cur, fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw), L = v.model.length / 2, W = v.model.width / 2; if (end === 'side') dentAt(v, v.x + rx * W, v.z + rz * W, -rx, -rz, k); else { const sg = end === 'front' ? 1 : -1; dentAt(v, v.x + fx * L * sg, v.z + fz * L * sg, -fx * sg, -fz * sg, k); } return (v.panels ?? []).map((p) => p ? (p.gone ? 'gone' : 'ajar') : '-'); }, fix: () => repair(cur),
+    get outCold() { return [...outCold.values()].map((o) => ({ t: o.t, called: o.called })); }, knockOut: (p: Ped) => knockOut(p), get revives() { return services.revives; },
+    get carShots() { return { spinning: spinning.size, honking: honking.size, fallen: fallen.length }; }, shotAt: (c: Car, what: 'tire' | 'glass') => { const L = c.model.length, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw); const a = what === 'tire' ? L * 0.32 : L * 0.2; carShot(c, { x: c.x + fx * a + fz * 0.8, y: what === 'tire' ? 0.4 : 1.25, z: c.z + fz * a - fx * 0.8, r: 2.6, power: 4 }, true); return shots.get(c); },
+    squirt: (x: number, y: number, z: number, dx: number, dy: number, dz: number, n = 30, ball = false) => { for (let k = 0; k < n; k++) water.shoot(x, y, z, dx, dy, dz, 16, { ball }); },
+    trees: (x: number, z: number, r: number) => C.circles.filter((c) => c.tree !== undefined && Math.hypot(c.x - x, c.z - z) < r).map((c) => ({ x: c.x, z: c.z, r: c.tree })),
+    hydrants: (x: number, z: number, r: number) => HYDRANTS.filter((h) => Math.hypot(h.x - x, h.z - z) < r).map((h) => ({ x: h.x, z: h.z, hit: !!h.hit })),
     get ex() { return explore?.dev(); },
     cam: (c: number[] | null) => { devCam = c; },
     give: (b: number) => { if (!carried.includes(b)) carried.push(b); ammo[b] = BLASTERS[b].max; equip(b, false); drawT = 0; },
@@ -1088,6 +1109,21 @@ async function boot() {
           }
         } else if (hydrantLatch === i) hydrantLatch = -1;
       });
+      // the hydrants you can see on the real map's sidewalks (streetprops.ts) do the same
+      for (let i = 0; i < HYDRANTS.length; i++) {
+        const h2 = HYDRANTS[i], li = 100000 + i;
+        if (Math.abs(P.x - h2.x) < 1.6 && Math.abs(P.z - h2.z) < 1.6 && !h2.hit) {
+          if (hydrantLatch !== li) {
+            hydrantLatch = li;
+            const low = carried.filter((k) => BLASTERS[k].ammo === 'still' && ammo[k] < BLASTERS[k].max / 2);
+            if (low.length) {
+              for (const k of low) ammo[k] = Math.ceil(BLASTERS[k].max / 2);
+              showWeapon();
+              toast('TAP WATER: HALF A TANK', 'STILL BLASTERS ONLY. MEMPHYS WATER FILLS IT ALL THE WAY.', 1800); Sound.sfx('pour', 0.6);
+            }
+          }
+        } else if (hydrantLatch === li) hydrantLatch = -1;
+      }
       Sound.engine(false);
     } else if (mode === 'board') {
       const ev = sk.update(dt, { x: Input.x, y: Input.y, ollie: Input.consume('jump'), flip: Input.consume('fire'), grab: Input.isDown('swap'), grabPressed: Input.consume('swap') }, C, maneMode > 0 ? 1.25 : 1);
@@ -1164,7 +1200,7 @@ async function boot() {
     for (const v of vehicles) { const hy_ = v.model.root.userData.hopY ?? 0; v.model.root.position.set(v.x, v.y + hy_, v.z); v.model.root.rotation.set(v.pitch, v.yaw, v.roll + hy_ * 0.12, 'YXZ'); if (v.hy) liftBody(v, dt); }
     if (mode === 'car') plantWheels(cur);
     slideStep(dt);
-    bumperStep(dt);
+    bumperStep(dt); panelStep(dt);
     loopStep(dt);
     aircraftStep(dt, now);
 
@@ -1262,6 +1298,7 @@ async function boot() {
     waterStop.x = mode === 'car' ? cur.x : P.x; waterStop.z = mode === 'car' ? cur.z : P.z; waterStop.y = mode === 'car' ? cur.y : P.y + (swimming ? 0.7 : 0);
     waterStop.r = mode === 'car' ? Math.max(1.1, cur.model.width * 0.6) : 0.5; waterStop.h = mode === 'car' ? 2 : 1.5;
     water.update(dt, C, wetHit, waterStop);
+    litterStep(dt); geyserStep(dt); barkStep(dt); wetStep(dt); tireStep(dt); outColdStep(dt);
 
     // smoke
     for (const s of smoke) {
@@ -3340,6 +3377,61 @@ async function boot() {
     say('', lines[Math.floor(Math.random() * lines.length)], () => new THREE.Vector3(b.x, 2.4, b.z), 1600);
   }
 
+  // ---------- knocked out cold: somebody Mane really put down (the bat, a ride, a beating while they're down, a
+  // splash charge) stays down. Their pockets empty (cash, or the blaster they carried), the street reacts (some
+  // scream and run, now and then somebody steps in to fight), and Medic One comes with the sirens on: a medic does
+  // chest compressions till they come to. Get there first with a cold one and you bring them round yourself
+  const outCold = new Map<Ped, { x: number; z: number; t: number; called: boolean }>();
+  const soakDown = new WeakMap<Ped, number>();
+  const SCREAM = ['AAAAH!', 'SOMEBODY CALL 911!', 'OH MY GOD!', 'HE KNOCKED THEM OUT!', 'RUN!'];
+  const CAME_TO = ['WHAT... WHAT HAPPENED?', 'I\'M UP. I\'M UP.', 'MY HEAD... WHO GOT THE PLATE ON THAT CAN?', 'I SEE THE LIGHT... OH, IT\'S THE SIREN.'];
+  let stepInAt = 0;
+  function knockOut(p: Ped) {
+    if (outCold.has(p) || p.down <= 0 || (litter && litter.ped === p)) return;
+    outCold.set(p, { x: p.x, z: p.z, t: 0, called: false });
+    // whatever's in their pockets
+    if (!downPaid.has(p)) { downPaid.add(p); if (p.rig.root.userData.carry !== undefined) dropCarry(p.rig, p.x, p.z); else dropCash(p.x + (Math.random() - 0.5), p.z + (Math.random() - 0.5), 3 + Math.floor(Math.random() * 10)); }
+    addHeat(1);
+    // the people around: most get away from Mane, screaming; now and then one steps in
+    const now = performance.now();
+    let screams = 0;
+    for (const q of traffic.peds) {
+      if (q === p || q.down > 0 || !q.rig.root.visible) continue;
+      const d = Math.hypot(q.x - p.x, q.z - p.z); if (d > 16) continue;
+      if (now > stepInAt && d > 3 && Math.random() < 0.18 && mode === 'foot') {
+        stepInAt = now + 30000;
+        const rig = makePerson(Math.floor(Math.random() * 99999), {});
+        crews.stepIn(rig, q.x + (Math.random() - 0.5) * 2, q.z + (Math.random() - 0.5) * 2);
+        continue;
+      }
+      if (Math.random() < 0.6) {
+        q.flee = Math.max(q.flee, 5);
+        if (screams++ < 2) { const b = q; window.setTimeout(() => say('', SCREAM[Math.floor(Math.random() * SCREAM.length)], () => new THREE.Vector3(b.x, 2.4, b.z), 1400), 200 + screams * 450); }
+      }
+    }
+  }
+  function cameTo(p: Ped, by: 'you' | 'crew') {
+    outCold.delete(p);
+    if (p.down > 0.8) { p.down = 0.8; if (p.rx) p.rx.t = Math.max(p.rx.t, p.rx.dur - 0.8); }
+    say('', CAME_TO[Math.floor(Math.random() * CAME_TO.length)], () => new THREE.Vector3(p.x, 2.2, p.z), 2200);
+    if (by === 'you') { save.cash += 25; save.earned += 25; save.helped++; writeSave(save); toast('YOU BROUGHT THEM ROUND', 'A COLD ONE BEFORE THE MEDICS GOT THERE · +$25', 2400); Sound.sfx('ding', 0.6); }
+  }
+  function outColdStep(dt: number) {
+    for (const [p, o] of outCold) {
+      o.t += dt;
+      const far = Math.hypot(p.x - P.x, p.z - P.z) > 170;
+      // moved (pushed, recycled to another street), gone, or long forgotten: let them get up on their own
+      if (!traffic.peds.includes(p) || Math.hypot(p.x - o.x, p.z - o.z) > 4 || far || (!o.called && o.t > 75) || o.t > 100) { outCold.delete(p); continue; }
+      if (p.down < 1.5) traffic.hold(p, 2);
+      if (!o.called && o.t > 4 && services.revives < 2) {
+        o.called = true;
+        const c = realTraffic?.curbAt(p.x, p.z);
+        const curb = c ? { x: c.rx + (p.x - c.rx) * 0.4, z: c.rz + (p.z - c.rz) * 0.4 } : { x: p.x, z: p.z };
+        if (!services.startRevive(P.x, P.z, p.x, p.z, curb, (by) => cameTo(p, by), () => !outCold.has(p))) o.called = false;
+        else if (o.t < 4.2) toast('SOMEBODY CALLED IT IN', 'MEDIC ONE IS ON THE WAY · GET THEM A COLD ONE FIRST AND IT\'S ON YOU', 2200);
+      }
+    }
+  }
   // the litterbug: drops a bag of trash and runs. Soak them before they get away.
   let litter: { ped: Ped; bag: THREE.Object3D; until: number } | null = null, litterAt = performance.now() + 90000;
   const bagM = new THREE.MeshStandardMaterial({ color: '#1a1a1e', roughness: 0.4 });
@@ -3743,7 +3835,7 @@ async function boot() {
     if (t.ped) {
       const p = t.ped;
       if (litter && litter.ped === p) { caughtLitterbug(); return; }
-      traffic.pile(p, bat ? 3 : 2.2); addHeat(bat ? 1.6 : 1);
+      traffic.pile(p, bat ? 3 : 2.2); addHeat(bat ? 1.6 : 1); knockOut(p);
       if ((soakSaid.get(p) ?? 0) < performance.now()) { soakSaid.set(p, performance.now() + 1500); say('', DOWN_GROAN[Math.floor(Math.random() * DOWN_GROAN.length)], () => new THREE.Vector3(p.x, 1.4, p.z), 1200); }
       react(p.x, p.z, p, DOWN_REACT);
       // the first time they're hit down there, whatever was in their pockets comes out (once each)
@@ -3756,6 +3848,7 @@ async function boot() {
   }
   function slapHit() {
     if (explore?.mayhemMelee(P.x, P.z, P.yaw, 1.9)) { feelHit(0.3); return; }
+    if (breakNear(P.x + Math.sin(P.yaw) * 1.0, P.z + Math.cos(P.yaw) * 1.0, 0.6, false, Math.sin(P.yaw), Math.cos(P.yaw))) { feelHit(0.25); return; }
     if (crews.slap(P.x, P.z, P.yaw)) { feelHit(0.3); return; }
     // an officer right in front of you: a slap puts them on the ground (and that's heat)
     for (const o of heat.officers) {
@@ -3828,6 +3921,7 @@ async function boot() {
       if (litter && litter.ped === p) { caughtLitterbug(); continue; }
       carHitAt.set(p, now + 1500);
       traffic.knock(p, p.x - fx * sg + fz * ss * 0.6, p.z - fz * sg - fx * ss * 0.6, 'car'); // thrown along the way the car was going
+      if (Math.abs(cur.v) > 7) knockOut(p);
       Sound.sfx('tonk', 0.8, 0.5 + Math.random() * 0.2); feelHit(0.38); addHeat(1.2);
       damage(cur, 1.5 / (HANDLING[cur.model.style.kind]?.tough ?? 1), true); cur.v *= 0.85;
       const n = (carHitN.get(p) ?? 0) + 1;
@@ -3849,6 +3943,7 @@ async function boot() {
     // a litterbug who gets slapped gives up, same as a soaking
     if (litter && litter.ped === p) { caughtLitterbug(); return; }
     traffic.knock(p, P.x, P.z);
+    if (_bat) knockOut(p); // the bat puts them out cold
     dropCarry(p.rig, p.x, p.z); // whatever they were holding goes flying
     addHeat(0.7);
     say('', YELP[Math.floor(Math.random() * YELP.length)], () => new THREE.Vector3(p.x, 2.2, p.z), 900);
@@ -4059,6 +4154,7 @@ async function boot() {
   function batHitNow() {
     const { fx, fz } = camForward(), mx = Math.sin(P.yaw), mz = Math.cos(P.yaw);
     if (explore?.mayhemMelee(P.x, P.z, P.yaw, 2.6)) { feelHit(0.36); Sound.sfx('tonk', 0.8, 0.55); return; }
+    if (breakNear(P.x + mx * 1.3, P.z + mz * 1.3, 0.8, true, mx, mz)) feelHit(0.3);
     if (crews.slap(P.x, P.z, P.yaw, true)) { feelHit(0.36); Sound.sfx('tonk', 0.8, 0.55); return; }
     for (const o of heat.officers) {
       if (o.down > 0) continue;
@@ -4351,13 +4447,14 @@ async function boot() {
         continue;
       }
       if (h.y < 1.8 && insideCar(h.x, h.z, c.x, c.z, c.yaw, burst ? 1.5 : 0)) {
+        carShot(c, h, burst);
         if ((soakSaid.get(c) ?? 0) < now) addHeat(0.3);
         lineFor(c, c.aether ? 'AETHERCAR' : 'DRIVER', c.aether ? 'MOISTURE DETECTED. RECALCULATING.' : ['WIPERS ON!', 'FREE CAR WASH, HUH?', 'MANE, I JUST WAXED IT!'][Math.floor(Math.random() * 3)], () => new THREE.Vector3(c.x, 2.4, c.z));
         if (c.aether && Math.random() < 0.05) Sound.sfx('recalc', 0.3);
         struck = true; if (!burst) return true;
       }
     }
-    for (const v of vehicles) if (h.y < 1.7 && insideCar(h.x, h.z, v.x, v.z, v.yaw, 0)) return true;
+    for (const v of vehicles) if (h.y < 1.7 && insideCar(h.x, h.z, v.x, v.z, v.yaw, 0)) { if (!(mode === 'car' && cur === v)) vehTire(v, h, burst); return true; }
     for (const o of heat.officers) {
       if (h.y > 2.1 || Math.hypot(o.x - h.x, o.z - h.z) > (burst ? h.r : 0.55)) continue;
       mark(o.x, o.z);
@@ -4386,6 +4483,116 @@ async function boot() {
     if (Math.hypot(D.x - h.x, D.z - h.z) < (burst ? h.r : 0.5) && h.y < 0.9) { if (D.wet <= 0) { D.wet = 1.2; Sound.sfx('bark', 0.4, 1.2); } return true; }
     if (burst && struck) Sound.sfx('splash', 0.5);
     return struck;
+  }
+  // ---------- tires and windshields in traffic: a high-pressure stream on a tire (or a splash charge under it) pops
+  // it with a bang and throws the car into a spin that can take people down; enough water through the windshield and
+  // it gives, and the soaked driver slumps over the horn, or tumbles out the door and lies in the street
+  type Shot = { tire: number; glass: number; popped: boolean; broke: boolean; horn: number };
+  const shots = new WeakMap<Car, Shot>(), spinning = new Set<Car>(), honking = new Set<Car>();
+  const DRIVER_OUT = ['I CAN\'T SEE! I CAN\'T SEE!', 'MY WINDSHIELD, MANE!', 'I\'M GETTING OUT! I\'M GETTING OUT!'];
+  // where a hit is on a car: along it (+ = front), across it (+ = right), up
+  function onCar(x: number, z: number, cx: number, cz: number, yaw: number) {
+    const fx = Math.sin(yaw), fz = Math.cos(yaw), dx = x - cx, dz = z - cz;
+    return { a: dx * fx + dz * fz, s: -(dx * fz - dz * fx) };
+  }
+  function carShot(c: Car, h: WetHit, burst: boolean) {
+    if (c.model.root.userData.riderRig || isTwo(c.model.style.kind)) return;
+    const st = shots.get(c) ?? { tire: 0, glass: 0, popped: false, broke: false, horn: 0 }; shots.set(c, st);
+    const L = c.model.length, W = c.model.width, q = onCar(h.x, h.z, c.x, c.z, c.yaw);
+    // a tire: low, at a corner
+    if (!st.popped && h.y < 0.8 && Math.abs(Math.abs(q.a) - L * 0.32) < 0.6) {
+      st.tire += burst ? 20 : 1;
+      if (st.tire >= 14) popTire(c, st, q.a > 0 ? (q.s > 0 ? 0 : 1) : (q.s > 0 ? 2 : 3));
+    }
+    // the windshield: up at glass height, toward the front
+    if (!st.broke && h.y > 0.95 && h.y < 1.7 && q.a > L * 0.02 && q.a < L * 0.38) {
+      st.glass += burst ? 20 : 1;
+      if (st.glass >= 18) breakGlass(c, st);
+    }
+  }
+  function popTire(c: Car, st: Shot, wi: number) {
+    st.popped = true;
+    const wh = c.model.wheels[Math.min(wi, c.model.wheels.length - 1)];
+    if (wh) { wh.scale.set(1, 0.72, 0.72); wh.position.y *= 0.72; }
+    Sound.sfx('burst', 0.8, 1.15); Sound.sfx('skid', 0.6);
+    const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), sp = Math.max(c.speed, 0);
+    if (sp > 3) {
+      // out of control: it keeps going, skids sideways and spins
+      const side = wi % 2 === 0 ? 1 : -1;
+      knockCar(c, fx * sp * 0.9 + fz * side * sp * 0.25, fz * sp * 0.9 - fx * side * sp * 0.25, side * (2.5 + sp * 0.18));
+      c.kick!.t = 2 + sp * 0.06; spinning.add(c);
+    }
+    c.hold = Math.max(c.hold, 12);
+    addHeat(1);
+    react(c.x, c.z, null, ['DID THAT CAR JUST POP?!', 'WHOA WHOA WHOA!', 'Y\'ALL SEE THAT?']);
+  }
+  function breakGlass(c: Car, st: Shot) {
+    st.broke = true;
+    const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), L = c.model.length, gx = c.x + fx * L * 0.2, gz = c.z + fz * L * 0.2;
+    // glass bits spray in, water everywhere
+    for (let i = 0; i < (lowSpec ? 6 : 12); i++) {
+      const m = new THREE.Mesh(bitG, bitMs[1]); m.position.set(gx, 1.2 + Math.random() * 0.3, gz); m.scale.setScalar(0.6); scene.add(m);
+      bits.push({ m, vx: (Math.random() - 0.5) * 4, vy: 1 + Math.random() * 2.5, vz: (Math.random() - 0.5) * 4, t: 0 });
+    }
+    water.burst(gx, 1.2, gz, 0.8);
+    const glass = (c.model as CarModel & { glass?: THREE.Object3D }).glass; if (glass) glass.visible = false; // the new car models carry their windshield on its own
+    Sound.sfx('crash', 0.35, 1.9); Sound.sfx('splash', 0.6);
+    addHeat(1.5);
+    c.hold = Math.max(c.hold, 25); c.speed *= 0.6;
+    if (Math.random() < 0.55) {
+      // slumped over the wheel: the horn won't quit
+      st.horn = 8; honking.add(c);
+      say('', 'HOOOOONK', () => new THREE.Vector3(c.x, 2.4, c.z), 1400);
+    } else {
+      // out the driver's door and down in the street
+      const lx = Math.cos(c.yaw), lz = -Math.sin(c.yaw), ox = c.x - lx * (c.model.width / 2 + 0.7), oz = c.z - lz * (c.model.width / 2 + 0.7);
+      say('DRIVER', DRIVER_OUT[Math.floor(Math.random() * DRIVER_OUT.length)], () => new THREE.Vector3(ox, 2.2, oz), 1600);
+      tumbleOut(ox, oz, Math.atan2(-lx, -lz));
+    }
+    react(c.x, c.z, null, LAUGH);
+  }
+  // a driver who fell out: lies there soaked (a pool spreading), then picks themself up and walks off
+  const fallen: { rig: Rig; x: number; z: number; yaw: number; t: number; down: number }[] = [];
+  function tumbleOut(x: number, z: number, yaw: number) {
+    if (fallen.length >= 2) { const o = fallen.shift()!; scene.remove(o.rig.root); }
+    const rig = makePerson(Math.floor(Math.random() * 9999), {});
+    rig.root.position.set(x, 0, z); rig.root.rotation.set(0, yaw, 0); scene.add(rig.root);
+    wetLook.soak(rig);
+    fallen.push({ rig, x, z, yaw, t: 0, down: 16 + Math.random() * 6 });
+    downPool(rig, x, z, 0.45);
+  }
+  function tireStep(dt: number) {
+    for (const c of spinning) {
+      if (!c.kick || !traffic.cars.includes(c)) { spinning.delete(c); continue; }
+      // careening: anybody it reaches goes down
+      if (Math.hypot(c.kick.vx, c.kick.vz) > 3) for (const p of traffic.peds) if (p.down <= 0 && p.rig.root.visible && insideCar(p.x, p.z, c.x, c.z, c.yaw, 0.3)) {
+        traffic.knock(p, c.x, c.z, 'car'); knockOut(p); react(p.x, p.z, p, ['HE HIT HER!', 'CALL SOMEBODY!', 'OH NO!']); Sound.sfx('tonk', 0.6, 0.6);
+      }
+    }
+    for (const c of honking) {
+      const st = shots.get(c); if (!st || !traffic.cars.includes(c)) { honking.delete(c); continue; }
+      st.horn -= dt; c.hold = Math.max(c.hold, 1); c.speed *= Math.exp(-dt * 1.5);
+      const d = Math.hypot(c.x - P.x, c.z - P.z);
+      if (Math.floor((st.horn + dt) * 1.6) !== Math.floor(st.horn * 1.6) && d < 60) Sound.sfx('horn', 0.5 * (1 - d / 60), 0.9);
+      if (st.horn <= 0) honking.delete(c);
+    }
+    for (let i = fallen.length - 1; i >= 0; i--) {
+      const f = fallen[i]; f.t += dt; const b = f.rig.body;
+      if (f.t < 0.5) { const k = f.t / 0.5; b.rotation.x = -1.45 * k; b.position.y = 0.14 * k; f.rig.root.position.set(f.x, Math.sin(k * Math.PI) * 0.3, f.z); }
+      else if (f.t < f.down) { b.rotation.x = -1.45; b.position.y = 0.14; f.rig.root.position.y = 0; f.rig.armL.rotation.x = -0.3 + Math.sin(f.t * 1.1) * 0.08; f.rig.armR.rotation.x = -0.4; }
+      else if (f.t < f.down + 0.8) { const k = (f.t - f.down) / 0.8; b.rotation.x = -1.45 * (1 - k) * (1 - k); b.position.y = 0.14 * (1 - k); }
+      else if (f.t < f.down + 7) { b.rotation.x = 0; b.position.y = 0; f.x += Math.sin(f.yaw) * 1.3 * dt; f.z += Math.cos(f.yaw) * 1.3 * dt; f.rig.root.position.set(f.x, 0, f.z); animateWalk(f.rig, f.t * 7, 0.7); }
+      else { scene.remove(f.rig.root); fallen.splice(i, 1); }
+    }
+  }
+  // a parked ride's tire (not the one you're in): a pop and it sits on the rim
+  const vehTireHits = new WeakMap<Veh, number>();
+  function vehTire(v: Veh, h: WetHit, burst: boolean) {
+    if (v.flat >= 0 || isTwo(v.model.style.kind) || isBoat(v.model.style.kind) || h.y > 0.8) return;
+    const q = onCar(h.x, h.z, v.x, v.z, v.yaw);
+    if (Math.abs(Math.abs(q.a) - v.model.length * 0.32) > 0.6) return;
+    const n = (vehTireHits.get(v) ?? 0) + (burst ? 20 : 1); vehTireHits.set(v, n);
+    if (n >= 14) { vehTireHits.set(v, 0); flatTire(v, q.a > 0 ? (q.s > 0 ? 0 : 1) : (q.s > 0 ? 2 : 3), true); }
   }
   // ---------- riders on scooters and motorcycles
   const RIDER_WET = ['HEY! I CAN\'T SEE!', 'NOT WHILE I\'M RIDING, MANE!', 'MY BRAKES ARE WET!', 'WHOA WHOA WHOA!'];
@@ -4471,8 +4678,12 @@ async function boot() {
     explore?.mayhemSoak(p);
     wetLook.soak(p.rig); // dark, shiny clothes and drips, drying off over the next 16 seconds or so
     // down already: the stream keeps them there (and jolts them), a splash keeps them there longer
+    water.splashAt(p.x, 1.1, p.z, burst ? 10 : 3); // drops flying off them
     if (p.down > 0) {
+      downPool(p, p.x, p.z, burst ? 0.4 : 0.08); // keep soaking them and the pool spreads
       traffic.pile(p, burst ? 2.2 : 0.7);
+      // a splash charge, or a long soaking while they're down, puts them out cold
+      const n = (soakDown.get(p) ?? 0) + (burst ? 10 : 1); soakDown.set(p, n); if (n >= 8) knockOut(p);
       const now = performance.now();
       if ((soakSaid.get(p) ?? 0) < now) { soakSaid.set(p, now + 2200); addHeat(0.5); say('', DOWN_GROAN[Math.floor(Math.random() * DOWN_GROAN.length)], () => new THREE.Vector3(p.x, 1.4, p.z), 1200); }
       return;
@@ -4729,19 +4940,172 @@ async function boot() {
   const bitG = new THREE.BoxGeometry(0.12, 0.03, 0.09), bitMs = ['#8a8c90', '#d8dadc', '#c02020', '#1f6b3a'].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, metalness: 0.4 }));
   function knockProp(sp: Soft, car: Veh) {
     const sgn = Math.sign(car.v) || 1, dx = Math.sin(car.yaw) * sgn, dz = Math.cos(car.yaw) * sgn;
-    if (sp.kind === 'can') spillCan(sp, car, dx, dz);
-    const parts = sp.kind === 'can' ? sp.parts.slice(0, 1) : sp.parts; // the can's lid flew off on its own
-    wrecks.push({ s: { ...sp, parts }, t: 0, dx, dz, m0: parts.map(([im, i]) => { const m = new THREE.Matrix4(); im.getMatrixAt(i, m); return m; }) });
     const heavy = /truck|tow|van|boxy|suv|pickup/.test(car.model.style.kind);
     car.v *= isTwo(car.model.style.kind) ? 0.75 : heavy ? 0.95 : 0.88;
     shake = Math.max(shake, heavy ? 0.08 : 0.15);
+    breakProp(sp, dx, dz, Math.abs(car.v));
+  }
+  // a street prop knocked flat (by a ride, or Mane's bat) going (dx, dz) at speed v: it tips over and lies there; a can
+  // spills, a crate bursts into slats, a hydrant snaps off and gushes, a meter spits its coins
+  function breakProp(sp: Soft, dx: number, dz: number, v: number) {
+    if (sp.kind === 'crate') { smashCrate(sp, dx, dz, v); return; }
+    if (sp.kind === 'can') spillCan(sp, v, dx, dz);
+    if (sp.kind === 'hydrant') startGeyser(sp.x, sp.z);
+    if (sp.kind === 'meter' && Math.random() < 0.6) dropCash(sp.x + dx * 1.2, sp.z + dz * 1.2, 1 + Math.floor(Math.random() * 3));
+    const parts = sp.kind === 'can' ? sp.parts.slice(0, 1) : sp.parts; // the can's lid flew off on its own
+    wrecks.push({ s: { ...sp, parts }, t: 0, dx, dz, m0: parts.map(([im, i]) => { const m = new THREE.Matrix4(); im.getMatrixAt(i, m); return m; }) });
     Sound.sfx('clang', 0.5, 0.7 + Math.random() * 0.3);
-    if (sp.kind && sp.kind !== 'meter') return; // street furniture: no sign glass; a meter still sheds a few bits
+    if (sp.kind && sp.kind !== 'meter' && sp.kind !== 'hydrant') return; // street furniture: no sign glass; a meter or a hydrant still sheds a few bits
     for (let k = 0; k < (lowSpec ? 5 : 9); k++) {
-      const m = new THREE.Mesh(bitG, bitMs[k % bitMs.length]); m.position.set(sp.x, 0.4 + Math.random() * 1.6, sp.z); scene.add(m);
-      const sp2 = Math.abs(car.v) * (0.25 + Math.random() * 0.35);
+      const m = new THREE.Mesh(bitG, bitMs[k % bitMs.length]); m.position.set(sp.x, 0.4 + Math.random() * (sp.kind ? 0.6 : 1.6), sp.z); scene.add(m);
+      const sp2 = v * (0.25 + Math.random() * 0.35);
       bits.push({ m, vx: dx * sp2 + (Math.random() - 0.5) * 3, vy: 2 + Math.random() * 3, vz: dz * sp2 + (Math.random() - 0.5) * 3, t: 0 });
     }
+  }
+  // ---------- a hydrant snapped off: a column of water for half a minute that soaks whoever walks into it, puddles
+  // the street, and tops up Mane's blaster if he stands in it
+  const geysers: { x: number; z: number; t: number; e: number; snd: number; acc?: number }[] = [];
+  const GEYSER_LINE = ['OH, IT\'S COLD!', 'WHO BROKE THE HYDRANT?!', 'FREE SHOWER, I GUESS!', 'MY HAIR, MANE! MY HAIR!'];
+  function startGeyser(x: number, z: number) {
+    if (geysers.length >= 4) geysers.shift();
+    geysers.push({ x, z, t: 30, e: 0, snd: 0 });
+    Sound.sfx('burst', 0.6, 0.8);
+    water.burst(x, 0.4, z, 1.2);
+  }
+  function geyserStep(dt: number) {
+    for (let i = geysers.length - 1; i >= 0; i--) {
+      const g = geysers[i]; g.t -= dt; g.e += dt; g.snd -= dt;
+      if (g.t <= 0) { geysers.splice(i, 1); continue; }
+      const d = Math.hypot(P.x - g.x, P.z - g.z);
+      if (d > 120) continue; // too far to see: it keeps its time but sprays nothing
+      // the jet: full strength, then dying down over the last few seconds
+      // (a share of the blaster's drops: about 150 in the air on a phone, 300 on a computer, so a stream still has its own)
+      const k = Math.min(1, g.t / 6); g.acc = (g.acc ?? 0) + (lowSpec ? 60 : 120) * k * dt;
+      const n = Math.floor(g.acc); g.acc -= n;
+      if (n) water.jet(g.x, 0.75, g.z, n, 6 + 6 * k, 0.7, 0.11);
+      if (g.e > 0.5) {
+        g.e = 0; water.wetSpot(g.x + (Math.random() - 0.5) * 3, g.z + (Math.random() - 0.5) * 3, 1.2 + Math.random() * 0.8);
+        for (const p of traffic.peds) if (p.rig.root.visible && Math.hypot(p.x - g.x, p.z - g.z) < 1.6) { soak(p); if (Math.random() < 0.3) say('', GEYSER_LINE[Math.floor(Math.random() * GEYSER_LINE.length)], () => new THREE.Vector3(p.x, 2.3, p.z), 1500); }
+        if (mode === 'foot' && d < 1.6) {
+          const low = carried.filter((b) => BLASTERS[b].ammo === 'still' && ammo[b] < BLASTERS[b].max);
+          for (const b of low) ammo[b] = Math.min(BLASTERS[b].max, ammo[b] + Math.ceil(BLASTERS[b].max / 8));
+          if (low.length) showWeapon();
+        }
+      }
+      if (g.snd <= 0 && d < 40) { g.snd = 0.7; Sound.sfx('spray', 0.35 * k * (1 - d / 40), 0.8); }
+    }
+  }
+  // ---------- water pooling under whoever's lying knocked out (growing while they lie there, faster while you keep
+  // soaking them), Mane's wet footprints after he steps in it (fainter every step), and damp tracks off any tire that
+  // rolls through a pool
+  let feetWet = 0, stepAcc = 0, footSide = 1, lastFX = NaN, lastFZ = NaN;
+  const tireWet = new WeakMap<object, { x: number; z: number; wet: number }>();
+  const groundAtCurb = (x: number, z: number) => curbY(x, z) + 0.025;
+  function downPool(key: object, x: number, z: number, grow: number) { wetPrints.pool(key, x, z, groundAtCurb(x, z), grow, grow > 0.05 ? 1.7 : 1.0); }
+  function wetStep(dt: number) {
+    const cx = mode === 'car' ? cur.x : P.x, cz = mode === 'car' ? cur.z : P.z;
+    for (const p of traffic.peds) if (p.down > 0 && p.rig.root.visible && Math.abs(p.x - cx) < 80 && Math.abs(p.z - cz) < 80) downPool(p, p.x, p.z, dt * 0.06);
+    for (const o of heat.officers) if (o.down > 0 && Math.abs(o.x - cx) < 80 && Math.abs(o.z - cz) < 80) downPool(o, o.x, o.z, dt * 0.06);
+    // Mane's feet: wet from a pool, a splash on the street, a gushing hydrant, or a swim
+    if (mode === 'foot') {
+      if (swimming) feetWet = 12;
+      else if (wetPrints.wetAt(P.x, P.z) > 0.3 || water.wetAt(P.x, P.z) || geysers.some((g) => Math.hypot(g.x - P.x, g.z - P.z) < 2.5)) feetWet = 10;
+      const moved = Number.isNaN(lastFX) ? 0 : Math.hypot(P.x - lastFX, P.z - lastFZ);
+      if (moved < 3 && P.grounded && !swimming) stepAcc += moved;
+      if (stepAcc > 0.7) {
+        stepAcc = 0; footSide = -footSide;
+        if (feetWet > 0) {
+          const yw = Math.atan2(P.vx, P.vz) || P.yaw, sx = Math.cos(yw) * 0.13 * footSide, sz = -Math.sin(yw) * 0.13 * footSide;
+          wetPrints.step(P.x + sx, groundAtCurb(P.x + sx, P.z + sz), P.z + sz, yw, 0.3 + 0.7 * Math.min(1, feetWet / 10));
+          feetWet--;
+        }
+      }
+    }
+    lastFX = P.x; lastFZ = P.z;
+    // tires through a pool: the rear wheels lay down two damp stripes for 25 m or so, fading
+    if (wetPrints.poolCount || mode === 'car') {
+      const rides: { o: object; x: number; z: number; yaw: number; L: number; W: number }[] = [];
+      if (mode === 'car' && !isBoat(cur.model.style.kind) && cur.y < 2) rides.push({ o: cur, x: cur.x, z: cur.z, yaw: cur.yaw, L: cur.model.length, W: cur.model.width });
+      if (wetPrints.poolCount) for (const c of traffic.cars) if (Math.abs(c.x - cx) < 50 && Math.abs(c.z - cz) < 50) rides.push({ o: c, x: c.x, z: c.z, yaw: c.yaw, L: c.model.length, W: c.model.width });
+      for (const r of rides) {
+        let w = tireWet.get(r.o);
+        if (wetPrints.wetAt(r.x, r.z) > 0.3 || wetPrints.wetAt(r.x - Math.sin(r.yaw) * r.L * 0.3, r.z - Math.cos(r.yaw) * r.L * 0.3) > 0.3) { if (!w) { w = { x: r.x, z: r.z, wet: 0 }; tireWet.set(r.o, w); } w.wet = 25; }
+        if (!w || w.wet <= 0) continue;
+        const d = Math.hypot(r.x - w.x, r.z - w.z);
+        if (d > 5) { w.x = r.x; w.z = r.z; continue; } // a teleport or a respawn
+        if (d < 0.6) continue;
+        const fx = Math.sin(r.yaw), fz = Math.cos(r.yaw), bx = r.x - fx * r.L * 0.32, bz = r.z - fz * r.L * 0.32, a = Math.min(1, w.wet / 25);
+        for (const sd of [-1, 1]) { const tx = bx + fz * r.W * 0.4 * sd, tz = bz - fx * r.W * 0.4 * sd; wetPrints.track(tx, groundAtCurb(tx, tz), tz, r.yaw, 0.22, d + 0.05, a * 0.9); }
+        w.wet -= d; w.x = r.x; w.z = r.z;
+      }
+    }
+    wetPrints.update(dt);
+  }
+  // ---------- litter in the wind of whatever goes by fast: your ride, traffic, police, and Mane himself at a sprint
+  const gusts: Gust[] = [];
+  function litterStep(dt: number) {
+    if (!streetLitter) return;
+    gusts.length = 0;
+    const cx = mode === 'car' ? cur.x : P.x, cz = mode === 'car' ? cur.z : P.z;
+    if (mode === 'car' && !isBoat(cur.model.style.kind) && cur.y < 2) { const v = cur.v; gusts.push({ x: cur.x, z: cur.z, vx: Math.sin(cur.yaw) * v, vz: Math.cos(cur.yaw) * v, r: 2.6 + Math.abs(v) * 0.08 }); }
+    else if (mode === 'foot') gusts.push({ x: P.x, z: P.z, vx: P.vx, vz: P.vz, r: 0.8 });
+    else if (mode === 'board') gusts.push({ x: sk.x, z: sk.z, vx: Math.sin(sk.yaw) * sk.v, vz: Math.cos(sk.yaw) * sk.v, r: 0.9 });
+    for (const c of traffic.cars) if (c.speed > 6 && Math.abs(c.x - cx) < 60 && Math.abs(c.z - cz) < 60) gusts.push({ x: c.x, z: c.z, vx: Math.sin(c.yaw) * c.speed, vz: Math.cos(c.yaw) * c.speed, r: 2.4 + c.speed * 0.07 });
+    for (const u of heat.units) if (Math.abs(u.v) > 6 && Math.abs(u.x - cx) < 60 && Math.abs(u.z - cz) < 60) gusts.push({ x: u.x, z: u.z, vx: Math.sin(u.yaw) * u.v, vz: Math.cos(u.yaw) * u.v, r: 2.6 + Math.abs(u.v) * 0.07 });
+    streetLitter.update(dt, cx, cz, gusts);
+  }
+  // ---------- a blaster hitting a tree: a dark wet splotch on the bark that dries over half a minute, and leaves
+  // knocked loose from the crown (a splash charge brings a lot down)
+  const BARK_MAX = lowSpec ? 20 : 48;
+  const barkMesh = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 10), new THREE.MeshStandardMaterial({ color: '#100c08', roughness: 0.15, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), BARK_MAX);
+  barkMesh.count = 0; barkMesh.frustumCulled = false; scene.add(barkMesh);
+  const barks: { x: number; y: number; z: number; nx: number; nz: number; s: number; t: number }[] = [];
+  let barkDirty = false;
+  water.onBlock = (x, y, z, vx, vz, big) => {
+    const t = C.treeAt(x, z); if (!t) return;
+    if (big) { streetLitter?.drop(t.x, t.z, 6, 3, lowSpec ? 8 : 14); return; }
+    if (Math.random() < 0.05) streetLitter?.drop(t.x, t.z, 6, 2.5, 1);
+    if (!t.tree || y > 3) return;
+    // where the drop came from, on the trunk's face toward it
+    let nx = x - t.x, nz = z - t.z; const l = Math.hypot(nx, nz);
+    if (l < 1e-3) { const lv = Math.hypot(vx, vz) || 1; nx = -vx / lv; nz = -vz / lv; } else { nx /= l; nz /= l; }
+    // a stream keeps hitting the same spot: grow that splotch instead of piling up new ones
+    for (const b of barks) if (Math.abs(b.y - y) < 0.25 && Math.hypot(b.x - (t.x + nx * t.tree), b.z - (t.z + nz * t.tree)) < 0.12) { b.s = Math.min(t.tree * 0.9, b.s + 0.01); b.t = 30; barkDirty = true; return; }
+    if (barks.length >= BARK_MAX) barks.shift();
+    barks.push({ x: t.x + nx * (t.tree + 0.012), y, z: t.z + nz * (t.tree + 0.012), nx, nz, s: 0.06 + Math.random() * 0.04, t: 30 });
+    barkDirty = true;
+  };
+  const barkO = new THREE.Object3D();
+  function barkStep(dt: number) {
+    if (!barks.length && !barkDirty) return;
+    for (let i = barks.length - 1; i >= 0; i--) { barks[i].t -= dt; if (barks[i].t <= 0) barks.splice(i, 1); }
+    barks.forEach((b, i) => {
+      const f = Math.min(1, b.t / 10); // drying from the edges in
+      barkO.position.set(b.x, b.y, b.z); barkO.lookAt(b.x + b.nx, b.y, b.z + b.nz); barkO.scale.set(b.s * f, b.s * 1.4 * f, 1); barkO.updateMatrix();
+      barkMesh.setMatrixAt(i, barkO.matrix);
+    });
+    barkMesh.count = barks.length; barkMesh.instanceMatrix.needsUpdate = true; barkDirty = false;
+  }
+  // Mane's bat (or a punch, crates only) breaking what's in front of him: true if something broke
+  function breakNear(x: number, z: number, r: number, bat: boolean, dx: number, dz: number) {
+    const got = C.smash(x, z, r, (s) => s.kind === 'crate' || (bat && (s.kind === 'can' || s.kind === 'meter' || s.kind === 'hydrant')));
+    for (const sp of got) breakProp(sp, dx, dz, bat ? 6 : 4);
+    if (got.length) { shake = Math.max(shake, 0.12); if (got.some((g) => g.kind !== 'crate')) addHeat(0.5); }
+    return got.length > 0;
+  }
+  // ---------- produce crates: the stack bursts into loose slats that scatter and lie there with the trash
+  const PLANK = plankModel(), PLANK_M = plankMaterial();
+  function smashCrate(sp: Soft, dx: number, dz: number, v: number) {
+    for (const [im, i] of sp.parts) { im.getMatrixAt(i, tmpM4); tmpM4.scale(new THREE.Vector3(0, 0, 0)); im.setMatrixAt(i, tmpM4); im.instanceMatrix.needsUpdate = true; }
+    const n = lowSpec ? 8 : 14;
+    for (let k = 0; k < n; k++) {
+      const sp2 = v * (0.2 + Math.random() * 0.4), m = new THREE.Mesh(PLANK, PLANK_M); m.castShadow = !lowSpec;
+      addCanJunk(m, sp.x + (Math.random() - 0.5) * 0.8, sp.z + (Math.random() - 0.5) * 0.8, 0.2 + Math.random() * 0.7,
+        dx * sp2 + (Math.random() - 0.5) * 4, 2 + Math.random() * 3.5, dz * sp2 + (Math.random() - 0.5) * 4, 0.02);
+    }
+    // a few of the cabbages and oranges roll out too (the trash models' paper balls and the box stand in)
+    for (let k = 0; k < (lowSpec ? 3 : 6); k++) { const t = TRASH[k % 2 ? 6 : 1]; addCanJunk(new THREE.Mesh(t.g, t.m), sp.x, sp.z, 0.4, dx * v * 0.3 + (Math.random() - 0.5) * 3, 1.5 + Math.random() * 2, dz * v * 0.3 + (Math.random() - 0.5) * 3, 0.05); }
+    Sound.sfx('crash', 0.3, 1.6 + Math.random() * 0.2); Sound.sfx('tonk', 0.35, 1.4);
   }
   // ---------- a trash can hit by a ride: the lid pops off and flies, the trash sprays out the way the ride was going and
   // lies in the street a while (up to CAN_JUNK_MAX pieces in the city at once; the oldest go first)
@@ -4753,14 +5117,13 @@ async function boot() {
     canJunk.push({ m, vx, vy, vz, t: 0, rest: false, h });
     while (canJunk.length > CAN_JUNK_MAX) { const o = canJunk.shift()!; scene.remove(o.m); if (o.m.geometry === LID) (o.m.material as THREE.Material).dispose(); }
   }
-  function spillCan(sp: Soft, car: Veh, dx: number, dz: number) {
+  function spillCan(sp: Soft, v: number, dx: number, dz: number) {
     const [lidIm, li] = sp.parts[1] ?? [];
     let tint = '#1c1d20';
     if (lidIm) {
       lidIm.getMatrixAt(li!, tmpM4); tmpM4.scale(new THREE.Vector3(0, 0, 0)); lidIm.setMatrixAt(li!, tmpM4); lidIm.instanceMatrix.needsUpdate = true; // the lid on the can is gone
       const [canIm, ci] = sp.parts[0]; if (canIm.instanceColor) { canIm.getColorAt(ci, tmpCol); tint = '#' + tmpCol.getHexString(); }
     }
-    const v = Math.abs(car.v);
     // the lid: up and away, spinning, a little off to one side
     const side = Math.random() < 0.5 ? -1 : 1, lm = new THREE.Mesh(LID, new THREE.MeshStandardMaterial({ color: tint, roughness: 0.5, metalness: 0.4 }));
     lm.castShadow = !lowSpec;
@@ -5164,10 +5527,21 @@ async function boot() {
       e[end] += k * 30;
       if (!v.bumper && e[end] > 20) looseBumper(v, end ? -1 : 1);
       else if (v.bumper && v.bumper.end === (end ? -1 : 1) && e[end] > 52) dropBumper(v);
+      // past that the hood (or the trunk lid) springs open and rattles, and one more big one tears it off
+      const pn = (v.panels ??= [null, null, null])[end];
+      if (!pn && e[end] > 38) springPanel(v, end as 0 | 1);
+      else if (pn && !pn.gone && e[end] > 75) tearPanel(v, pn);
+    } else if (Math.abs(lx) > v.model.width * 0.3 && lx > 0 && Math.abs(lz) < v.model.length * 0.3) {
+      // the driver's side (+x): the door's knocked off its latch, then off its hinges
+      v.sideHits = (v.sideHits ?? 0) + k * 30;
+      const pn = (v.panels ??= [null, null, null])[2];
+      if (!pn && v.sideHits > 40) springPanel(v, 2);
+      else if (pn && !pn.gone && v.sideHits > 80) tearPanel(v, pn);
     }
     const R = 0.75 + k * 0.6, depth = Math.min(0.2, 0.05 + k * 0.16);
     const nlx = nx * rx + nz * rz, nlz = nx * fx + nz * fz;
     const skip = new Set<THREE.Object3D>([...v.model.wheels, v.door]); if (v.bumper) skip.add(v.bumper.g);
+    for (const pn of v.panels ?? []) if (pn) { skip.add(pn.g); if (pn.bay) skip.add(pn.bay); }
     v.model.root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || (mesh as unknown as THREE.InstancedMesh).isInstancedMesh) return;
@@ -5212,8 +5586,13 @@ async function boot() {
   const dented = new Set<Veh>();
   // the body shop: dents out, bumper back on
   function undent(v: Veh) {
-    v.ends = [0, 0];
+    v.ends = [0, 0]; v.sideHits = 0;
     if (v.bumper) { v.bumper.g.removeFromParent(); v.bumper = null; }
+    for (const pn of v.panels ?? []) if (pn) {
+      if (pn.end === 2) { if (pn.plate.parent !== v.door) { pn.plate.removeFromParent(); v.door.add(pn.plate); pn.plate.position.set(0.03, 0, -0.52); pn.plate.rotation.set(0, 0, 0); } v.door.visible = false; v.door.rotation.y = 0; }
+      else { pn.g.removeFromParent(); pn.bay?.removeFromParent(); if (pn.plate.parent && pn.plate.parent !== pn.g) pn.plate.removeFromParent(); }
+    }
+    v.panels = [null, null, null];
     if (!dented.has(v)) return;
     dented.delete(v);
     v.model.root.traverse((o) => {
@@ -5234,6 +5613,63 @@ async function boot() {
     v.model.root.add(g);
     v.bumper = { g, end, a: 0.3, av: -2 };
     Sound.sfx('clang', 0.5, 0.75);
+  }
+  // ---------- hood, trunk lid and driver's door: sprung open on their hinges and rattling, then torn off into the street
+  const bayM = new THREE.MeshStandardMaterial({ color: '#16171a', roughness: 0.8, metalness: 0.3 });
+  const panelRay = new THREE.Raycaster();
+  // the height of the body's top at a spot along it (local z), from above
+  function bodyTop(v: Veh, lz: number) {
+    const root = v.model.root, keep = [root.position.clone(), root.rotation.clone()];
+    root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.updateMatrixWorld(true);
+    panelRay.set(new THREE.Vector3(0, 5, lz), new THREE.Vector3(0, -1, 0));
+    const skip = new Set<THREE.Object3D>([...v.model.wheels, v.door]);
+    const hits = panelRay.intersectObject(root, true).filter((h) => { for (let q: THREE.Object3D | null = h.object; q; q = q.parent) if (skip.has(q)) return false; return (h.object as THREE.Mesh).isMesh; });
+    root.position.copy(keep[0] as THREE.Vector3); root.rotation.copy(keep[1] as THREE.Euler); root.updateMatrixWorld(true);
+    return hits.length ? hits[0].point.y : 0.95;
+  }
+  function springPanel(v: Veh, end: 0 | 1 | 2) {
+    const L = v.model.length, W = v.model.width;
+    let pn: Panel;
+    if (end === 2) {
+      // the driver's door: the one that swings open to get in, now hanging open
+      v.door.visible = true;
+      pn = { g: v.door, plate: v.door.children[0], end, a: 0.5, av: 2, gone: false };
+    } else {
+      // a lid in the paint color, hinged at the windshield (hood) or the rear glass (trunk), with the dark bay under it
+      const s = end === 0 ? 1 : -1, hinge = s * L * 0.2, tip = s * (L / 2 - 0.12), len = Math.abs(tip - hinge);
+      const y = bodyTop(v, (hinge + tip) / 2);
+      const g = new THREE.Group(); g.position.set(0, y + 0.02, hinge);
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(W * 0.84, 0.04, len), v.paint ?? bumperM); plate.position.set(0, 0, s * len / 2); plate.castShadow = true; g.add(plate);
+      const bay = new THREE.Mesh(new THREE.BoxGeometry(W * 0.8, 0.03, len * 0.95), bayM); bay.position.set(0, y + 0.005, (hinge + tip) / 2);
+      v.model.root.add(bay, g);
+      pn = { g, plate, end, a: 0.35, av: 3, gone: false, bay };
+    }
+    (v.panels ??= [null, null, null])[end] = pn;
+    Sound.sfx('clang', 0.45, 0.9);
+  }
+  function tearPanel(v: Veh, pn: Panel) {
+    pn.gone = true;
+    v.model.root.updateMatrixWorld(true);
+    const m = pn.plate; scene.attach(m);
+    const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), sp = Math.abs(v.v), rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw);
+    const out = pn.end === 2 ? 3 : 0; // a door goes out to the side
+    junk.push({ m, vx: fx * v.v * 0.7 + rx * out + (Math.random() - 0.5) * 2, vy: 3.5 + sp * 0.12, vz: fz * v.v * 0.7 + rz * out + (Math.random() - 0.5) * 2, w: (Math.random() - 0.5) * 10, t: 0 });
+    while (junk.length > 8) { const j = junk.shift()!; scene.remove(j.m); }
+    if (pn.end === 2) { v.door.rotation.y = 0; }
+    Sound.sfx('clang', 0.8, 0.5); Sound.sfx('crash', 0.35, 1.3);
+    if (mode === 'car' && cur === v) toast(pn.end === 0 ? 'THERE GOES THE HOOD' : pn.end === 1 ? 'LOST THE TRUNK LID' : 'THERE GOES THE DOOR', 'THE SUDS CAN PUT IT BACK ON', 1300);
+  }
+  function panelStep(dt: number) {
+    for (const v of vehicles) for (const pn of v.panels ?? []) {
+      if (!pn || pn.gone) continue;
+      const moving = mode === 'car' && cur === v ? Math.abs(v.v) : 0;
+      // flaps on its hinge: bumps shake it, braking throws it forward, speed pushes it back down (the wind)
+      const rest = pn.end === 2 ? 0.55 : 0.3 - Math.min(0.2, moving * 0.008);
+      pn.av += (-(pn.a - rest) * 30 - pn.av * 2.4 + (Math.random() - 0.5) * moving * 5 - (v.pv ?? 0) * 8) * dt;
+      pn.a = Math.max(0.05, Math.min(pn.end === 2 ? 1.2 : 0.9, pn.a + pn.av * dt));
+      if (pn.end === 2) { if (v.doorOpen <= 0 && !bust.on && !jack) { v.door.visible = true; v.door.rotation.y = -pn.a; } }
+      else pn.g.rotation.x = (pn.end === 0 ? -1 : 1) * pn.a;
+    }
   }
   const junk: { m: THREE.Object3D; vx: number; vy: number; vz: number; w: number; t: number }[] = [];
   function dropBumper(v: Veh) {
@@ -5263,6 +5699,8 @@ async function boot() {
         j.vy -= 18 * dt; j.m.position.x += j.vx * dt; j.m.position.y += j.vy * dt; j.m.position.z += j.vz * dt; j.m.rotation.y += j.w * dt; j.m.rotation.z += j.w * 0.4 * dt;
         if (j.m.position.y <= 0.1) { j.m.position.y = 0.1; j.vy = Math.abs(j.vy) > 3 ? -j.vy * 0.25 : 0; j.vx *= 0.5; j.vz *= 0.5; j.w *= 0.4; j.m.rotation.z = 0; j.m.rotation.x = 0; }
       } else { j.vx *= Math.exp(-dt * 4); j.vz *= Math.exp(-dt * 4); j.m.position.x += j.vx * dt; j.m.position.z += j.vz * dt; }
+      // a part flying into traffic knocks over whoever it hits
+      if (Math.hypot(j.vx, j.vz) > 4 && j.m.position.y < 1.6) for (const p of traffic.peds) if (p.down <= 0 && p.rig.root.visible && Math.abs(p.x - j.m.position.x) < 0.7 && Math.abs(p.z - j.m.position.z) < 0.7) { traffic.knock(p, j.m.position.x - j.vx, j.m.position.z - j.vz, 'car'); knockOut(p); react(p.x, p.z, p, SLAP_REACT); j.vx *= 0.5; j.vz *= 0.5; }
       if (j.t > 25) { scene.remove(j.m); junk.splice(i, 1); }
     }
   }
@@ -5321,11 +5759,11 @@ async function boot() {
       else toast('ENGINE\'S DONE', v.home ? 'UNCLE T WILL HAVE BIG BLUE TOWED BACK TO THE PIT. GRAB ANOTHER RIDE.' : 'THIS ONE ISN\'T GOING ANYWHERE. GRAB ANOTHER RIDE.', 2600);
     }
   }
-  function flatTire(v: Veh, i: number) {
-    const k = i >= 0 ? i : Math.floor(Math.random() * v.model.wheels.length);
+  function flatTire(v: Veh, i: number, quiet = false) {
+    const k = i >= 0 ? Math.min(i, v.model.wheels.length - 1) : Math.floor(Math.random() * v.model.wheels.length);
     v.flat = k;
     const wh = v.model.wheels[k]; wh.scale.set(1, 0.72, 0.72); wh.position.y *= 0.72;
-    Sound.sfx('burst', 0.5); toast('FLAT TIRE!', 'IT PULLS TO ONE SIDE. A MANE ST SUDS DELUXE FIXES IT.', 1600);
+    Sound.sfx('burst', 0.5); if (!quiet) toast('FLAT TIRE!', 'IT PULLS TO ONE SIDE. A MANE ST SUDS DELUXE FIXES IT.', 1600);
   }
   // the blowout: a flash, a big steam and smoke burst, the car hops and comes down charred. Nobody gets hurt worse than a soaking
   const cook = new Map<Veh, number>(), burnt = new Set<Veh>();
