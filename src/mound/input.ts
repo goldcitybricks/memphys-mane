@@ -20,6 +20,12 @@ class InputImpl {
   private stick = { id: -1, ox: 0, oy: 0, x: 0, y: 0 };
   private look = { id: -1, x: 0, y: 0 };
   private mouse = { down: false, x: 0, y: 0 };
+  // free aim. Computer: the cursor is the aim (mx/my, last moved at mouseAt); the game sets clickFire when a left click
+  // should pull the trigger (on foot) and freeLook when plain mouse moves should turn the camera (aimed in with a scope).
+  // Phone: slide a thumb off the FIRE button and the shot goes that way (aimX/aimY, -1..1, up is +y, while aimOn).
+  mx = -1; my = -1; mouseAt = -1e9; clickFire = false; freeLook = false; mouseFire = false;
+  aimX = 0; aimY = 0; aimOn = false;
+  private aimT = { id: -1, ox: 0, oy: 0, el: null as HTMLElement | null };
   stickEl!: HTMLElement;
   knobEl!: HTMLElement;
 
@@ -37,10 +43,24 @@ class InputImpl {
     window.addEventListener('keyup', (e) => { this.keys.delete(e.code); const b = map[e.code]; if (b) this.release(b); if (e.code === 'Space') this.release('brake'); });
     window.addEventListener('blur', () => { this.keys.clear(); this.down.clear(); this.resetStick(); });
 
-    // mouse drag turns the camera on desktop
-    surface.addEventListener('mousedown', (e) => { this.mouse = { down: true, x: e.clientX, y: e.clientY }; });
-    window.addEventListener('mousemove', (e) => { if (!this.mouse.down) return; this.camDX += e.clientX - this.mouse.x; this.camDY += e.clientY - this.mouse.y; this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.lastDrag = performance.now(); });
-    window.addEventListener('mouseup', () => { this.mouse.down = false; });
+    // mouse drag turns the camera on desktop; on foot a left click fires (at the cursor) and the right button drags
+    surface.addEventListener('mousedown', (e) => {
+      this.mx = e.clientX; this.my = e.clientY; this.mouseAt = performance.now();
+      if (e.button === 0 && this.clickFire && !this.touch) { this.mouseFire = true; this.press('fire'); e.preventDefault(); return; }
+      this.mouse = { down: true, x: e.clientX, y: e.clientY };
+    });
+    surface.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('mousemove', (e) => {
+      this.mx = e.clientX; this.my = e.clientY; this.mouseAt = performance.now();
+      if (!this.mouse.down) {
+        // aimed in: the mouse turns the camera without a button held, like a shooter
+        if (this.freeLook && !this.touch) { this.camDX += e.movementX * 0.8; this.camDY += e.movementY * 0.8; this.lastDrag = performance.now(); }
+        return;
+      }
+      this.camDX += e.clientX - this.mouse.x; this.camDY += e.clientY - this.mouse.y; this.mouse.x = e.clientX; this.mouse.y = e.clientY; this.lastDrag = performance.now();
+    });
+    window.addEventListener('mouseup', () => { this.mouse.down = false; if (this.mouseFire) { this.mouseFire = false; this.release('fire'); } });
+    document.addEventListener('mouseleave', () => { this.mouseAt = -1e9; });
 
     // Touches are heard on the whole page (capture phase), not just the game canvas: on iPhones, after a turn of the
     // screen or a toolbar sliding in, a touch could land on the page around the canvas and the stick never heard it,
@@ -51,6 +71,7 @@ class InputImpl {
       const live = (id: number) => Array.from(e.touches).some((t) => t.identifier === id);
       if (this.stick.id >= 0 && !live(this.stick.id)) this.resetStick();
       if (this.look.id >= 0 && !live(this.look.id)) this.look.id = -1;
+      if (this.aimT.id >= 0 && !live(this.aimT.id)) this.dropAim();
     };
     document.addEventListener('touchstart', (e) => {
       prune(e);
@@ -99,6 +120,34 @@ class InputImpl {
     el.addEventListener('mousedown', on); el.addEventListener('mouseup', off); el.addEventListener('mouseleave', (e) => { if (this.down.has(b)) off(e); });
   }
 
+  // the FIRE button doubles as an aim stick: a tap fires the usual way, sliding off it points the shot that way
+  // (the button follows the thumb a little so you can feel it's a stick)
+  bindAim(el: HTMLElement) {
+    const R = 46;
+    el.addEventListener('touchstart', (e) => {
+      const t = e.changedTouches[0]; if (!t || this.aimT.id >= 0) return;
+      this.aimT = { id: t.identifier, ox: t.clientX, oy: t.clientY, el }; this.aimOn = false; this.aimX = this.aimY = 0;
+    }, { passive: false });
+    el.addEventListener('touchmove', (e) => {
+      for (const t of Array.from(e.changedTouches)) {
+        if (t.identifier !== this.aimT.id) continue;
+        let dx = t.clientX - this.aimT.ox, dy = t.clientY - this.aimT.oy;
+        const l = Math.hypot(dx, dy);
+        if (l > R) { dx *= R / l; dy *= R / l; }
+        // a little slack so a thumb resting on FIRE doesn't wander the aim
+        if (!this.aimOn && l < 14) continue;
+        this.aimOn = true; this.aimX = dx / R; this.aimY = -dy / R;
+        el.style.transform = `translate(${(dx * 0.35).toFixed(1)}px, ${(dy * 0.35).toFixed(1)}px)`;
+        e.preventDefault();
+      }
+    }, { passive: false });
+    const end = (e: TouchEvent) => { for (const t of Array.from(e.changedTouches)) if (t.identifier === this.aimT.id) this.dropAim(); };
+    el.addEventListener('touchend', end); el.addEventListener('touchcancel', end);
+  }
+  private dropAim() { this.aimT.el && (this.aimT.el.style.transform = ''); this.aimT.id = -1; this.aimOn = false; this.aimX = this.aimY = 0; }
+  // the cursor's in the window and was moved lately (or is clicking): the mouse is doing the aiming
+  mouseAim() { return !this.touch && this.mx >= 0 && (this.mouseFire || performance.now() - this.mouseAt < 4000); }
+
   private sx = 0; private sy = 0;
   private syncStick() {
     if (this.stick.id < 0) { this.sx = 0; this.sy = 0; return; }
@@ -125,7 +174,7 @@ class InputImpl {
     if (!on) { this.stickEl.style.left = ''; this.stickEl.style.top = ''; if (this.knobEl) this.knobEl.style.transform = ''; }
   }
   // drop any held stick or camera drag (pausing, the page going to the background)
-  resetStick() { this.stick.id = -1; this.look.id = -1; this.sx = 0; this.sy = 0; this.showStick(false); }
+  resetStick() { this.stick.id = -1; this.look.id = -1; this.sx = 0; this.sy = 0; this.showStick(false); this.dropAim(); }
 
   press(b: Btn) { if (!this.down.has(b)) this.pressed.add(b); this.down.add(b); }
   release(b: Btn) { this.down.delete(b); }

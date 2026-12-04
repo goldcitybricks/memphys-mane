@@ -508,6 +508,7 @@ async function boot() {
     cam: (c: number[] | null) => { devCam = c; },
     give: (b: number) => { if (!carried.includes(b)) carried.push(b); ammo[b] = BLASTERS[b].max; equip(b, false); drawT = 0; },
     aim: () => { aimT = 0.5; aimBlend = 1; },
+    get aimYaw() { return aimYaw; }, get camYaw() { return camYaw; },
     hands: () => equip(-1, false),
     dry: () => { hyd = 0; },
     dryAt: (t: number) => { dry.t = t; },
@@ -716,10 +717,10 @@ async function boot() {
   Input.stickEl = $('stick'); Input.knobEl = $('stick').querySelector('i')!;
   Input.bindButton($('bAction'), 'action'); Input.bindButton($('bJump'), 'jump'); Input.bindButton($('bJump'), 'brake');
   Input.bindButton($('bSprint'), 'sprint'); Input.bindButton($('bRadio'), 'radio'); Input.bindButton($('bLookL'), 'lookL'); Input.bindButton($('bLookR'), 'lookR'); Input.bindButton($('bMenu'), 'menu');
-  Input.bindButton($('bFire'), 'fire'); Input.bindButton($('bSwap'), 'swap'); Input.bindButton($('bBoard'), 'board');
+  Input.bindButton($('bFire'), 'fire'); Input.bindAim($('bFire')); Input.bindButton($('bSwap'), 'swap'); Input.bindButton($('bBoard'), 'board');
   const help = isTouch
-    ? 'LEFT THUMB MOVES (AND DRIVES). DRAG THE RIGHT SIDE TO LOOK. ACTION GETS IN CARS AND TALKS. FIRE SOAKS, SWAP CHANGES BLASTERS. BOARD HOPS ON YOUR SKATEBOARD: JUMP TO OLLIE, FLIP AND GRAB IN THE AIR, LAND ON RAILS TO GRIND. TAP THE LITTLE MAP FOR THE CITY MAP.'
-    : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · F FIRE · Q SWAP BLASTER · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP, HOLD Q GRAB (Q ON THE GROUND = MANUAL), A/D IN THE AIR SPIN · SHIFT RUN · R RADIO · H HORN · DRAG TO LOOK · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
+    ? 'LEFT THUMB MOVES (AND DRIVES). DRAG THE RIGHT SIDE TO LOOK. ACTION GETS IN CARS AND TALKS. FIRE SOAKS (SLIDE YOUR THUMB OFF FIRE TO SHOOT ANY WAY), SWAP CHANGES BLASTERS. BOARD HOPS ON YOUR SKATEBOARD: JUMP TO OLLIE, FLIP AND GRAB IN THE AIR, LAND ON RAILS TO GRIND. TAP THE LITTLE MAP FOR THE CITY MAP.'
+    : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · CLICK OR F FIRE (AT THE MOUSE) · Q SWAP BLASTER · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP, HOLD Q GRAB (Q ON THE GROUND = MANUAL), A/D IN THE AIR SPIN · SHIFT RUN · R RADIO · H HORN · RIGHT-DRAG TO LOOK (LEFT-DRAG IN A CAR) · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
   $('startHelp').textContent = help; $('menuHelp').textContent = help;
   // phones and Bluetooth controllers (a TV has no keyboard: a remote's OK button is the tap browsers want before sound plays)
   Pads.init(); Pads.note = (big, small = '') => toast(big, small, 2600); Pads.mode = () => mode;
@@ -824,6 +825,11 @@ async function boot() {
     if (Input.consume('camView')) { camView = (camView + 1) % CAM_VIEWS.length; toast(CAM_VIEWS[camView].name, '', 900); }
     maneMode = Math.max(0, maneMode - dt);
     mane.glow!.visible = maneMode > 0;
+    // on foot a left click is the trigger (and the cursor the aim); aimed in, the mouse turns the camera
+    Input.clickFire = mode === 'foot' && !wheelOpen && !jack && downT <= 0;
+    Input.freeLook = mode === 'foot' && scope > 0.3;
+    const cur_ = Input.clickFire && wpn >= 0 && !Input.touch ? 'crosshair' : '';
+    if (renderer.domElement.style.cursor !== cur_) renderer.domElement.style.cursor = cur_;
 
     const near = (x: number, z: number, r: number) => Math.hypot(P.x - x, P.z - z) < r;
     let prompt = '';
@@ -880,7 +886,7 @@ async function boot() {
       P.x += P.vx * dt; P.z += P.vz * dt;
       // run over: thrown along the way the car was going, sliding to a stop once he's down
       if (downT > 0) { P.x += downV.x * dt; P.z += downV.z * dt; const k = Math.exp(-dt * (P.grounded && downT < DOWN - 0.2 ? 5 : 0.3)); downV.x *= k; downV.z *= k; }
-      if (aiming) { let d = (softYaw ?? Math.atan2(fx, fz)) - P.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; P.yaw += d * Math.min(1, dt * 16); }
+      if (aiming) { let d = (softYaw ?? aimYaw ?? Math.atan2(fx, fz)) - P.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; P.yaw += d * Math.min(1, dt * 16); }
       else if (mag > 0.05 && pivotT <= 0) {
         // he faces where he's going: the stick when he's slow, his momentum once he's moving
         const want = Math.atan2(P.vx + mx * 2, P.vz + mz * 2);
@@ -3662,6 +3668,33 @@ async function boot() {
   // soft aim: the stream blasters pick whoever's nearest the line Mane's pointing down (a narrow cone, a little
   // wider on a phone) and the shot is thrown to land on them, arc and all, instead of flying off past
   let soft: { x: number; y: number; z: number } | null = null, softYaw: number | null = null;
+  // free aim (GTA style): the shot doesn't have to go down the camera's line. On a phone, sliding a thumb off FIRE
+  // points it that way (relative to the camera, like the move stick); on a computer it goes at the mouse cursor (the
+  // point under it at chest height, so it carries just that far). With neither, the camera's line as before; a
+  // controller's right stick turns the camera, so it aims that way. Soft aim then looks for someone along the new line.
+  let aimYaw: number | null = null;
+  const aimRay = new THREE.Raycaster(), aimNdc = new THREE.Vector2();
+  function freeAim(): { fx: number; fz: number; d: number; y: number } | null {
+    if (Input.aimOn) {
+      const { fx, fz } = camForward(), rx = -fz, rz = fx;
+      const x = fx * Input.aimY + rx * Input.aimX, z = fz * Input.aimY + rz * Input.aimX, l = Math.hypot(x, z);
+      return l > 0.05 ? { fx: x / l, fz: z / l, d: 0, y: 0 } : null;
+    }
+    if (!Input.mouseAim()) return null;
+    const r = renderer.domElement.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    aimNdc.set((Input.mx - r.left) / r.width * 2 - 1, -((Input.my - r.top) / r.height) * 2 + 1);
+    aimRay.setFromCamera(aimNdc, camera);
+    const o = aimRay.ray.origin, v = aimRay.ray.direction, py = P.y + 1;
+    const t = v.y < -0.005 ? (py - o.y) / v.y : -1;
+    if (t > 0 && t < 300) {
+      const x = o.x + v.x * t - P.x, z = o.z + v.z * t - P.z, d = Math.hypot(x, z);
+      if (d > 1.2) return { fx: x / d, fz: z / d, d, y: py };
+    }
+    // over the sky, or right on Mane: the way the cursor's pointing, as far as the shot carries
+    const l = Math.hypot(v.x, v.z) || 1;
+    return { fx: v.x / l, fz: v.z / l, d: 0, y: 0 };
+  }
   function softTarget(range: number, fx: number, fz: number) {
     const cone = Input.touch ? 0.93 : 0.96;
     let best: { x: number; y: number; z: number } | null = null, bs = -1;
@@ -3796,13 +3829,24 @@ async function boot() {
     fireT -= dt;
     aimT = Math.max(0, aimT - dt);
     let { fx, fz } = camForward();
-    const rx = -Math.cos(P.yaw), rz = Math.sin(P.yaw);
-    const hs = FOREGRIP[b.kind] ? 0.13 : 0.36; // the long ones are held in to the middle of the chest
-    const mx = P.x + Math.sin(P.yaw) * 0.75 + rx * hs, mz = P.z + Math.cos(P.yaw) * 0.75 + rz * hs, my = P.y + 0.95;
     let up = 0.1 + (0.3 - camPitch) * 0.5;
     // the stream blasters: thrown at whoever's on the line (see softTarget), with the drop worked out
     const SOFT: Partial<Record<string, [number, number]>> = { drizzler: [24, 22], spritzer: [22, 20], triple: [21, 19], sprinkler: [18, 13], pack: [11, 7] };
     const sv = SOFT[b.kind];
+    // free aim (see freeAim): every blaster but the bat and the two scoped ones (those aim down the camera, so on a
+    // phone sliding off FIRE turns the camera instead)
+    const scoped = b.kind === 'storm' || b.kind === 'cannon';
+    const fa = b.kind !== 'slugger' && !scoped ? freeAim() : null;
+    if (fa) {
+      fx = fa.fx; fz = fa.fz; aimYaw = Math.atan2(fx, fz);
+      if (fa.d) { const ed = Math.min(fa.d, sv ? sv[1] : 24), v = sv ? sv[0] : 24; up = Math.max(-0.4, Math.min(0.6, (fa.y - P.y - 0.95) / ed + 4.9 * ed / (v * v))); }
+    } else if (pressed || (!held && aimT <= 0)) aimYaw = null;
+    if (scoped && Input.aimOn) { Input.camDX += Input.aimX * 420 * dt; Input.camDY -= Input.aimY * 260 * dt; Input.lastDrag = performance.now(); }
+    // the muzzle: in his hand, out the way he's shooting (he may still be turning to face it)
+    const fy = aimYaw ?? P.yaw;
+    const rx = -Math.cos(fy), rz = Math.sin(fy);
+    const hs = FOREGRIP[b.kind] ? 0.13 : 0.36; // the long ones are held in to the middle of the chest
+    const mx = P.x + Math.sin(fy) * 0.75 + rx * hs, mz = P.z + Math.cos(fy) * 0.75 + rz * hs, my = P.y + 0.95;
     soft = sv && (held || aimT > 0) ? softTarget(sv[1], fx, fz) : null;
     softYaw = null;
     if (soft && sv) {
