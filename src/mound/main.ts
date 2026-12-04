@@ -1113,7 +1113,6 @@ async function boot() {
       }
       // R3 on a controller: start the ride's job (a fare, the shuttle, the ice cream chime) without honking
       if (Input.consume('job') && !rideHorn(cur)) toast('NO JOB FOR THIS RIDE', 'TAXIS, THE GATE SHUTTLE, THE ICE CREAM TRUCK AND THE RC VAN HAVE ONE', 1800);
-      if (cur.sirenOn && cur.lights) flash(cur.lights, true, now);
       // drive-by soaking: hold LOOK left or right to lean out the window, FIRE to spray. No look: over the hood.
       const look = mode !== 'car' || isTwo(cur.model.style.kind) ? 0 : Input.isDown('lookL') ? -1 : Input.isDown('lookR') ? 1 : 0;
       driveLook = look;
@@ -1207,7 +1206,8 @@ async function boot() {
     if (realTraffic) {
       // people walk around the cars that aren't traffic: yours (unless you're driving it at them), the parked ones, the police
       realTraffic.solids.length = 0;
-      for (const v of vehicles) if (v.model.root.visible && !(v === cur && mode === 'car' && Math.abs(v.v) > 2)) { const [hl, hw] = footprint(v.model); realTraffic.solids.push({ x: v.x, z: v.z, yaw: v.yaw, hl, hw }); }
+      // (the trolley always counts, even with Mane riding it: it drives itself and nobody walks through it)
+      for (const v of vehicles) if (v.model.root.visible && (v === trolley || !(v === cur && mode === 'car' && Math.abs(v.v) > 2))) { const [hl, hw] = footprint(v.model); realTraffic.solids.push({ x: v.x, z: v.z, yaw: v.yaw, hl, hw }); }
       for (const u of heat.units) if (Math.abs(u.v) < 2) { const [hl, hw] = footprint(u.model); realTraffic.solids.push({ x: u.x, z: u.z, yaw: u.yaw, hl, hw }); }
       // a train at a crossing: the street waits (one up on a bridge overhead doesn't count)
       if (trains) for (const c of trains.cars) if (c.low) realTraffic.solids.push({ x: c.x, z: c.z, yaw: c.yaw, hl: c.len / 2 + 0.6, hw: c.w / 2 });
@@ -1218,6 +1218,8 @@ async function boot() {
       // the police units are sirens too: traffic pulls over for them the same as for the engine and the medics, so they
       // don't drive the middle of the street straight through cars in both lanes
       [...services.sirens, ...heat.units.filter((u) => !u.parked && !u.leave && Math.abs(u.v) > 3).map((u) => ({ x: u.x, z: u.z, yaw: u.yaw })), ...(mode === 'car' && cur.sirenOn ? [{ x: cur.x, z: cur.z, yaw: cur.yaw }] : [])]);
+    // the light bar on any ride with its sirens on (Mane's, or one he left running) flashes; off, it goes dark
+    for (const v of vehicles) if (v.sirenOn && v.lights) flash(v.lights, true, now);
     carHits(now);
     carHitsMane(now);
     streetStep(dt, now);
@@ -2998,16 +3000,37 @@ async function boot() {
     else {
       const next = tro.dir > 0 ? tro.stops.find((q) => q > tro.s + 0.5) ?? tro.L : [...tro.stops].reverse().find((q) => q < tro.s - 0.5) ?? 0;
       const d = Math.abs(next - tro.s);
-      // somebody in the way (you, a car): it waits
-      // (it only waits on traffic going its way; oncoming cars wait for it, so the two never stand off)
-      const fx = Math.sin(trolley.yaw), fz = Math.cos(trolley.yaw);
-      const ahead = (x: number, z: number, lat = 2.2) => { const dx = x - trolley!.x, dz = z - trolley!.z, f = dx * fx + dz * fz; return f > 0 && f < 10 && Math.abs(dx * fz - dz * fx) < lat; };
-      const blocked = (mode === 'foot' && ahead(P.x, P.z)) || (mode === 'car' && cur !== trolley && ahead(cur.x, cur.z))
-        || traffic.cars.some((c) => Math.sin(c.yaw) * fx + Math.cos(c.yaw) * fz > 0.5 && ahead(c.x, c.z, 1.6))
-        // and it stops for people: anybody standing or crossing on the track, and the police
-        || traffic.peds.some((p) => p.rig.root.visible && p.down <= 0 && ahead(p.x, p.z, 1.9))
-        || heat.officers.some((o) => o.down <= 0 && ahead(o.x, o.z, 1.9));
-      const person = traffic.peds.some((p) => p.rig.root.visible && p.down <= 0 && ahead(p.x, p.z, 1.9));
+      // somebody in the way (you, a car, a cruiser, a parked ride, people, the police): it waits. Everything is
+      // measured body to body: the trolley's own nose to the near edge of whatever is in front of it, across the
+      // trolley's whole width, so a car crossing the track at an angle counts the moment any part of it is in the way
+      const fx = Math.sin(trolley.yaw), fz = Math.cos(trolley.yaw), [thl, thw] = footprint(trolley.model);
+      const inPath = (x: number, z: number, along: number, across: number, gap: number) => {
+        const dx = x - trolley!.x, dz = z - trolley!.z, f = dx * fx + dz * fz;
+        return f + along > thl - 0.3 && f - thl - along < gap && Math.abs(dx * fz - dz * fx) < thw + across; // (alongside it doesn't count)
+      };
+      const boxIn = (x: number, z: number, yaw: number, m: Parameters<typeof footprint>[0], gap: number) => {
+        const [l, w] = footprint(m), ca = Math.abs(Math.sin(yaw) * fx + Math.cos(yaw) * fz), sa = Math.sqrt(Math.max(0, 1 - ca * ca));
+        return inPath(x, z, l * ca + w * sa, l * sa + w * ca, gap);
+      };
+      const ped = (p: Ped, gap: number) => p.rig.root.visible && inPath(p.x, p.z, 0.4, 0.55, gap);
+      const anyIn = (gap: number) => (mode === 'foot' && inPath(P.x, P.z, 0.4, 0.55, gap)) || (mode === 'board' && inPath(sk.x, sk.z, 0.6, 0.55, gap))
+        || (mode === 'car' && cur !== trolley && boxIn(cur.x, cur.z, cur.yaw, cur.model, gap))
+        // anything parked on the track (your ride, left there), and the cruisers
+        || vehicles.some((v) => v !== trolley && !(mode === 'car' && v === cur) && v.model.root.visible && boxIn(v.x, v.z, v.yaw, v.model, gap))
+        || heat.units.some((u) => boxIn(u.x, u.z, u.yaw, u.model, gap))
+        // traffic whichever way it's headed: crossing at a junction, or coming the other way down the track (an
+        // oncoming car blocked by the trolley turns around after a few seconds, so the two never stand off for good)
+        || traffic.cars.some((c) => boxIn(c.x, c.z, c.yaw, c.model, gap))
+        // and it stops for people: anybody standing, crossing or lying on the track, and the police
+        || traffic.peds.some((p) => ped(p, gap))
+        || heat.officers.some((o) => inPath(o.x, o.z, 0.4, 0.55, gap)) || crews.who.some((w) => inPath(w.x, w.z, 0.4, 0.55, gap));
+      // (it looks further ahead the faster it's going: far enough to stop short at its usual braking)
+      const look = Math.max(4.8, tro.v * tro.v / 10 + 1.8);
+      const blocked = anyIn(look);
+      // right up against something: it never rolls into it, however long it has been waiting
+      const touching = blocked && anyIn(0.6);
+      const person = traffic.peds.some((p) => ped(p, look)) || heat.officers.some((o) => inPath(o.x, o.z, 0.4, 0.55, look)) || crews.who.some((w) => inPath(w.x, w.z, 0.4, 0.55, look))
+        || (mode === 'foot' && inPath(P.x, P.z, 0.4, 0.55, look)) || (mode === 'board' && inPath(sk.x, sk.z, 0.6, 0.55, look));
       // a car that won't move gets a bell and then it creeps on through
       tro.held = blocked ? tro.held + dt : 0;
       if (tro.held > 8 && tro.held - dt <= 8) Sound.sfx('ding', 0.4, 1.1);
@@ -3028,8 +3051,16 @@ async function boot() {
         p.x += fz * ss * k; p.z -= fx * ss * k; p.yaw = Math.atan2(fz * ss, -fx * ss); p.rig.root.rotation.y = p.yaw;
         p.rig.root.position.x = p.x; p.rig.root.position.z = p.z;
       }
+      // the crews step off it too (somebody hanging out on the rails would hold it there for good otherwise)
+      for (const w of crews.who) {
+        const dx = w.x - trolley.x, dz = w.z - trolley.z, f = dx * fx + dz * fz, sd = dx * fz - dz * fx;
+        if (f < 0 || f > 22 || Math.abs(sd) > 2.4) continue;
+        clearing = true;
+        const ss = Math.sign(sd) || 1, k = 3 * dt;
+        w.x += fz * ss * k; w.z -= fx * ss * k; w.rig.root.position.x = w.x; w.rig.root.position.z = w.z;
+      }
       if (clearing && performance.now() > troBell) { troBell = performance.now() + 3500; Sound.sfx('ding', riding ? 0.4 : 0.25, 1.15); }
-      const want = blocked && (tro.held < 8 || person) ? 0 : Math.min(tro.held > 8 ? 3 : 8, Math.max(1.2, d * 0.45));
+      const want = touching || (blocked && (tro.held < 8 || person)) ? 0 : Math.min(tro.held > 8 ? 3 : 8, Math.max(1.2, d * 0.45));
       tro.v += Math.max(-6 * dt, Math.min(2 * dt, want - tro.v));
       const step = tro.v * dt;
       if (step >= d) {
@@ -3045,6 +3076,17 @@ async function boot() {
     tro.yaw += dy * Math.min(1, dt * 4);
     trolley.x = at.x; trolley.z = at.z; trolley.yaw = tro.yaw + (tro.dir < 0 ? Math.PI : 0); trolley.y = 0; trolley.v = tro.v; trolley.pitch = 0; trolley.roll = 0;
     for (const w of trolley.model.wheels) w.rotation.x += tro.v * dt / 0.36;
+    // its body is solid: nobody ends up inside it (riders are in the car, not out on the street). The people, the crews
+    // and the police on foot go out the nearer side; a cruiser nosed into it is pushed clear. Traffic cars and people walking
+    // are kept out by the street itself (it's always one of realTraffic's solids), this catches the rest
+    for (const p of traffic.peds) if (p.rig.root.visible && (p.x - trolley.x) ** 2 + (p.z - trolley.z) ** 2 < 64) {
+      const ox = p.x, oz = p.z; pushOut(p, trolley.x, trolley.z, trolley.yaw, 0.36, trolley.model);
+      if (p.x !== ox || p.z !== oz) { C.resolve(p, 0.32); p.rig.root.position.x = p.x; p.rig.root.position.z = p.z; }
+    }
+    for (const o of heat.officers) if ((o.x - trolley.x) ** 2 + (o.z - trolley.z) ** 2 < 64) pushOut(o, trolley.x, trolley.z, trolley.yaw, 0.4, trolley.model);
+    // the crews too (they walk their own corners, outside the traffic's people, so nothing else keeps them out of it)
+    for (const w of crews.who) if ((w.x - trolley.x) ** 2 + (w.z - trolley.z) ** 2 < 64) { const ox = w.x, oz = w.z; pushOut(w, trolley.x, trolley.z, trolley.yaw, 0.4, trolley.model); if (w.x !== ox || w.z !== oz) { C.resolve(w, 0.4); w.rig.root.position.x = w.x; w.rig.root.position.z = w.z; } }
+    for (const u of heat.units) if ((u.x - trolley.x) ** 2 + (u.z - trolley.z) ** 2 < 100) pushOut(u, trolley.x, trolley.z, trolley.yaw, footprint(u.model)[1], trolley.model);
     if (!troTag) { troTag = makeTag('MAIN LINE TROLLEY · RIDE IT', '#bfffc8'); scene.add(troTag); }
     troTag.position.set(trolley.x, 4.4, trolley.z); troTag.visible = !riding && tro.wait > 0;
     if (riding) { $('obj').textContent = `MAIN LINE TROLLEY · ${tro.wait > 0 ? 'AT THE STOP · GET OFF HERE' : 'NEXT STOP AHEAD'}`; Sound.engine(true, tro.v / 30, 0.2); $('mph').textContent = String(Math.round(tro.v * 2.237)); }
@@ -4785,14 +4827,21 @@ async function boot() {
     // up on the I-40 bridge: the parapets, the median and the barricades at the Arkansas end
     if (REAL && !boat && bridgeKeep(car, cLift, { x: ox, z: oz })) { hit = true; side = Math.max(side, 0.9); }
     // other cars: two circles each, front and back
-    const circles = (x: number, z: number, yaw: number) => [[x + Math.sin(yaw) * 1.4, z + Math.cos(yaw) * 1.4], [x - Math.sin(yaw) * 1.4, z - Math.cos(yaw) * 1.4]];
+    // (a long one, the trolley, the bus, a parked semi, gets a row of them down its whole length, so its middle and its
+    // ends are as solid as a sedan's)
+    const circles = (x: number, z: number, yaw: number, len = 0) => {
+      if (len <= 6) return [[x + Math.sin(yaw) * 1.4, z + Math.cos(yaw) * 1.4], [x - Math.sin(yaw) * 1.4, z - Math.cos(yaw) * 1.4]];
+      const half = len / 2 - 1, n = Math.ceil(half * 2 / 1.6), out: number[][] = [];
+      for (let i = 0; i <= n; i++) { const s = -half + half * 2 * i / n; out.push([x + Math.sin(yaw) * s, z + Math.cos(yaw) * s]); }
+      return out;
+    };
     const mine = () => circles(car.x, car.z, car.yaw);
-    const bump = (ox2: number, oz2: number, oyaw: number, onHit: () => void, other?: Omit<Contact, 'nx' | 'nz' | 's' | 'os'>) => {
-      if (car.y > 1.4 || Math.hypot(car.x - ox2, car.z - oz2) > 7) return;
+    const bump = (ox2: number, oz2: number, oyaw: number, onHit: () => void, other?: Omit<Contact, 'nx' | 'nz' | 's' | 'os'>, len = 0) => {
+      if (car.y > 1.4 || Math.hypot(car.x - ox2, car.z - oz2) > 7 + Math.max(0, len / 2 - 2.4)) return;
       let k = 0;
-      for (const [ax, az] of mine()) { let j = 0; for (const [bx, bz] of circles(ox2, oz2, oyaw)) {
+      for (const [ax, az] of mine()) { let j = 0; for (const [bx, bz] of circles(ox2, oz2, oyaw, len)) {
         const dx = ax - bx, dz = az - bz, d = Math.hypot(dx, dz);
-        if (d < 2.05 && d > 0.01) { car.x += (dx / d) * (2.05 - d); car.z += (dz / d) * (2.05 - d); hit = true; onHit(); if (other) contacts.push({ nx: dx / d, nz: dz / d, s: k ? -1.4 : 1.4, os: j ? -1.4 : 1.4, ...other }); }
+        if (d < 2.05 && d > 0.01) { car.x += (dx / d) * (2.05 - d); car.z += (dz / d) * (2.05 - d); hit = true; onHit(); if (other) contacts.push({ nx: dx / d, nz: dz / d, s: k ? -1.4 : 1.4, os: (bx - ox2) * Math.sin(oyaw) + (bz - oz2) * Math.cos(oyaw), ...other }); }
         j++;
       } k++; }
     };
@@ -4825,7 +4874,8 @@ async function boot() {
     for (const u of heat.units) bump(u.x, u.z, u.yaw, () => { if (hard && !u.leave && performance.now() > rammed) { rammed = performance.now() + 1500; addHeat(3); say('OFFICER', 'THAT\'S A CITY VEHICLE!', () => new THREE.Vector3(u.x, 2.6, u.z), 1600); } u.v *= 0.3; },
       { mass: 1.3, oyaw: u.yaw, vx: Math.sin(u.yaw) * u.v, vz: Math.cos(u.yaw) * u.v });
     for (const v of vehicles) if (v !== car && v.model.root.visible) bump(v.x, v.z, v.yaw, () => { v.roll = 0.04; },
-      { mass: feelOf(v.model).mass, oyaw: v.yaw, vx: 0, vz: 0, shove: (dvx, dvz, w) => shoveParked(v, dvx, dvz, w) });
+      v === trolley ? { mass: 6, oyaw: v.yaw, vx: Math.sin(v.yaw) * v.v, vz: Math.cos(v.yaw) * v.v } // it's on rails: you bounce off, it doesn't budge
+        : { mass: feelOf(v.model).mass, oyaw: v.yaw, vx: 0, vz: 0, shove: (dvx, dvz, w) => shoveParked(v, dvx, dvz, w) }, v.model.length);
     clampMap(car);
     // boats stay in the pond (and off the dock); everything else stays out of it
     if (boat) {
