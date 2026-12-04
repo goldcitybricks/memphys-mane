@@ -30,7 +30,7 @@ Pointers, not prose. Find the system here, open only those files. Line numbers a
 **Heat / wanted / police**
 - `heat.ts`: `Heat` class (`add`, `drop`, `spawn`, `roadblock`, `update`, `stepOfficer`, `drive`), `route`/`nearestRoad` (police routing), `HEAT_MAX`, `HEAT_TITLES`.
 - Siren vehicles (police units + `city.ts` fire/EMS trucks) share `alongPath` (follow the route's line) and `giveWay` (brake/ease around traffic) in heat.ts; routes from `RealTraffic.path(..., yaw)` keep the way they're facing. Police count as sirens for traffic (main.ts `traffic.update`). Test: `node tools/mound/check-responders.mjs [sec] [--drive] [--fps=30|uneven]` (uses `?dev` `ff`/`heatU`/`services`).
-- main.ts: `addHeat` ~1630, `writtenUp`, `startBust`/`bustStep` (arrest) ~1660, `startDry`/`dryStep` (DEHYDRATED respawn) ~1767, `heatHud`/`heatStep` ~1875, `takeCruiser` ~4182, respawn spots "where you come to" ~1335.
+- main.ts: `addHeat` ~1630, `writtenUp`, `startBust`/`bustStep` (arrest; in a car `pullStep` hauls him out first) ~1690, `startDry`/`dryStep` (DEHYDRATED respawn) ~1767, `heatHud`/`heatStep` ~1875, `takeCruiser` ~4182, respawn spots "where you come to" ~1335.
 
 **Traffic, vehicles, driving**
 - `realtraffic.ts`: cars + peds on the real OSM graph (`RealTraffic`: `path`, `navSpawn`, `curbSpot`, `nextRoad`, `separate`, wrecks). `traffic.ts`: classic-map traffic + `Ped`/`Car` types. `nav.ts`, `signals.ts` (real traffic lights), `potholes.ts`.

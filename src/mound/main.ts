@@ -22,7 +22,7 @@ import { PAD_HELP, Pads } from './pads';
 import { Sound } from './sound';
 import { jostle, Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { signTex as signTexture } from './textures';
-import { animateWalk, handOf, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, makeMane, makeOfficer, makePerson, makeTag, optimizeCar, setCarQuality, type CarModel, type CarStyle, type Rig } from './models';
+import { animateWalk, HAND_Y, handOf, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, makeMane, makeOfficer, makePerson, makeTag, optimizeCar, setCarQuality, type CarModel, type CarStyle, type Rig } from './models';
 import { loadAssets, SUN_DIR } from './assets';
 import { setLean } from './lean';
 import { setPaintScale } from './orangemound';
@@ -496,7 +496,9 @@ async function boot() {
   // blasters and the board
   // each one sits in Mane's closed right fist, the grip through the fingers (hands.ts, blasters.ts holdInHand)
   const handL = handOf(mane.armL), handR = handOf(mane.armR);
-  const guns = BLASTERS.map((b) => { const g = holdInHand(b.kind, makeBlaster(b.kind)); g.visible = false; handR.socket.add(g); return g; });
+  // tipL: how far the muzzle reaches down the arm past the fist (socket +z), so a long one held at his side can be
+  // tipped forward off the ground (Jack, 4 Dec 2026: they went through the pavement)
+  const guns = BLASTERS.map((b) => { const g = holdInHand(b.kind, makeBlaster(b.kind)); g.updateMatrixWorld(true); g.userData.tipL = Math.max(0, new THREE.Box3().setFromObject(g).max.z); g.visible = false; handR.socket.add(g); return g; });
   const moves = new ManeMoves();
   let fistL = false, fistR = false;
   // ?dev: a handle for testing poses and scenes from the console (freeze stops the clock but keeps posing)
@@ -1684,90 +1686,192 @@ async function boot() {
     say('OFFICER', 'Every drop counts, Mane. Go on now. And hydrate.', () => new THREE.Vector3(P.x + 1, 2.4, P.z), 3800);
     Sound.sfx('whiff', 0.6);
   }
-  // ---------- BUSTED: the arrest itself, before the cut to the station. Caught in a car: pulled out, cuffed against
-  // the cruiser, put in the back seat. Caught on foot: taken down flat, an officer over you with the cuffs
-  const bust = { on: false, t: 0, car: false, cop: null as Rig | null, own: false, cx: 0, cz: 0, cyaw: 0, cw: 1.9, cl: 4.8, x: 0, z: 0, yaw: 0, cam: 0, fadeAt: 0 };
+  // ---------- BUSTED: the arrest itself, before the cut to the station. Caught in a car (Jack, 4 Dec 2026): first an
+  // officer walks up to the door, yanks it open and hauls Mane out onto the pavement (off the seat, on a bike), then
+  // he's cuffed against his ride and walked to the cruiser's back door. Caught on foot: taken down flat, an officer
+  // kneeling beside him with the cuffs, far enough out that nobody goes through anybody
+  const PULL = 1.5;
+  const bust = {
+    on: false, t: 0, car: false, pre: 0, cop: null as Rig | null, own: false, x: 0, z: 0, y: 0, yaw: 0, cam: 0, fadeAt: 0,
+    // out = the way out of the ride's side he's cuffed on; to = the cruiser's back door he's walked to (if one's close)
+    ox: 1, oz: 0, door: false, dx: 0, dz: 0,
+    // the haul out: the ride, where he comes out from, whether its driver's door swings, where the officer walks up from
+    ride: null as Veh | null, two: false, swing: false, fx: 0, fy: 0, fz: 0, c0x: 0, c0z: 0,
+  };
   const bustEl = document.createElement('div');
   Object.assign(bustEl.style, { position: 'fixed', left: '0', right: '0', top: '12%', textAlign: 'center', pointerEvents: 'none', zIndex: '24', opacity: '0', transition: 'opacity 0.35s, transform 0.35s', transform: 'scale(1.6)' });
   bustEl.innerHTML = '<div style="font:italic 900 min(18vw,120px)/1 ui-monospace,Menlo,monospace;color:#f5c542;letter-spacing:4px;-webkit-text-stroke:3px #000;text-shadow:0 6px 0 #8a1a1a,0 10px 18px rgba(0,0,0,.6)">BUSTED</div><div class="bz" style="margin-top:12px;font:800 min(5vw,26px) ui-monospace,Menlo,monospace;color:#fff;-webkit-text-stroke:1px #000;letter-spacing:3px;text-shadow:0 3px 0 #000"></div>';
   document.body.appendChild(bustEl);
   function startBust() {
     if (bust.on) return;
-    bust.car = mode === 'car';
     const ride = mode === 'car' ? cur : null;
+    // a boat (or the RC car) has nobody to haul out by hand: that's the old cut, cuffed beside the unit
+    const pull = !!ride && !isBoat(ride.model.style.kind) && ride !== rc.car;
+    const px = P.x, pz = P.z;
     if (mode === 'car') exitCar(); if (mode === 'board') boardOff();
     if (wheelOpen) closeWheel(false);
     guns.forEach((g) => (g.visible = false)); pack.visible = false; scope = 0; scopeWant = 0;
-    // the cruiser it ends at: the nearest unit (or your own ride, if no unit is close)
+    // the cruiser it ends at: the nearest unit
     let unit: Unit | null = null, ud = 40;
-    for (const u of heat.units) { const d = Math.hypot(u.x - P.x, u.z - P.z); if (d < ud) { ud = d; unit = u; } }
-    const c = unit ?? ride;
-    if (c) { bust.cx = c.x; bust.cz = c.z; bust.cyaw = c.yaw; bust.cw = c.model.width; bust.cl = c.model.length; }
-    bust.car = bust.car && !!c;
+    for (const u of heat.units) { const d = Math.hypot(u.x - px, u.z - pz); if (d < ud) { ud = d; unit = u; } }
     // the officer: whoever's on you, or one who steps out of the unit
     let cop: Rig | null = null, od = 8;
     for (const o of heat.officers) { const d = Math.hypot(o.x - P.x, o.z - P.z); if (o.down <= 0 && d < od) { od = d; cop = o.rig; } }
     bust.own = !cop;
     if (!cop) { cop = makeOfficer(Math.floor(Math.random() * 9999)); scene.add(cop.root); }
     bust.cop = cop;
-    if (bust.car) {
-      // up against the side of the car, facing it
-      const sx = Math.cos(bust.cyaw), sz = -Math.sin(bust.cyaw), o = bust.cw / 2 + 0.45;
-      bust.x = bust.cx + sx * o; bust.z = bust.cz + sz * o; bust.yaw = Math.atan2(-sx, -sz);
+    bust.car = !!ride && (pull || !!unit); bust.pre = 0; bust.ride = null; bust.door = false; bust.y = 0;
+    const rearDoor = (c: { x: number; z: number; yaw: number; model: CarModel }) => {
+      const sx = Math.cos(c.yaw), sz = -Math.sin(c.yaw), fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+      return { x: c.x + sx * (c.model.width / 2 + 0.55) - fx * c.model.length * 0.15, z: c.z + sz * (c.model.width / 2 + 0.55) - fz * c.model.length * 0.15 };
+    };
+    if (pull) {
+      const v = ride!, two = isTwo(v.model.style.kind), [, hw] = footprint(v.model), fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
+      // exitCar put him on the clear side: that's the side he's hauled out of. He lands a step back from the door
+      // line so the open door doesn't sweep through him
+      const ox = P.x - v.x, oz = P.z - v.z, ol = Math.hypot(ox, oz) || 1;
+      bust.ox = ox / ol; bust.oz = oz / ol;
+      const side = bust.ox * fz - bust.oz * fx; // + = the driver's side (where the door is)
+      bust.swing = !two && side > 0.5;
+      bust.x = P.x - (two ? 0 : fx * 0.35); bust.z = P.z - (two ? 0 : fz * 0.35); bust.y = P.y;
+      bust.yaw = Math.atan2(-bust.ox, -bust.oz);
+      bust.ride = v; bust.two = two; bust.pre = PULL;
+      const seat = (v.model.root.userData.seat as number | undefined) ?? 0.8;
+      if (two) { bust.fx = v.x - fx * 0.2; bust.fz = v.z - fz * 0.2; bust.fy = v.y + seat - 0.42; }
+      else { bust.fx = v.x + bust.ox * Math.max(0, hw - 0.35); bust.fz = v.z + bust.oz * Math.max(0, hw - 0.35); bust.fy = v.y + 0.25; }
+      // the officer walks up from wherever he is (if he's close), else from behind the ride
+      const sx = bust.x + bust.ox * 0.8, sz = bust.z + bust.oz * 0.8;
+      const cr = cop.root.position;
+      if (!bust.own && Math.hypot(cr.x - sx, cr.z - sz) < 4) { bust.c0x = cr.x; bust.c0z = cr.z; }
+      else { bust.c0x = sx - fx * 2.4; bust.c0z = sz - fz * 2.4; }
+      if (unit) { const d = rearDoor(unit); if (Math.hypot(d.x - bust.x, d.z - bust.z) < 16) { bust.door = true; bust.dx = d.x; bust.dz = d.z; } }
+      mane.root.visible = two;
+    } else if (bust.car) {
+      // up against the side of the unit, facing it, then into its back seat
+      const u = unit!, sx = Math.cos(u.yaw), sz = -Math.sin(u.yaw), o = u.model.width / 2 + 0.45;
+      bust.ox = sx; bust.oz = sz;
+      bust.x = u.x + sx * o; bust.z = u.z + sz * o; bust.yaw = Math.atan2(-sx, -sz);
+      const d = rearDoor(u); bust.door = true; bust.dx = d.x; bust.dz = d.z;
     } else { bust.x = P.x; bust.z = P.z; bust.yaw = P.yaw; }
-    P.x = bust.x; P.z = bust.z; P.y = 0; P.vy = 0; P.yaw = bust.yaw;
+    P.x = bust.x; P.z = bust.z; P.y = bust.y; P.vy = 0; P.yaw = bust.yaw;
+    if (pull) { P.x = bust.fx; P.z = bust.fz; }
     bust.on = true; bust.t = 0; bust.cam = camYaw;
     ($('prompt') as HTMLElement).style.display = 'none';
     (bustEl.querySelector('.bz') as HTMLElement).textContent = `${zoneHere(P.x, P.z)} · HEAT ${heat.level}`;
     Sound.sfx('horn', 0.4, 0.6); Sound.engine(false);
-    say('OFFICER', bust.car ? ['STEP OUT OF THE VEHICLE!', 'HANDS ON THE CAR, MANE!', 'END OF THE ROAD, CAN MAN.'][Math.floor(Math.random() * 3)] : ['ON THE GROUND! NOW!', 'GOTCHA! STAY DOWN!', 'YOU HAVE THE RIGHT TO STAY HYDRATED.'][Math.floor(Math.random() * 3)], () => new THREE.Vector3(P.x, 2.6, P.z), 2200);
+    say('OFFICER', bust.car ? ['STEP OUT OF THE VEHICLE!', 'OUT OF THE CAR, MANE!', 'END OF THE ROAD, CAN MAN.'][Math.floor(Math.random() * 3)] : ['ON THE GROUND! NOW!', 'GOTCHA! STAY DOWN!', 'YOU HAVE THE RIGHT TO STAY HYDRATED.'][Math.floor(Math.random() * 3)], () => new THREE.Vector3(P.x, 2.6, P.z), 2200);
   }
+  // the haul out of the ride (t from 0 to PULL): the officer walks up (to 0.45 s), the door swings open, he reaches
+  // in (0.5-0.75), hauls Mane out in an arc onto his feet facing the ride (0.75-1.2), the door slams, the cuffs pose
+  function pullStep(t: number, cop: Rig) {
+    const v = bust.ride!, ox = bust.ox, oz = bust.oz;
+    const sx = bust.x + ox * 0.8, sz = bust.z + oz * 0.8, faceCar = Math.atan2(-ox, -oz);
+    const cl = (a: number) => Math.max(0, Math.min(1, a));
+    const walk = cl(t / 0.45), reachK = cl((t - 0.5) / 0.25), haul = cl((t - 0.75) / 0.45), settle = cl((t - 1.2) / 0.3);
+    // the officer
+    const cx = bust.c0x + (sx - bust.c0x) * walk, cz = bust.c0z + (sz - bust.c0z) * walk;
+    const yaw = walk < 1 ? Math.atan2(sx - bust.c0x, sz - bust.c0z) : faceCar;
+    for (const l of [cop.legL, cop.legR, cop.armL, cop.armR]) l.rotation.set(0, 0, l.userData.rz ?? 0);
+    cop.body.rotation.set(0, 0, 0); cop.body.position.y = 0;
+    if (walk < 1) animateWalk(cop, t * 12, 0.6, 0.05);
+    else {
+      const he = haul * haul * (3 - 2 * haul);
+      const arm = haul > 0 ? -1.5 + he * 2.2 : -1.5 * reachK;
+      const arms = settle > 0 ? arm + (-1.0 - arm) * settle : arm;
+      cop.armL.rotation.x = arms; cop.armR.rotation.x = arms;
+      cop.body.rotation.x = settle > 0 ? 0 : 0.22 * reachK - 0.4 * he;
+      cop.legL.rotation.x = -0.3 * he * (1 - settle); cop.legR.rotation.x = 0.25 * he * (1 - settle);
+    }
+    // the door
+    if (bust.swing) { v.door.visible = true; v.door.rotation.y = -1.25 * cl((t - 0.35) / 0.18) * (1 - cl((t - 1.25) / 0.12)); if (t > 1.37) v.door.visible = false; }
+    if (t > 0.35 && t - frameDt <= 0.35 && bust.swing) Sound.sfx('clang', 0.3, 1.2);
+    if (t > 1.25 && t - frameDt <= 1.25 && bust.swing) Sound.sfx('clang', 0.4, 0.8);
+    // Mane: sat in the seat (in sight on a bike), then out in an arc, turning round to face the ride
+    for (const l of [mane.legL, mane.legR, mane.armL, mane.armR]) l.rotation.set(0, 0, l.userData.rz ?? 0);
+    const e = haul * haul * (3 - 2 * haul);
+    if (haul <= 0) {
+      mane.root.visible = bust.two;
+      P.x = bust.fx; P.z = bust.fz;
+      mane.root.position.set(P.x, bust.fy, P.z); mane.root.rotation.set(0, v.yaw, 0);
+      mane.body.rotation.set(0, 0, 0); mane.body.position.y = 0;
+      mane.legL.rotation.x = mane.legR.rotation.x = -1.3; mane.armL.rotation.x = mane.armR.rotation.x = -1.2 + reachK * 0.6;
+    } else {
+      mane.root.visible = true;
+      if (!mane.root.userData.hauled) { mane.root.userData.hauled = true; Sound.sfx('whiff', 0.55, 0.8); say('MANE', ['HEY! WATCH THE LABEL!', 'EASY! I BRUISE!', 'I WAS PARKING!', 'OKAY OKAY OKAY!'][Math.floor(Math.random() * 4)], () => headPos(mane.root, 2), 1300); }
+      P.x = bust.fx + (bust.x - bust.fx) * e; P.z = bust.fz + (bust.z - bust.fz) * e;
+      const y = bust.fy + (bust.y - bust.fy) * e + Math.sin(e * Math.PI) * 0.55;
+      // from facing along the ride round to facing it, the short way
+      let dy = faceCar - v.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      mane.root.position.set(P.x, y, P.z); mane.root.rotation.set(0, v.yaw + dy * e, 0);
+      mane.body.rotation.set(-Math.sin(e * Math.PI) * 0.5 + settle * 0.3, 0, 0); mane.body.position.y = 0;
+      mane.legL.rotation.x = -1.3 * (1 - e) + Math.sin(e * Math.PI) * 0.5; mane.legR.rotation.x = -1.3 * (1 - e) - Math.sin(e * Math.PI) * 0.4;
+      mane.armL.rotation.x = mane.armR.rotation.x = -0.6 - Math.sin(e * Math.PI) * 1.2 + settle * 1.35;
+      if (haul >= 1 && !mane.root.userData.landed) { mane.root.userData.landed = true; Sound.sfx('land', 0.5, 0.8); shake = Math.max(shake, 0.15); }
+    }
+    cop.root.position.set(cx, bust.y, cz); cop.root.rotation.set(0, yaw, 0);
+  }
+  let frameDt = 0;
   function bustStep(dt: number, now: number) {
-    bust.t += dt;
-    const t = bust.t, cop = bust.cop!;
+    bust.t += dt; frameDt = dt;
+    const t = bust.t, cop = bust.cop!, tp = t - bust.pre;
     heatHud(now);
     for (const u of heat.units) { u.lights[0].color.set(Math.floor(now / 160) % 2 ? '#ff2a2a' : '#300808'); u.lights[1].color.set(Math.floor(now / 160) % 2 ? '#081030' : '#2a6aff'); }
-    const fx = Math.sin(bust.yaw), fz = Math.cos(bust.yaw);
-    mane.root.rotation.set(0, bust.yaw, 0);
-    for (const l of [mane.legL, mane.legR, mane.armL, mane.armR]) l.rotation.set(0, 0, l.userData.rz ?? 0);
-    // hands behind the back
-    mane.armL.rotation.x = mane.armR.rotation.x = 0.75; mane.armL.rotation.z = (mane.armL.userData.rz ?? 0) + 0.35; mane.armR.rotation.z = (mane.armR.userData.rz ?? 0) - 0.35;
-    let copX: number, copZ: number, copYaw = bust.yaw;
-    if (bust.car) {
-      const sx = Math.cos(bust.cyaw), sz = -Math.sin(bust.cyaw), cfx = Math.sin(bust.cyaw), cfz = Math.cos(bust.cyaw);
-      // cuffed against the car, then walked back to the rear door and put in the back seat
-      const k = Math.max(0, Math.min(1, (t - 2.0) / 1.0));
-      const door = { x: bust.cx + sx * (bust.cw / 2 + 0.55) - cfx * bust.cl * 0.15, z: bust.cz + sz * (bust.cw / 2 + 0.55) - cfz * bust.cl * 0.15 };
-      P.x = bust.x + (door.x - bust.x) * k; P.z = bust.z + (door.z - bust.z) * k;
-      mane.body.rotation.set(k > 0 ? 0 : Math.min(0.4, t * 1.5), 0, 0); mane.body.position.y = 0;
-      if (k > 0 && k < 1) animateWalk(mane, t * 9, 0.5, 0.08);
-      mane.armL.rotation.x = mane.armR.rotation.x = 0.75;
-      mane.root.visible = t < 3.15;
-      copX = P.x + sx * 0.8; copZ = P.z + sz * 0.8; copYaw = Math.atan2(-sx, -sz);
-      cop.armR.rotation.x = -1.1; cop.armL.rotation.x = -0.9;
-      if (k > 0 && k < 1) animateWalk(cop, t * 9, 0.5, 0.04);
-    } else {
-      // taken down: flat on the ground, face first, an officer kneeling over with the cuffs
-      const k = Math.min(1, t / 0.35);
-      mane.body.rotation.set(k * Math.PI / 2, 0, 0); mane.body.position.y = k * 0.28;
-      copX = P.x - fz * 0.75 + fx * 0.6; copZ = P.z + fx * 0.75 + fz * 0.6; copYaw = Math.atan2(P.x + fx * 0.6 - copX, P.z + fz * 0.6 - copZ);
-      cop.body.position.y = -0.32; cop.legL.rotation.x = -1.4; cop.legR.rotation.x = 0.2; cop.armR.rotation.x = -0.9 - Math.sin(t * 7) * 0.15; cop.armL.rotation.x = -0.6;
+    if (tp < 0) pullStep(t, cop);
+    else {
+      const fx = Math.sin(bust.yaw), fz = Math.cos(bust.yaw);
+      mane.root.rotation.set(0, bust.yaw, 0);
+      for (const l of [mane.legL, mane.legR, mane.armL, mane.armR]) l.rotation.set(0, 0, l.userData.rz ?? 0);
+      cop.body.rotation.set(0, 0, 0);
+      if (bust.ride && bust.swing) { bust.ride.door.visible = false; bust.ride.door.rotation.y = 0; } // shut, even after a long frame
+      // hands behind the back
+      mane.armL.rotation.x = mane.armR.rotation.x = 0.75; mane.armL.rotation.z = (mane.armL.userData.rz ?? 0) + 0.35; mane.armR.rotation.z = (mane.armR.userData.rz ?? 0) - 0.35;
+      let copX: number, copZ: number, copYaw = bust.yaw;
+      if (bust.car) {
+        const ox = bust.ox, oz = bust.oz;
+        // cuffed against the car, then walked to the cruiser's back door and put in the back seat
+        let k = 0;
+        if (bust.door) { const L = Math.hypot(bust.dx - bust.x, bust.dz - bust.z); k = Math.max(0, Math.min(1, ((tp - 2.0) * 2.5) / Math.max(2.5, L))); }
+        P.x = bust.x + (bust.dx - bust.x) * k; P.z = bust.z + (bust.dz - bust.z) * k;
+        const walking = k > 0 && k < 1;
+        if (walking && Math.hypot(bust.dx - bust.x, bust.dz - bust.z) > 2) mane.root.rotation.set(0, Math.atan2(bust.dx - bust.x, bust.dz - bust.z), 0);
+        mane.body.rotation.set(k > 0 ? 0 : Math.min(0.4, tp * 1.5), 0, 0); mane.body.position.y = 0;
+        if (walking) animateWalk(mane, t * 9, 0.5, 0.08);
+        mane.armL.rotation.x = mane.armR.rotation.x = 0.75;
+        mane.root.visible = !(bust.door && k >= 1);
+        copX = P.x + ox * 0.8; copZ = P.z + oz * 0.8; copYaw = Math.atan2(-ox, -oz);
+        for (const l of [cop.legL, cop.legR, cop.armL, cop.armR]) l.rotation.set(0, 0, l.userData.rz ?? 0);
+        cop.armR.rotation.x = -1.1; cop.armL.rotation.x = -0.9;
+        if (walking) animateWalk(cop, t * 9, 0.5, 0.04);
+      } else {
+        // taken down: flat on the ground, face first. The officer kneels beside his middle, square on and far enough
+        // out that his knees and boots stay clear of the can (radius 0.33, lying 0.28 up), hands down on the label
+        const k = Math.min(1, tp / 0.35);
+        mane.body.rotation.set(k * Math.PI / 2, 0, 0); mane.body.position.y = k * 0.36;
+        const mx = P.x + fx * 0.75, mz = P.z + fz * 0.75; // the middle of the can, lying down
+        copX = mx - fz * 1.05; copZ = mz + fx * 1.05; copYaw = Math.atan2(mx - copX, mz - copZ);
+        for (const l of [cop.legL, cop.legR, cop.armL, cop.armR]) l.rotation.set(0, 0, l.userData.rz ?? 0);
+        // one knee down behind him, the other foot planted out front (short of the can)
+        cop.body.position.y = -0.32; cop.body.rotation.x = 0.3; cop.legL.rotation.x = 1.15; cop.legR.rotation.x = -0.45;
+        cop.armR.rotation.x = -1.05 - Math.sin(t * 7) * 0.12; cop.armL.rotation.x = -0.95;
+      }
+      cop.root.position.set(copX, bust.y, copZ); cop.root.rotation.set(0, copYaw, 0);
+      mane.root.position.set(P.x, bust.y, P.z);
     }
-    cop.root.position.set(copX, 0, copZ); cop.root.rotation.set(0, copYaw, 0);
-    mane.root.position.set(P.x, 0, P.z);
     // the title, then the cut to black
-    bustEl.style.opacity = t > 0.6 && t < 4.1 ? '1' : '0'; bustEl.style.transform = t > 0.6 ? 'scale(1)' : 'scale(1.6)';
-    if (t > 0.6 && t - dt <= 0.6) Sound.sfx('crash', 0.35, 0.6);
-    if (t > 3.6 && t - dt <= 3.6) { const f = $('fade'); f.textContent = ''; f.style.opacity = '1'; }
+    bustEl.style.opacity = tp > 0.6 && tp < 4.1 ? '1' : '0'; bustEl.style.transform = tp > 0.6 ? 'scale(1)' : 'scale(1.6)';
+    if (tp > 0.6 && tp - dt <= 0.6) Sound.sfx('crash', 0.35, 0.6);
+    if (tp > 3.6 && tp - dt <= 3.6) { const f = $('fade'); f.textContent = ''; f.style.opacity = '1'; }
     // the camera swings slowly around the arrest
     const ang = bust.cam + t * 0.32, dist = bust.car ? 6.5 : 5;
-    camPos.set(P.x + Math.sin(ang) * dist, bust.car ? 2.6 : 3.2, P.z + Math.cos(ang) * dist);
-    camera.position.copy(camPos); camera.lookAt(P.x, 0.9, P.z);
-    if (t > 4.2) {
+    camPos.set(P.x + Math.sin(ang) * dist, bust.y + (bust.car ? 2.6 : 3.2), P.z + Math.cos(ang) * dist);
+    camera.position.copy(camPos); camera.lookAt(P.x, bust.y + 0.9, P.z);
+    if (tp > 4.2) {
       bust.on = false;
       mane.root.visible = true; mane.body.rotation.set(0, 0, 0); mane.body.position.y = 0;
+      mane.root.userData.hauled = mane.root.userData.landed = undefined;
       for (const l of [mane.legL, mane.legR, mane.armL, mane.armR]) l.rotation.set(0, 0, l.userData.rz ?? 0);
-      cop.body.position.y = 0; for (const l of [cop.legL, cop.legR, cop.armL, cop.armR]) l.rotation.set(0, 0, l.userData.rz ?? 0);
+      cop.body.position.y = 0; cop.body.rotation.set(0, 0, 0); for (const l of [cop.legL, cop.legR, cop.armL, cop.armR]) l.rotation.set(0, 0, l.userData.rz ?? 0);
+      if (bust.ride) { bust.ride.door.visible = false; bust.ride.door.rotation.y = 0; bust.ride = null; }
       if (bust.own) scene.remove(cop.root);
       bust.cop = null;
       writtenUp();
@@ -4062,6 +4166,12 @@ async function boot() {
     if ((b.kind === 'balloon' || b.kind === 'bottle') && charge > 0) mane.armR.rotation.x = -1.2 + charge * 1.9;
     mane.armR.rotation.x -= rec * 0.5; mane.body.rotation.x -= rec * 0.09;
     if (drawT > 0) { const u = drawT / 0.28; mane.armR.rotation.x += (0.5 - mane.armR.rotation.x) * u * u; }
+    // held down at his side: a long one comes forward to a low carry, muzzle down and ahead, just enough that it
+    // stays clear of the ground (shoulder 0.93 up, the arm 0.47 to the fist, then tipL more down the same line)
+    if (b.kind !== 'slugger') {
+      const L = guns[wpn].userData.tipL as number, c = 0.83 / (-HAND_Y + L);
+      if (c < 1) mane.armR.rotation.x = Math.min(mane.armR.rotation.x, -Math.acos(c));
+    }
     guns.forEach((g, i) => (g.visible = i === wpn));
     pack.visible = b.kind === 'pack';
     // the bat rides on the shoulder and swings with both hands; the long blasters get the other hand under the barrel
@@ -4383,7 +4493,8 @@ async function boot() {
     // a full somersault in the air lands him on his back: keep the angle in one turn
     if (downLanded) downSpin = 0;
     mane.body.rotation.x = tilt;
-    mane.body.position.y = downLanded ? 0.14 * (-tilt / 1.45) : 0.3;
+    // on his back the can's axis is at the body's origin: up by its radius so none of him sinks into the ground
+    mane.body.position.y = downLanded ? 0.38 * Math.sin(-tilt) : 0.3;
     const sprawl = downLanded && downT > 0.55;
     mane.armL.rotation.x = sprawl ? -2.7 + Math.sin(e * 9) * 0.2 : -2.4; mane.armR.rotation.x = sprawl ? -2.7 - Math.sin(e * 9) * 0.2 : -2.4;
     mane.legL.rotation.x = sprawl ? -0.25 : -0.6; mane.legR.rotation.x = sprawl ? 0.1 : 0.4;
