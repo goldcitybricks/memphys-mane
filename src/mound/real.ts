@@ -35,6 +35,7 @@ import { lean } from './lean';
 import { Tiles, kitMats } from './kit';
 import { buildKitBlocks } from './kitblocks';
 import { BOUNDS } from './layout';
+import { waterShow } from './sunset';
 import { roofed, setCurb, groundY, nodeDeck, railDeck, railDug, railGround, roadDeck, settle, setupDecks, surfaceY } from './terrain';
 import * as T from './textures';
 import type { Assets, Surface } from './assets';
@@ -429,6 +430,8 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     leaf: new THREE.MeshStandardMaterial({ color: '#5a8a3a', roughness: 0.9, flatShading: true }),
     leaf2: new THREE.MeshStandardMaterial({ color: '#4a7a34', roughness: 0.9, flatShading: true }),
   };
+  // the 2027 look: the river and the lakes mirror the sunset and the moon (sunset.ts)
+  if (!OLD_LOOK) waterShow(M.water);
   M.asphalt.polygonOffset = true; M.asphalt.polygonOffsetFactor = -1; M.asphalt.polygonOffsetUnits = -1;
   const FAC = {
     brick: facade(A.surf.brick.color, 'brick', 11), brick2: facade(A.surf.brick.color, 'brick', 12),
