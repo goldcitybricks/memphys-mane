@@ -1,0 +1,59 @@
+{
+ "station": "chathaven",
+ "songs": [],
+ "ids": [
+  {
+   "text": "Chathaven. Ninety eight point nine. Conversations from the 901."
+  }
+ ],
+ "drops": [
+  {
+   "text": "Chathaven. Real people, real Memphis."
+  }
+ ],
+ "ads": [],
+ "talk": [
+  {
+   "title": "INTERVIEW 1",
+   "text": "Welcome back to Chathaven. Interview number 1 is coming soon. Stay tuned."
+  },
+  {
+   "title": "INTERVIEW 2",
+   "text": "Welcome back to Chathaven. Interview number 2 is coming soon. Stay tuned."
+  },
+  {
+   "title": "INTERVIEW 3",
+   "text": "Welcome back to Chathaven. Interview number 3 is coming soon. Stay tuned."
+  },
+  {
+   "title": "INTERVIEW 4",
+   "text": "Welcome back to Chathaven. Interview number 4 is coming soon. Stay tuned."
+  },
+  {
+   "title": "INTERVIEW 5",
+   "text": "Welcome back to Chathaven. Interview number 5 is coming soon. Stay tuned."
+  },
+  {
+   "title": "INTERVIEW 6",
+   "text": "Welcome back to Chathaven. Interview number 6 is coming soon. Stay tuned."
+  },
+  {
+   "title": "INTERVIEW 7",
+   "text": "Welcome back to Chathaven. Interview number 7 is coming soon. Stay tuned."
+  },
+  {
+   "title": "SPECIAL REPORT: THE CHASE",
+   "text": "Chathaven special report. A high profile chase is moving through the city. We'll stay on it.",
+   "tags": [
+    "chase"
+   ]
+  },
+  {
+   "title": "FLOOD WARNING",
+   "text": "Chathaven weather desk. A flood warning is in effect. Avoid low roads by the river.",
+   "tags": [
+    "rain"
+   ]
+  }
+ ]
+}

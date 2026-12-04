@@ -50,7 +50,7 @@ function fail(why: string) {
 type Mode = 'foot' | 'car' | 'board';
 const LABELS: Record<string, Record<Mode, string>> = {
   '.l2': { foot: 'PREV BLASTER', car: 'LOOK LEFT', board: 'GRAB' },
-  '.l1': { foot: 'CENTER CAM', car: 'RADIO', board: 'CENTER CAM' },
+  '.l1': { foot: 'CENTER CAM', car: 'RADIO (+D-PAD ◀▶)', board: 'CENTER CAM' },
   '.r2': { foot: 'NEXT BLASTER', car: 'LOOK RIGHT', board: 'GRAB' },
   '.r1': { foot: 'SKATEBOARD', car: 'HAND BRAKE', board: 'GET OFF' },
   '.tri': { foot: 'GET IN · TALK', car: 'EXIT', board: 'TALK' },

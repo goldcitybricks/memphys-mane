@@ -87,3 +87,4 @@ Pointers, not prose. Find the system here, open only those files. Line numbers a
 - Missions: `core/controls.ts`; per-mode touch UIs in `ui/UIScene.ts`, `FightUI.ts`, `DriveUI.ts`, `ShooterUI.ts`.
 
 **Audio**: `mound/sound.ts` (open world), `core/audio.ts` (missions), generators `tools/audio/`.
+- Memphis Radio (car radio): `radio/stations.ts` (dial, hosts + `confirmed`, `moods` for the "feels right" nudge, `RADIO` settings, WEVL flag off), `radio/radio.ts` (`Radio`: one streamed `<audio>` via `Sound.route`, rotation id/song/drop/ad/talk, tags, stand-in voice, AUX local files), content `public/radio/<id>/manifest.json` + `_shared` ads; how-to `docs/radio.md`. main.ts `radio`/`radioStep`; keys R/T, pads.ts L1 (+D-pad), `#bRadioPrev`, pause `#mAux`. Test `node tools/mound/check-radio.mjs [shot]`.

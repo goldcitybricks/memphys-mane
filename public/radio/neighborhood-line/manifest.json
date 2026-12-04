@@ -1,0 +1,43 @@
+{
+ "station": "neighborhood-line",
+ "songs": [],
+ "ids": [
+  {
+   "text": "The Neighborhood Line. Eighty eight point nine. What's the city thinking?"
+  }
+ ],
+ "drops": [
+  {
+   "text": "The lines are open. Call the Neighborhood Line."
+  }
+ ],
+ "ads": [],
+ "talk": [
+  {
+   "title": "CALLER: POTHOLES ON POPLAR",
+   "text": "Caller, you're on the Neighborhood Line. Yeah, I just want to say, the potholes on Poplar? I lost a hubcap. Twice."
+  },
+  {
+   "title": "SPORTS TALK",
+   "text": "Sports talk on the Neighborhood Line. Grizz fans, the phones are open. Tell us how you really feel."
+  },
+  {
+   "title": "ADVICE HOUR",
+   "text": "Advice hour. Caller says their cousin keeps borrowing the car and bringing it back on empty. Folks, what do we tell her?"
+  },
+  {
+   "title": "BREAKING: CHASE DOWNTOWN",
+   "text": "We're getting calls about a police chase across the city right now. Stay off the main roads, Memphis.",
+   "tags": [
+    "chase"
+   ]
+  },
+  {
+   "title": "WEATHER WATCH",
+   "text": "Rain coming down hard. If the street's flooding, turn around. Don't drive through it.",
+   "tags": [
+    "rain"
+   ]
+  }
+ ]
+}

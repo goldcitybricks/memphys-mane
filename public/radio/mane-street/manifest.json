@@ -1,0 +1,59 @@
+{
+ "station": "mane-street",
+ "songs": [
+  {
+   "file": "../../assets/audio/music_convoy.mp3",
+   "artist": "GAME SCORE",
+   "title": "Convoy Crunk",
+   "placeholder": true
+  },
+  {
+   "file": "../../assets/audio/music_jackal.mp3",
+   "artist": "GAME SCORE",
+   "title": "Jackal Bounce",
+   "placeholder": true
+  },
+  {
+   "file": "../../assets/audio/music_driller.mp3",
+   "artist": "GAME SCORE",
+   "title": "Drill Down",
+   "placeholder": true
+  },
+  {
+   "file": "../../assets/audio/music_gigantum.mp3",
+   "artist": "GAME SCORE",
+   "title": "Gigantum",
+   "placeholder": true
+  }
+ ],
+ "ids": [
+  {
+   "text": "Mane Street Radio. Ninety six point seven. Turn it up till the trunk rattles."
+  }
+ ],
+ "drops": [
+  {
+   "text": "You locked in with Mane Street Radio. Stay hydrated, Memphis."
+  },
+  {
+   "text": "Orange Mound, I see you. This one's for the Mound.",
+   "tags": [
+    "zone:ORANGE MOUND"
+   ]
+  },
+  {
+   "text": "Late night in the 901. Keep it moving.",
+   "tags": [
+    "night"
+   ]
+  },
+  {
+   "text": "Sirens all over the city right now. Whoever that is, ride safe.",
+   "tags": [
+    "wanted"
+   ]
+  }
+ ],
+ "ads": [],
+ "talk": []
+}

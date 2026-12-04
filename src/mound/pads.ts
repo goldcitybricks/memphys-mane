@@ -20,10 +20,11 @@ const FOOT: Table = [
 const BOARD: Table = [...FOOT.filter(([n]) => n !== B.L2 && n !== B.R2 && n !== B.L1), [B.L1, ['center']], [B.L2, ['swap']], [B.R2, ['swap']]];
 // X and Square are the gas and the brake: they drive Input.y, not a button
 const CAR: Table = [
-  ...SHARED, [B.O, ['fire']], [B.R1, ['brake']], [B.L1, ['radio']],
+  // L1 is the radio, handled in update(): a tap is the next station, L1 + D-pad left/right steps back or forward
+  ...SHARED, [B.O, ['fire']], [B.R1, ['brake']],
   [B.L2, ['lookL']], [B.R2, ['lookR']], [B.L3, ['horn']], [B.R3, ['job']],
 ];
-export const PAD_HELP = 'ON FOOT: STICK OR D-PAD MOVE · X SPRINT · SQUARE JUMP · CIRCLE FIRE · TRIANGLE GET IN, TALK · R1 SKATEBOARD · L1 HOLD TO AIM AND LOCK ON (TAP TO CENTER CAMERA, FLICK RIGHT STICK FOR NEXT TARGET, R3 SWAPS SHOULDER) · L2/R2 PREVIOUS/NEXT BLASTER (GRAB ON THE BOARD) · R3 LOOK BEHIND. IN A CAR: X GAS · SQUARE BRAKE/REVERSE · TRIANGLE GET OUT · CIRCLE DRIVE-BY · R1 HANDBRAKE · L1 RADIO · L2/R2 LOOK LEFT/RIGHT · L3 HORN · R3 START THE RIDE\'S JOB. SELECT CAMERA · START PAUSE AND MAP · RIGHT STICK LOOKS AROUND';
+export const PAD_HELP = 'ON FOOT: STICK OR D-PAD MOVE · X SPRINT · SQUARE JUMP · CIRCLE FIRE · TRIANGLE GET IN, TALK · R1 SKATEBOARD · L1 HOLD TO AIM AND LOCK ON (TAP TO CENTER CAMERA, FLICK RIGHT STICK FOR NEXT TARGET, R3 SWAPS SHOULDER) · L2/R2 PREVIOUS/NEXT BLASTER (GRAB ON THE BOARD) · R3 LOOK BEHIND. IN A CAR: X GAS · SQUARE BRAKE/REVERSE · TRIANGLE GET OUT · CIRCLE DRIVE-BY · R1 HANDBRAKE · L1 NEXT STATION (HOLD L1 + D-PAD LEFT/RIGHT FOR PREVIOUS/NEXT) · L2/R2 LOOK LEFT/RIGHT · L3 HORN · R3 START THE RIDE\'S JOB. SELECT CAMERA · START PAUSE AND MAP · RIGHT STICK LOOKS AROUND';
 
 const DEAD = 0.18;
 const dz = (v: number) => (Math.abs(v) < DEAD ? 0 : (v - Math.sign(v) * DEAD) / (1 - DEAD));
@@ -40,6 +41,7 @@ class PadsImpl {
   private active = false; // a controller has been touched: show the menu highlight
   private focus: HTMLElement | null = null;
   private navT = 0;
+  private l1 = { held: false, used: false }; // the car radio on L1
   private mask = 0; // buttons still held from a menu pick: ignored until let go, so PLAY doesn't also jump
   private host: Host | null = null;
   private sentMode = '';
@@ -82,8 +84,18 @@ class PadsImpl {
       this.mask &= b;
       const m = this.mode(), car = m === 'car', live = b & ~this.mask;
       for (const [n, btns] of car ? CAR : m === 'board' ? BOARD : FOOT) if (live & (1 << n)) for (const x of btns) want.add(x);
-      const mx = Math.max(-1, Math.min(1, lx + dx));
-      let my = Math.max(-1, Math.min(1, ly + dy));
+      // the radio: with L1 held the D-pad tunes instead of steering; a plain tap of L1 is the next station
+      let rdx = dx, rdy = dy;
+      const l1 = car && !!(live & (1 << B.L1));
+      if (l1) {
+        if (!this.l1.held) this.l1 = { held: true, used: false };
+        const tap = (x: Btn) => { Input.press(x); Input.release(x); this.l1.used = true; };
+        if (edge & (1 << B.LEFT)) tap('radioPrev');
+        if (edge & (1 << B.RIGHT)) tap('radio');
+        rdx = 0; rdy = 0;
+      } else if (this.l1.held) { if (!this.l1.used && car) { Input.press('radio'); Input.release('radio'); } this.l1.held = false; }
+      const mx = Math.max(-1, Math.min(1, lx + rdx));
+      let my = Math.max(-1, Math.min(1, ly + rdy));
       // in a car, X is the gas and Square the brake/reverse; the stick's up/down still works if neither is held
       const gas = (live & (1 << B.X) ? 1 : 0) - (live & (1 << B.SQ) ? 1 : 0);
       if (car && (live & ((1 << B.X) | (1 << B.SQ)))) my = -gas;

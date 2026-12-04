@@ -63,6 +63,16 @@ export const Sound = {
     musicGain.gain.value = volume;
     musicSrc = s;
   },
+  // the car radio (radio/radio.ts) streams through an <audio> element; this sends it through the master volume (so
+  // SOUND OFF and the phone's audio session cover it). Returns the gain to set its level, or null before the first tap.
+  route(el: HTMLMediaElement): GainNode | null {
+    if (!ctx) return null;
+    const c = ctx, g = c.createGain(); g.gain.value = 0;
+    try { c.createMediaElementSource(el).connect(g); } catch { return null; }
+    g.connect(master);
+    return g;
+  },
+  get now() { return ctx?.currentTime ?? 0; },
   musicVolume(v: number) { if (ctx) musicGain.gain.setTargetAtTime(v, ctx.currentTime, 0.3); },
   // a short synthesized jingle for each kind of discovery, so you know what you found by ear:
   // vinyl: a needle-drop scratch and a bluesy arpeggio; card: a bright shimmer; marker: a soft bell; gate: a watery
