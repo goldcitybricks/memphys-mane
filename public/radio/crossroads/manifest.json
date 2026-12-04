@@ -1,0 +1,41 @@
+{
+ "station": "crossroads",
+ "songs": [
+  {
+   "file": "../../assets/audio/music_bridge.mp3",
+   "artist": "GAME SCORE",
+   "title": "Bridge Run",
+   "placeholder": true
+  },
+  {
+   "file": "../../assets/audio/music_loop.mp3",
+   "artist": "GAME SCORE",
+   "title": "Loop Rider",
+   "placeholder": true
+  },
+  {
+   "file": "../../assets/audio/music_core.mp3",
+   "artist": "GAME SCORE",
+   "title": "Garage Core",
+   "placeholder": true
+  }
+ ],
+ "ids": [
+  {
+   "text": "The Crossroads. One oh one point five. Roots, rock and rockabilly."
+  }
+ ],
+ "drops": [
+  {
+   "text": "Long road south? We'll ride with you."
+  },
+  {
+   "text": "Crosstown, you're rocking with the Crossroads.",
+   "tags": [
+    "zone:CROSSTOWN"
+   ]
+  }
+ ],
+ "ads": [],
+ "talk": []
+}

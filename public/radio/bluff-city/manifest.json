@@ -1,0 +1,41 @@
+{
+ "station": "bluff-city",
+ "songs": [
+  {
+   "file": "../../assets/audio/music_soul.mp3",
+   "artist": "GAME SCORE",
+   "title": "Bluff City Soul",
+   "placeholder": true
+  },
+  {
+   "file": "../../assets/audio/music_backdoor.mp3",
+   "artist": "GAME SCORE",
+   "title": "Back Door",
+   "placeholder": true
+  },
+  {
+   "file": "../../assets/audio/music_remember.mp3",
+   "artist": "GAME SCORE",
+   "title": "Remember When",
+   "placeholder": true
+  }
+ ],
+ "ids": [
+  {
+   "text": "Bluff City, ninety five point five. Memphis soul, all day."
+  }
+ ],
+ "drops": [
+  {
+   "text": "Sun going down over the river. Perfect time for some soul.",
+   "tags": [
+    "zone:DOWNTOWN"
+   ]
+  },
+  {
+   "text": "Bluff City. Where the grooves are deep and the water is cold."
+  }
+ ],
+ "ads": [],
+ "talk": []
+}

@@ -1,0 +1,41 @@
+{
+ "station": "park-avenue-praise",
+ "songs": [
+  {
+   "file": "../../assets/audio/music_source.mp3",
+   "artist": "GAME SCORE",
+   "title": "Living Water",
+   "placeholder": true
+  },
+  {
+   "file": "../../assets/audio/music_credits.mp3",
+   "artist": "GAME SCORE",
+   "title": "Morning Glory",
+   "placeholder": true
+  }
+ ],
+ "ids": [
+  {
+   "text": "Park Avenue Praise. Ninety four point four. Good morning, Memphis."
+  }
+ ],
+ "drops": [
+  {
+   "text": "Happy Sunday, Memphis. Come as you are.",
+   "tags": [
+    "sunday"
+   ]
+  },
+  {
+   "text": "Long night? Breathe easy. You made it home.",
+   "tags": [
+    "afterheat"
+   ]
+  },
+  {
+   "text": "Lift every voice, and drink some water."
+  }
+ ],
+ "ads": [],
+ "talk": []
+}

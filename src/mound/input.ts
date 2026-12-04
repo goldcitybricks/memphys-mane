@@ -1,7 +1,7 @@
 // Keyboard, mouse, touch and controllers (via pads.ts) for the free-roam level. Game code reads `Input` only.
 // Touch: the stick rests bottom-left; a left thumb on it, or anywhere on the left 45%, drives it, drag on the right half turns the camera, buttons on the right.
 
-export type Btn = 'action' | 'jump' | 'brake' | 'radio' | 'horn' | 'sprint' | 'menu' | 'fire' | 'swap' | 'board' | 'map' | 'lookL' | 'lookR'
+export type Btn = 'action' | 'jump' | 'brake' | 'radio' | 'radioPrev' | 'horn' | 'sprint' | 'menu' | 'fire' | 'swap' | 'board' | 'map' | 'lookL' | 'lookR'
   // controller only: centre the camera, look behind, cycle the camera distance, previous/next blaster, a ride's job
   | 'center' | 'behind' | 'camView' | 'prevW' | 'nextW' | 'job'
   // aim mode: hold to aim (right mouse, L1), the phone's AIM button toggles it; swap shoulders; lock on/off; next target
@@ -33,7 +33,7 @@ class InputImpl {
   knobEl!: HTMLElement;
 
   attach(surface: HTMLElement) {
-    const map: Record<string, Btn> = { KeyE: 'action', Enter: 'action', KeyF: 'fire', KeyQ: 'swap', KeyB: 'board', Space: 'jump', KeyR: 'radio', KeyH: 'horn', ShiftLeft: 'sprint', ShiftRight: 'sprint', Escape: 'menu', KeyP: 'menu', KeyM: 'map', KeyZ: 'lookL', KeyC: 'lookR', KeyX: 'shoulder', Tab: 'lockTog' };
+    const map: Record<string, Btn> = { KeyE: 'action', Enter: 'action', KeyF: 'fire', KeyQ: 'swap', KeyB: 'board', Space: 'jump', KeyR: 'radio', KeyT: 'radioPrev', BracketRight: 'radio', BracketLeft: 'radioPrev', KeyH: 'horn', ShiftLeft: 'sprint', ShiftRight: 'sprint', Escape: 'menu', KeyP: 'menu', KeyM: 'map', KeyZ: 'lookL', KeyC: 'lookR', KeyX: 'shoulder', Tab: 'lockTog' };
     window.addEventListener('keydown', (e) => {
       // typing a map note: the keys are letters, not controls
       if ((e.target as HTMLElement | null)?.tagName === 'INPUT') return;

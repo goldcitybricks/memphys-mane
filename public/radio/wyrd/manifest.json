@@ -1,0 +1,47 @@
+{
+ "station": "wyrd",
+ "songs": [
+  {
+   "file": "../../assets/audio/music_glitch.mp3",
+   "artist": "GAME SCORE",
+   "title": "Glitch",
+   "placeholder": true
+  },
+  {
+   "file": "../../assets/audio/music_plant.mp3",
+   "artist": "GAME SCORE",
+   "title": "The Plant",
+   "placeholder": true
+  },
+  {
+   "file": "../../assets/audio/music_foreman.mp3",
+   "artist": "GAME SCORE",
+   "title": "Foreman",
+   "placeholder": true
+  }
+ ],
+ "ids": [
+  {
+   "text": "W Y R D. One oh four point three. Weird is a compliment."
+  }
+ ],
+ "drops": [
+  {
+   "text": "Cooper Young, this one's loud on purpose.",
+   "tags": [
+    "zone:COOPER-YOUNG"
+   ]
+  },
+  {
+   "text": "Overton Square crew, turn it up.",
+   "tags": [
+    "zone:OVERTON SQUARE"
+   ]
+  },
+  {
+   "text": "Local, loud, and a little strange. You're on WYRD."
+  }
+ ],
+ "ads": [],
+ "talk": []
+}

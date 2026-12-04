@@ -141,7 +141,19 @@
     #trick b { display: block; color: var(--goldHi); font-size: 22px; }
     #bal { position: absolute; left: 50%; bottom: 44%; width: 170px; height: 10px; margin-left: -85px; border: 2px solid #000; background: linear-gradient(90deg, #d43a3a, #f5c542 30%, #3e8a4a 45%, #3e8a4a 55%, #f5c542 70%, #d43a3a); display: none; }
     #bal i { position: absolute; top: -5px; width: 4px; height: 20px; background: #fff; border: 1px solid #000; left: 50%; margin-left: -2px; }
-    #radio { position: absolute; left: 50%; top: 16%; transform: translateX(-50%); color: #5ce1ff; font-size: 16px; opacity: 0; transition: opacity 0.5s; }
+    /* Memphis Radio card (src/mound/radio/radio.ts): --rc is the station's color */
+    #radio { --rc: #5ce1ff; position: absolute; left: 50%; top: 13%; transform: translateX(-50%); min-width: 220px; max-width: min(420px, 86vw); padding: 7px 14px 8px; text-align: center; background: rgba(7,10,28,0.72); border: 2px solid var(--rc); border-radius: 8px; color: #fff; opacity: 0; pointer-events: none; transition: opacity 0.5s; white-space: normal; }
+    #radio.on { opacity: 1; }
+    #radio .rf { color: var(--rc); font-size: 22px; font-weight: 800; letter-spacing: 1px; line-height: 1; }
+    #radio .rn { color: var(--rc); font-size: 14px; font-weight: 800; margin-top: 2px; }
+    #radio .rh { color: #bfc6e8; font-size: 10px; margin-top: 2px; }
+    #radio .rh:empty, #radio .rt:empty { display: none; }
+    #radio .rt { color: #fff; font-size: 12px; margin-top: 5px; }
+    #radio .rt i { color: #8a93b8; font-style: normal; font-size: 10px; }
+    #radio .rx { display: none; margin-top: 6px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,0.2); font-size: 11px; color: #ffe9a8; cursor: pointer; }
+    #radio .rx small { display: block; color: #8a93b8; font-size: 9px; margin-top: 2px; }
+    #radio .rpick { display: none; margin: 7px auto 0; font: 800 11px ui-monospace, Menlo, monospace; color: #07101c; background: var(--rc); border: 0; border-radius: 4px; padding: 6px 10px; cursor: pointer; }
+    #radio.on .rx, #radio.on .rpick { pointer-events: auto; }
     .bubble { position: absolute; transform: translate(-50%, -100%); background: #fff; color: #1a1020; text-shadow: none; padding: 5px 8px; border: 2px solid #1a1020; border-radius: 6px; font-size: 12px; max-width: 220px; text-align: center; white-space: normal; }
     .bubble b { color: #a8701a; display: block; font-size: 11px; }
     #controls { position: fixed; inset: 0; pointer-events: none; display: none; }
@@ -155,6 +167,7 @@
     #bLookL { right: calc(max(24px, env(safe-area-inset-right)) + 228px); }
     #bLookR { right: calc(max(24px, env(safe-area-inset-right)) + 162px); }
     #bRadio { right: calc(max(24px, env(safe-area-inset-right)) + 88px); bottom: 110px; width: 52px; height: 52px; font-size: 10px; display: none; }
+    #bRadioPrev { right: calc(max(24px, env(safe-area-inset-right)) + 96px); bottom: 168px; width: 36px; height: 36px; font-size: 12px; display: none; }
     #bSwap { right: calc(max(24px, env(safe-area-inset-right)) + 88px); bottom: 110px; width: 52px; height: 52px; font-size: 10px; }
     #bFire { right: calc(max(24px, env(safe-area-inset-right)) + 162px); bottom: 56px; width: 70px; height: 70px; border-color: #5ce1ff; color: #bff4ff; }
     #bAim { right: calc(max(24px, env(safe-area-inset-right)) + 170px); bottom: 136px; width: 54px; height: 54px; font-size: 11px; border-color: #ff6a5a; color: #ffd0c8; display: none; }
@@ -229,7 +242,8 @@
     <div class="btn" id="bAction">TALK</div>
     <div class="btn" id="bJump">JUMP</div>
     <div class="btn" id="bSprint">RUN</div>
-    <div class="btn" id="bRadio">RADIO</div>
+    <div class="btn" id="bRadio">RADIO &#9654;</div>
+    <div class="btn" id="bRadioPrev">&#9664;</div>
     <div class="btn" id="bLookL">&#9664; LOOK</div>
     <div class="btn" id="bLookR">LOOK &#9654;</div>
     <div class="btn" id="bSwap">SWAP</div>
@@ -279,6 +293,7 @@
       <button id="mCards">CARD ALBUM</button>
       <button id="mJournal">HISTORY JOURNAL</button>
       <button id="mSound">SOUND ON</button>
+      <button id="mAux">RADIO AUX: YOUR MUSIC</button>
       <button id="mGfx">GRAPHICS: HIGH</button>
       <button id="padOpen2">PHONE CONTROLLER</button>
       <a class="button" href="./">EXIT THE GAME</a>

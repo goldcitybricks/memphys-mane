@@ -61,6 +61,7 @@ import { VINYL } from './explore/vinyl';
 import type { ExSave } from './explore/state';
 import { jumpRamps } from './explore/jumps';
 import { GATE_COOL, GATE_FIND_R, GATE_SITES } from './explore/splashgates';
+import { Radio } from './radio/radio';
 
 declare const __BUILD__: string;
 const $ = (id: string) => document.getElementById(id)!;
@@ -678,15 +679,10 @@ async function boot() {
     zoneShown = z; $('zone').textContent = z; $('zone').style.opacity = '1';
     clearTimeout(zoneTimer); zoneTimer = window.setTimeout(() => ($('zone').style.opacity = '0'), 3200);
   }
-  const STATIONS: [string, string][] = [['K-MOUND 101.9 · DEEP BLUES', 'music_beale'], ['THE PIT 88.7 · BACK DOOR SOUL', 'music_backdoor'], ['BLUFF CITY 95.5 · BRIDGE RUN', 'music_bridge'], ['M-TOWN 104.1 · LOOP RADIO', 'music_loop'], ['WHOOP 99.1 · CONVOY CRUNK', 'music_convoy'], ['RADIO OFF', '']];
-  let station = 1, radioTimer = 0;
-  function tune(i: number) {
-    station = (i + STATIONS.length) % STATIONS.length;
-    $('radio').textContent = STATIONS[station][0]; $('radio').style.opacity = '1';
-    clearTimeout(radioTimer); radioTimer = window.setTimeout(() => ($('radio').style.opacity = '0'), 2200);
-    Sound.sfx('radio', 0.4);
-    void Sound.music(STATIONS[station][1], 0.32);
-  }
+  // ---------- Memphis Radio (radio/: Jack's stations, songs/drops/ads/talk from public/radio/<id>/manifest.json)
+  const radio = new Radio($('radio'));
+  let heatWas = 0, heatGoneAt = -1e9; // for "heading home after a chaotic night"
+  $('mAux').addEventListener('click', () => radio.pickAux());
   function stats() {
     const bits = explore ? [`VINYL ${explore.vinylCount}/${VINYL.length}`, `CARDS ${explore.cardCount}/50`] : [];
     if (save.bestRun) bits.push(`BEST RUN $${save.bestRun}`);
@@ -794,11 +790,11 @@ async function boot() {
   Input.attach(renderer.domElement);
   Input.stickEl = $('stick'); Input.knobEl = $('stick').querySelector('i')!;
   Input.bindButton($('bAction'), 'action'); Input.bindButton($('bJump'), 'jump'); Input.bindButton($('bJump'), 'brake');
-  Input.bindButton($('bSprint'), 'sprint'); Input.bindButton($('bRadio'), 'radio'); Input.bindButton($('bLookL'), 'lookL'); Input.bindButton($('bLookR'), 'lookR'); Input.bindButton($('bMenu'), 'menu');
+  Input.bindButton($('bSprint'), 'sprint'); Input.bindButton($('bRadio'), 'radio'); Input.bindButton($('bRadioPrev'), 'radioPrev'); Input.bindButton($('bLookL'), 'lookL'); Input.bindButton($('bLookR'), 'lookR'); Input.bindButton($('bMenu'), 'menu');
   Input.bindButton($('bFire'), 'fire'); Input.bindAim($('bFire')); Input.bindButton($('bAim'), 'aimTog'); Input.bindButton($('bShoulder'), 'shoulder'); Input.bindButton($('bSwap'), 'swap'); Input.bindButton($('bBoard'), 'board');
   const help = isTouch
-    ? 'LEFT THUMB MOVES (AND DRIVES). DRAG THE RIGHT SIDE TO LOOK. ACTION GETS IN CARS AND TALKS. FIRE SOAKS (SLIDE YOUR THUMB OFF FIRE TO SHOOT ANY WAY), AIM LOCKS ON (SWIPE FOR THE NEXT TARGET, ⇄ SWAPS SHOULDER), SWAP CHANGES BLASTERS. BOARD HOPS ON YOUR SKATEBOARD: JUMP TO OLLIE, FLIP AND GRAB IN THE AIR, LAND ON RAILS TO GRIND. TAP THE LITTLE MAP FOR THE CITY MAP.'
-    : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · CLICK OR F FIRE (AT THE MOUSE) · HOLD RIGHT MOUSE TO AIM AND LOCK ON (WHEEL OR FLICK FOR THE NEXT TARGET, TAB LOCK OFF/ON, X SWAP SHOULDER) · Q SWAP BLASTER · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP, HOLD Q GRAB (Q ON THE GROUND = MANUAL), A/D IN THE AIR SPIN · SHIFT RUN · R RADIO · H HORN · RIGHT-DRAG TO LOOK (LEFT-DRAG IN A CAR) · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
+    ? 'LEFT THUMB MOVES (AND DRIVES). DRAG THE RIGHT SIDE TO LOOK. ACTION GETS IN CARS AND TALKS. FIRE SOAKS (SLIDE YOUR THUMB OFF FIRE TO SHOOT ANY WAY), AIM LOCKS ON (SWIPE FOR THE NEXT TARGET, ⇄ SWAPS SHOULDER), SWAP CHANGES BLASTERS. BOARD HOPS ON YOUR SKATEBOARD: JUMP TO OLLIE, FLIP AND GRAB IN THE AIR, LAND ON RAILS TO GRIND. IN A CAR, RADIO ▶ AND ◀ CHANGE STATIONS. TAP THE LITTLE MAP FOR THE CITY MAP.'
+    : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · CLICK OR F FIRE (AT THE MOUSE) · HOLD RIGHT MOUSE TO AIM AND LOCK ON (WHEEL OR FLICK FOR THE NEXT TARGET, TAB LOCK OFF/ON, X SWAP SHOULDER) · Q SWAP BLASTER · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP, HOLD Q GRAB (Q ON THE GROUND = MANUAL), A/D IN THE AIR SPIN · SHIFT RUN · R / T RADIO NEXT / PREVIOUS STATION · H HORN · RIGHT-DRAG TO LOOK (LEFT-DRAG IN A CAR) · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
   $('startHelp').textContent = help; $('menuHelp').textContent = help;
   // phones and Bluetooth controllers (a TV has no keyboard: a remote's OK button is the tap browsers want before sound plays)
   Pads.init(); Pads.note = (big, small = '') => toast(big, small, 2600); Pads.mode = () => mode;
@@ -816,8 +812,8 @@ async function boot() {
     const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
     if (isTouch) { try { void (el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.()); } catch { /* not allowed */ } }
   });
-  const openMenu = () => { paused = true; Input.resetStick(); $('menu').style.display = 'flex'; $('mSound').textContent = Sound.muted ? 'SOUND OFF' : 'SOUND ON'; Sound.engine(false); Sound.siren(0); Sound.rain(0); $('statsBox').style.display = 'none'; $('exBox').style.display = 'none'; $('mapBox').style.display = 'block'; $('mStats').textContent = 'STATS'; showBigMap(); };
-  const closeMenu = () => { paused = false; $('menu').style.display = 'none'; Input.clearPressed(); };
+  const openMenu = () => { paused = true; Input.resetStick(); $('menu').style.display = 'flex'; $('mSound').textContent = Sound.muted ? 'SOUND OFF' : 'SOUND ON'; Sound.engine(false); Sound.siren(0); Sound.rain(0); radio.pause(true); $('statsBox').style.display = 'none'; $('exBox').style.display = 'none'; $('mapBox').style.display = 'block'; $('mStats').textContent = 'STATS'; showBigMap(); };
+  const closeMenu = () => { paused = false; $('menu').style.display = 'none'; Input.clearPressed(); radio.pause(false); };
   $('mResume').addEventListener('click', closeMenu);
   $('mapwrap').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (!paused) openMenu(); });
   $('mSound').addEventListener('click', () => { $('mSound').textContent = Sound.toggleMute() ? 'SOUND OFF' : 'SOUND ON'; });
@@ -923,7 +919,7 @@ async function boot() {
     streetClock.hour = gameMin / 60;
     skyStep(dt); crowdStep(dt);
     updatePicks(dt, now);
-    heatStep(dt, now); washStep(dt, now); smokeStep(dt); gateStep(dt); wreckStep(dt); homeStep(); autosave(dt); fitStep(dt, now); waypointStep(dt);
+    heatStep(dt, now); radioStep(dt, now); washStep(dt, now); smokeStep(dt); gateStep(dt); wreckStep(dt); homeStep(); autosave(dt); fitStep(dt, now); waypointStep(dt);
     if (hyd <= 0 && !dry.on) startDry();
     hud();
 
@@ -1192,7 +1188,8 @@ async function boot() {
       }
       prompt = mode === 'car' && Math.abs(cur.v) < 6 && !cur.air ? 'GET OUT' : '';
       if (Input.consume('action') && Math.abs(cur.v) < 6 && !cur.air) exitCar();
-      if (Input.consume('radio')) tune(station + 1);
+      if (Input.consume('radio')) radio.next();
+      if (Input.consume('radioPrev')) radio.prev();
       if (Input.consume('horn')) {
         if (cur.lights) { cur.sirenOn = !cur.sirenOn; toast(cur.sirenOn ? 'SIRENS ON' : 'SIRENS OFF', cur.sirenOn ? 'TRAFFIC PULLS OVER FOR YOU' : '', 1200); if (!cur.sirenOn) flash(cur.lights, false, now); }
         else if (!rideHorn(cur)) Sound.sfx('horn', 0.5);
@@ -1222,7 +1219,7 @@ async function boot() {
     if (mode === 'car') { sq = 0; sqV = 0; }
     mane.body.scale.set(1 - sq * 0.45, 1 + sq, 1 - sq * 0.45);
     dustStep(dt); hitFadeStep(dt);
-    Input.consume('jump'); Input.consume('radio'); Input.consume('horn'); Input.consume('swap'); Input.consume('board'); Input.consume('job'); Input.consume('prevW'); Input.consume('nextW');
+    Input.consume('jump'); Input.consume('radio'); Input.consume('radioPrev'); Input.consume('horn'); Input.consume('swap'); Input.consume('board'); Input.consume('job'); Input.consume('prevW'); Input.consume('nextW');
     if (mode !== 'board') { $('trick').innerHTML = ''; $('bal').style.display = 'none'; }
     stage3cStep(dt);
     // cars sit where they were left
@@ -1349,7 +1346,7 @@ async function boot() {
     $('bAction').textContent = prompt ? (prompt.startsWith('ASK') ? 'RIDE' : prompt.startsWith('HAIL') ? 'HAIL' : prompt.split(' ').slice(0, 2).join(' ')) : mode === 'car' ? 'EXIT' : 'TALK';
     $('bJump').textContent = mode === 'car' ? 'HAND BRAKE' : mode === 'board' ? 'OLLIE' : 'JUMP';
     $('bSprint').textContent = mode === 'car' ? (cur.lights ? 'SIREN' : 'HORN') : 'RUN';
-    $('bRadio').style.display = mode === 'car' ? 'flex' : 'none';
+    $('bRadio').style.display = $('bRadioPrev').style.display = mode === 'car' ? 'flex' : 'none';
     $('bLookL').style.display = $('bLookR').style.display = mode === 'car' && isTouch && !isTwo(cur.model.style.kind) ? 'flex' : 'none';
     const low = mode === 'car' && !!cur.hy;
     $('bSwap').style.display = mode === 'car' && !low ? 'none' : 'flex';
@@ -2160,6 +2157,12 @@ async function boot() {
     Array.from(heatEl.children).forEach((el, i) => el.classList.toggle('on', i < heat.level && !blink));
   }
   const hosed = { k: 0, said: 0 };
+  function radioStep(dt: number, now: number) {
+    if (heatWas > 0 && heat.level === 0) heatGoneAt = now;
+    heatWas = heat.level;
+    const x = mode === 'car' ? cur.x : P.x, z = mode === 'car' ? cur.z : P.z;
+    radio.step(dt, { zone: zoneHere(x, z), hour: streetClock.hour, rain: weather === 'rain', heat: heat.level, afterHeat: now - heatGoneAt < 60000 });
+  }
   function heatStep(dt: number, now: number) {
     const a = actorPos();
     const v = mode === 'car' ? cur.v : mode === 'board' ? sk.v : 0;
@@ -5963,7 +5966,8 @@ async function boot() {
     guns.forEach((g) => (g.visible = false)); pack.visible = false; charge = 0; jet = 0;
     $('speedo').style.display = 'block';
     Sound.sfx('select', 0.4);
-    tune(station);
+    void Sound.music('');
+    radio.enter();
     camYaw = v.yaw + Math.PI;
     if (isTwo(v.model.style.kind) || isBoat(v.model.style.kind)) v.doorT = 0;
     const spec = specOf(v.model.style);
@@ -6001,6 +6005,7 @@ async function boot() {
     C.resolve(P, 0.42, vLift);
     $('speedo').style.display = 'none';
     Sound.engine(false);
+    radio.exit();
     void Sound.music('music_pitstop', 0.18);
     v.roll = 0; v.yr = 0; v.rv = 0; v.pv = 0; v.drift = 0; v.model.root.userData.pBody = 0; plantWheels(v, true); Sound.squeal(0);
     v.v = 0; v.lat = 0; v.door.visible = false; v.doorOpen = 0; v.model.brake.emissiveIntensity = 0.6; v.model.brake.color.set('#8a1010');
@@ -6207,7 +6212,7 @@ async function boot() {
   (window as unknown as { __mound: unknown }).__mound = {
     P, get car() { return cur; }, run, jam, get explore() { return explore; }, sk, vehicles, traffic, ammo, picks, save, get carried() { return carried; }, get wpn() { return wpn; }, get hyd() { return hyd; }, set hyd(v: number) { hyd = v; }, get wheelOpen() { return wheelOpen; }, get mode() { return mode; },
     give: (b: number) => { if (!carried.includes(b)) carried.push(b); ammo[b] = BLASTERS[b].max; equip(b, false); }, get thrown() { return thrown.length; }, get dropped() { return dropped.length; }, get scope() { return scope; }, get lock() { return lockOn; },
-    enterCar: () => enterCar(blue), enterVeh: (v: Veh) => enterCar(v), exitCar, startRun, startJam, boardOn, boardOff, takeRide, camera, renderer, scene,
+    enterCar: () => enterCar(blue), radio, enterVeh: (v: Veh) => enterCar(v), exitCar, startRun, startJam, boardOn, boardOff, takeRide, camera, renderer, scene,
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },
     heat, addHeat, washes, fits, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; }, get timeScale() { return timeScale; }, get stuntSlow() { return stuntSlow(); },
     get idleT() { return idleT; }, set idleT(v: number) { idleT = v; },

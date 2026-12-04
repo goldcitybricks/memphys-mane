@@ -1,0 +1,47 @@
+{
+ "station": "blue-note",
+ "songs": [
+  {
+   "file": "../../assets/audio/music_beale.mp3",
+   "artist": "GAME SCORE",
+   "title": "Beale After Hours",
+   "placeholder": true
+  },
+  {
+   "file": "../../assets/audio/music_river.mp3",
+   "artist": "GAME SCORE",
+   "title": "Down By The River",
+   "placeholder": true
+  },
+  {
+   "file": "../../assets/audio/music_lost.mp3",
+   "artist": "GAME SCORE",
+   "title": "Lost Highway",
+   "placeholder": true
+  }
+ ],
+ "ids": [
+  {
+   "text": "The Blue Note. Ninety one point one. Blues from the heart of Memphis."
+  }
+ ],
+ "drops": [
+  {
+   "text": "Rain on the windshield, blues on the radio. That's Memphis.",
+   "tags": [
+    "rain"
+   ]
+  },
+  {
+   "text": "Down on Beale tonight? Then you're right where you belong.",
+   "tags": [
+    "zone:BEALE STREET"
+   ]
+  },
+  {
+   "text": "Juke joint hours on the Blue Note."
+  }
+ ],
+ "ads": [],
+ "talk": []
+}

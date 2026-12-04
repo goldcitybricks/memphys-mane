@@ -1,0 +1,48 @@
+{
+ "station": "river-after-dark",
+ "songs": [
+  {
+   "file": "../../assets/audio/music_crowe.mp3",
+   "artist": "GAME SCORE",
+   "title": "Crowe Live",
+   "placeholder": true
+  },
+  {
+   "file": "../../assets/audio/music_pharaoh.mp3",
+   "artist": "GAME SCORE",
+   "title": "Pharaoh",
+   "placeholder": true
+  },
+  {
+   "file": "../../assets/audio/music_fight.mp3",
+   "artist": "GAME SCORE",
+   "title": "Midnight Run",
+   "placeholder": true
+  }
+ ],
+ "ids": [
+  {
+   "text": "River After Dark. One oh seven point one. The city at night."
+  }
+ ],
+ "drops": [
+  {
+   "text": "River lights on your left. Slow jams on your radio.",
+   "tags": [
+    "zone:RIVERFRONT"
+   ]
+  },
+  {
+   "text": "After midnight on Beale. You know what time it is.",
+   "tags": [
+    "night",
+    "zone:BEALE STREET"
+   ]
+  },
+  {
+   "text": "Late night Memphis. Keep it smooth."
+  }
+ ],
+ "ads": [],
+ "talk": []
+}
