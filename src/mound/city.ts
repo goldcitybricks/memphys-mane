@@ -61,6 +61,8 @@ interface Truck extends Rig3 { kind: CallKind; x: number; z: number; yaw: number
 export interface Call {
   kind: CallKind; x: number; z: number; curb: { x: number; z: number }; site: THREE.Group; puffs: THREE.Sprite[]; patient: Rig | null;
   truck: Truck | null; state: 'waiting' | 'working' | 'done'; work: number; helped: boolean; born: number; fire: number;
+  // a revive call: somebody knocked out cold in the street (main.ts); the medic does chest compressions and they come to
+  revive?: (by: 'you' | 'crew') => void; gone?: () => boolean;
 }
 export interface ServiceHooks {
   say: (who: string, line: string, x: number, y: number, z: number, ms?: number) => void;
@@ -72,6 +74,7 @@ export interface ServiceHooks {
 
 const PATIENT = ['WHEW... IT\'S HOT OUT HERE.', 'SOMEBODY GOT A COLD ONE?', 'I SHOULD\'VE BROUGHT WATER.'];
 const MEDIC = ['DRINK THIS, BABY. SLOW.', 'STAY IN THE SHADE TODAY.', 'HYDRATE OR DIE-DRATE. THAT\'S THE RULE.'];
+const REVIVE = ['STAY WITH ME! ONE, TWO, THREE...', 'COME ON, COME ON... BREATHE!', 'WE GOT A PULSE! GET THEM SOME WATER!'];
 const FIREMAN = ['WHO\'S GRILLING THIS HOT?', 'TOO MUCH LIGHTER FLUID, CHIEF.', 'RIBS ARE FINE. YARD\'S A LITTLE CRISPY.'];
 
 export class Services {
@@ -142,6 +145,16 @@ export class Services {
     return call;
   }
 
+  // somebody's down in the street: Medic One comes with the sirens on, a medic runs over and works on them till they
+  // come to (x, z: the body; curb: where the truck can stop). gone: the call's off (they got up some other way)
+  startRevive(px: number, pz: number, x: number, z: number, curb: { x: number; z: number }, revive: (by: 'you' | 'crew') => void, gone: () => boolean) {
+    const site = new THREE.Group(); site.position.set(x, 0, z); this.scene.add(site);
+    const call: Call = { kind: 'med', x, z, curb, site, puffs: [], patient: null, truck: null, state: 'waiting', work: 0, helped: false, born: performance.now(), fire: 1, revive, gone };
+    this.calls.push(call);
+    call.truck = this.dispatch('med', px, pz, curb);
+    return call;
+  }
+  get revives() { return this.calls.filter((c) => c.revive && c.state !== 'done').length; }
   private dispatch(kind: CallKind, px: number, pz: number, to: { x: number; z: number }) {
     const rig = kind === 'fire' ? makeEngine() : makeMedics();
     // start at the end of a street, the far side from you
@@ -173,7 +186,7 @@ export class Services {
   }
   // a cold can for the patient, from you
   near(x: number, z: number) { return this.calls.find((c) => c.kind === 'med' && c.state !== 'done' && Math.hypot(c.x - x, c.z - z) < 2.4) ?? null; }
-  help(c: Call) { this.hooks.say('', 'OH, BLESS YOU. THAT\'S COLD!', c.x, 1.9, c.z, 2200); this.finish(c, 'you'); }
+  help(c: Call) { this.hooks.say('', c.revive ? 'WHAT... WHERE AM I? OH, THAT\'S COLD!' : 'OH, BLESS YOU. THAT\'S COLD!', c.x, 1.9, c.z, 2200); this.finish(c, 'you'); }
 
   private finish(c: Call, by: 'you' | 'crew') {
     if (c.state === 'done') return;
@@ -185,7 +198,7 @@ export class Services {
       this.hooks.release(p, c.x, c.z);
       c.patient = null;
     }
-    this.hooks.reward(c.kind, by);
+    if (c.revive) c.revive(by); else this.hooks.reward(c.kind, by);
     if (c.truck) { const t = c.truck; window.setTimeout(() => { t.leaving = true; t.parked = false; t.crew.root.visible = false; t.path = []; }, by === 'you' && !t.parked ? 0 : 3500); }
   }
 
@@ -195,6 +208,7 @@ export class Services {
       this.start(Math.random() < 0.5 ? 'fire' : 'med', px, pz);
     }
     for (const c of this.calls) {
+      if (c.gone && c.state !== 'done' && c.gone()) { c.revive = undefined; c.state = 'done'; if (c.truck) { const t = c.truck; t.leaving = true; t.parked = false; t.crew.root.visible = false; t.path = []; } continue; }
       const t = (now - c.born) / 1000;
       if (c.kind === 'fire') {
         for (const o of c.site.children) if (o.userData.flame) { o.scale.y = 0.7 + Math.sin(now / 70 + o.id) * 0.3; o.scale.setScalar(Math.max(0.05, c.fire)); }
@@ -281,7 +295,7 @@ export class Services {
       c.state = 'working';
     }
     const p = cr.root.position, dx = c.x - p.x, dz = c.z - p.z, d = Math.hypot(dx, dz);
-    const reach = c.kind === 'fire' ? 4.5 : 1.1;
+    const reach = c.kind === 'fire' ? 4.5 : c.revive ? 0.75 : 1.1;
     if (d > reach) {
       p.x += (dx / d) * 2.6 * dt; p.z += (dz / d) * 2.6 * dt; cr.root.rotation.y = Math.atan2(dx, dz);
       tr.crewOut += dt; animateWalk(cr, tr.crewOut * 9, 1, 0.04);
@@ -296,6 +310,13 @@ export class Services {
       c.fire = Math.max(0.01, 1 - c.work / 5);
       if (c.work > 1 && c.work - dt <= 1) this.hooks.say('FIREFIGHTER', FIREMAN[Math.floor(Math.random() * FIREMAN.length)], p.x, 2.4, p.z, 2600);
       if (c.work > 5) this.finish(c, 'crew');
+    } else if (c.revive) {
+      // on their knees beside them: chest compressions, both hands, a steady beat
+      const beat = Math.abs(Math.sin(c.work * Math.PI * 1.8));
+      cr.body.position.y = -0.45; cr.body.rotation.x = 0.55 + beat * 0.12;
+      cr.legL.rotation.x = cr.legR.rotation.x = -1.4; cr.armL.rotation.x = cr.armR.rotation.x = -1.1 - beat * 0.25;
+      if (c.work - dt <= 0.1 && c.work > 0.1) this.hooks.say('MEDIC', REVIVE[Math.floor(Math.random() * REVIVE.length)], p.x, 2.0, p.z, 2600);
+      if (c.work > 4.5) { cr.body.position.y = 0; cr.body.rotation.x = 0; cr.legL.rotation.x = cr.legR.rotation.x = 0; this.finish(c, 'crew'); }
     } else {
       cr.armR.rotation.x = -1.2;
       if (c.work - dt <= 0.1 && c.work > 0.1) this.hooks.say('MEDIC', MEDIC[Math.floor(Math.random() * MEDIC.length)], p.x, 2.4, p.z, 2600);

@@ -534,6 +534,7 @@ async function boot() {
     breakAt: (x: number, z: number, r = 1) => breakNear(x, z, r, true, 1, 0), get litterAt() { return streetLitter?.where() ?? []; },
     get wetness() { return { pools: wetPrints.poolCount, prints: wetPrints.printCount, feet: feetWet }; }, pool: (x: number, z: number, r = 1.2) => wetPrints.pool(null, x, z, groundAtCurb(x, z), r), poolOf: (k: object) => wetPrints.poolSize(k), get steps() { return wetPrints.stepList; }, wp: wetPrints,
     crash: (end: 'front' | 'back' | 'side', k = 1) => { const v = cur, fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw), L = v.model.length / 2, W = v.model.width / 2; if (end === 'side') dentAt(v, v.x + rx * W, v.z + rz * W, -rx, -rz, k); else { const sg = end === 'front' ? 1 : -1; dentAt(v, v.x + fx * L * sg, v.z + fz * L * sg, -fx * sg, -fz * sg, k); } return (v.panels ?? []).map((p) => p ? (p.gone ? 'gone' : 'ajar') : '-'); }, fix: () => repair(cur),
+    get outCold() { return [...outCold.values()].map((o) => ({ t: o.t, called: o.called })); }, knockOut: (p: Ped) => knockOut(p), get revives() { return services.revives; },
     get carShots() { return { spinning: spinning.size, honking: honking.size, fallen: fallen.length }; }, shotAt: (c: Car, what: 'tire' | 'glass') => { const L = c.model.length, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw); const a = what === 'tire' ? L * 0.32 : L * 0.2; carShot(c, { x: c.x + fx * a + fz * 0.8, y: what === 'tire' ? 0.4 : 1.25, z: c.z + fz * a - fx * 0.8, r: 2.6, power: 4 }, true); return shots.get(c); },
     squirt: (x: number, y: number, z: number, dx: number, dy: number, dz: number, n = 30, ball = false) => { for (let k = 0; k < n; k++) water.shoot(x, y, z, dx, dy, dz, 16, { ball }); },
     trees: (x: number, z: number, r: number) => C.circles.filter((c) => c.tree !== undefined && Math.hypot(c.x - x, c.z - z) < r).map((c) => ({ x: c.x, z: c.z, r: c.tree })),
@@ -1297,7 +1298,7 @@ async function boot() {
     waterStop.x = mode === 'car' ? cur.x : P.x; waterStop.z = mode === 'car' ? cur.z : P.z; waterStop.y = mode === 'car' ? cur.y : P.y + (swimming ? 0.7 : 0);
     waterStop.r = mode === 'car' ? Math.max(1.1, cur.model.width * 0.6) : 0.5; waterStop.h = mode === 'car' ? 2 : 1.5;
     water.update(dt, C, wetHit, waterStop);
-    litterStep(dt); geyserStep(dt); barkStep(dt); wetStep(dt); tireStep(dt);
+    litterStep(dt); geyserStep(dt); barkStep(dt); wetStep(dt); tireStep(dt); outColdStep(dt);
 
     // smoke
     for (const s of smoke) {
@@ -3376,6 +3377,61 @@ async function boot() {
     say('', lines[Math.floor(Math.random() * lines.length)], () => new THREE.Vector3(b.x, 2.4, b.z), 1600);
   }
 
+  // ---------- knocked out cold: somebody Mane really put down (the bat, a ride, a beating while they're down, a
+  // splash charge) stays down. Their pockets empty (cash, or the blaster they carried), the street reacts (some
+  // scream and run, now and then somebody steps in to fight), and Medic One comes with the sirens on: a medic does
+  // chest compressions till they come to. Get there first with a cold one and you bring them round yourself
+  const outCold = new Map<Ped, { x: number; z: number; t: number; called: boolean }>();
+  const soakDown = new WeakMap<Ped, number>();
+  const SCREAM = ['AAAAH!', 'SOMEBODY CALL 911!', 'OH MY GOD!', 'HE KNOCKED THEM OUT!', 'RUN!'];
+  const CAME_TO = ['WHAT... WHAT HAPPENED?', 'I\'M UP. I\'M UP.', 'MY HEAD... WHO GOT THE PLATE ON THAT CAN?', 'I SEE THE LIGHT... OH, IT\'S THE SIREN.'];
+  let stepInAt = 0;
+  function knockOut(p: Ped) {
+    if (outCold.has(p) || p.down <= 0 || (litter && litter.ped === p)) return;
+    outCold.set(p, { x: p.x, z: p.z, t: 0, called: false });
+    // whatever's in their pockets
+    if (!downPaid.has(p)) { downPaid.add(p); if (p.rig.root.userData.carry !== undefined) dropCarry(p.rig, p.x, p.z); else dropCash(p.x + (Math.random() - 0.5), p.z + (Math.random() - 0.5), 3 + Math.floor(Math.random() * 10)); }
+    addHeat(1);
+    // the people around: most get away from Mane, screaming; now and then one steps in
+    const now = performance.now();
+    let screams = 0;
+    for (const q of traffic.peds) {
+      if (q === p || q.down > 0 || !q.rig.root.visible) continue;
+      const d = Math.hypot(q.x - p.x, q.z - p.z); if (d > 16) continue;
+      if (now > stepInAt && d > 3 && Math.random() < 0.18 && mode === 'foot') {
+        stepInAt = now + 30000;
+        const rig = makePerson(Math.floor(Math.random() * 99999), {});
+        crews.stepIn(rig, q.x + (Math.random() - 0.5) * 2, q.z + (Math.random() - 0.5) * 2);
+        continue;
+      }
+      if (Math.random() < 0.6) {
+        q.flee = Math.max(q.flee, 5);
+        if (screams++ < 2) { const b = q; window.setTimeout(() => say('', SCREAM[Math.floor(Math.random() * SCREAM.length)], () => new THREE.Vector3(b.x, 2.4, b.z), 1400), 200 + screams * 450); }
+      }
+    }
+  }
+  function cameTo(p: Ped, by: 'you' | 'crew') {
+    outCold.delete(p);
+    if (p.down > 0.8) { p.down = 0.8; if (p.rx) p.rx.t = Math.max(p.rx.t, p.rx.dur - 0.8); }
+    say('', CAME_TO[Math.floor(Math.random() * CAME_TO.length)], () => new THREE.Vector3(p.x, 2.2, p.z), 2200);
+    if (by === 'you') { save.cash += 25; save.earned += 25; save.helped++; writeSave(save); toast('YOU BROUGHT THEM ROUND', 'A COLD ONE BEFORE THE MEDICS GOT THERE · +$25', 2400); Sound.sfx('ding', 0.6); }
+  }
+  function outColdStep(dt: number) {
+    for (const [p, o] of outCold) {
+      o.t += dt;
+      const far = Math.hypot(p.x - P.x, p.z - P.z) > 170;
+      // moved (pushed, recycled to another street), gone, or long forgotten: let them get up on their own
+      if (!traffic.peds.includes(p) || Math.hypot(p.x - o.x, p.z - o.z) > 4 || far || (!o.called && o.t > 75) || o.t > 100) { outCold.delete(p); continue; }
+      if (p.down < 1.5) traffic.hold(p, 2);
+      if (!o.called && o.t > 4 && services.revives < 2) {
+        o.called = true;
+        const c = realTraffic?.curbAt(p.x, p.z);
+        const curb = c ? { x: c.rx + (p.x - c.rx) * 0.4, z: c.rz + (p.z - c.rz) * 0.4 } : { x: p.x, z: p.z };
+        if (!services.startRevive(P.x, P.z, p.x, p.z, curb, (by) => cameTo(p, by), () => !outCold.has(p))) o.called = false;
+        else if (o.t < 4.2) toast('SOMEBODY CALLED IT IN', 'MEDIC ONE IS ON THE WAY · GET THEM A COLD ONE FIRST AND IT\'S ON YOU', 2200);
+      }
+    }
+  }
   // the litterbug: drops a bag of trash and runs. Soak them before they get away.
   let litter: { ped: Ped; bag: THREE.Object3D; until: number } | null = null, litterAt = performance.now() + 90000;
   const bagM = new THREE.MeshStandardMaterial({ color: '#1a1a1e', roughness: 0.4 });
@@ -3779,7 +3835,7 @@ async function boot() {
     if (t.ped) {
       const p = t.ped;
       if (litter && litter.ped === p) { caughtLitterbug(); return; }
-      traffic.pile(p, bat ? 3 : 2.2); addHeat(bat ? 1.6 : 1);
+      traffic.pile(p, bat ? 3 : 2.2); addHeat(bat ? 1.6 : 1); knockOut(p);
       if ((soakSaid.get(p) ?? 0) < performance.now()) { soakSaid.set(p, performance.now() + 1500); say('', DOWN_GROAN[Math.floor(Math.random() * DOWN_GROAN.length)], () => new THREE.Vector3(p.x, 1.4, p.z), 1200); }
       react(p.x, p.z, p, DOWN_REACT);
       // the first time they're hit down there, whatever was in their pockets comes out (once each)
@@ -3865,6 +3921,7 @@ async function boot() {
       if (litter && litter.ped === p) { caughtLitterbug(); continue; }
       carHitAt.set(p, now + 1500);
       traffic.knock(p, p.x - fx * sg + fz * ss * 0.6, p.z - fz * sg - fx * ss * 0.6, 'car'); // thrown along the way the car was going
+      if (Math.abs(cur.v) > 7) knockOut(p);
       Sound.sfx('tonk', 0.8, 0.5 + Math.random() * 0.2); feelHit(0.38); addHeat(1.2);
       damage(cur, 1.5 / (HANDLING[cur.model.style.kind]?.tough ?? 1), true); cur.v *= 0.85;
       const n = (carHitN.get(p) ?? 0) + 1;
@@ -3886,6 +3943,7 @@ async function boot() {
     // a litterbug who gets slapped gives up, same as a soaking
     if (litter && litter.ped === p) { caughtLitterbug(); return; }
     traffic.knock(p, P.x, P.z);
+    if (_bat) knockOut(p); // the bat puts them out cold
     dropCarry(p.rig, p.x, p.z); // whatever they were holding goes flying
     addHeat(0.7);
     say('', YELP[Math.floor(Math.random() * YELP.length)], () => new THREE.Vector3(p.x, 2.2, p.z), 900);
@@ -4508,7 +4566,7 @@ async function boot() {
       if (!c.kick || !traffic.cars.includes(c)) { spinning.delete(c); continue; }
       // careening: anybody it reaches goes down
       if (Math.hypot(c.kick.vx, c.kick.vz) > 3) for (const p of traffic.peds) if (p.down <= 0 && p.rig.root.visible && insideCar(p.x, p.z, c.x, c.z, c.yaw, 0.3)) {
-        traffic.knock(p, c.x, c.z, 'car'); react(p.x, p.z, p, ['HE HIT HER!', 'CALL SOMEBODY!', 'OH NO!']); Sound.sfx('tonk', 0.6, 0.6);
+        traffic.knock(p, c.x, c.z, 'car'); knockOut(p); react(p.x, p.z, p, ['HE HIT HER!', 'CALL SOMEBODY!', 'OH NO!']); Sound.sfx('tonk', 0.6, 0.6);
       }
     }
     for (const c of honking) {
@@ -4624,6 +4682,8 @@ async function boot() {
     if (p.down > 0) {
       downPool(p, p.x, p.z, burst ? 0.4 : 0.08); // keep soaking them and the pool spreads
       traffic.pile(p, burst ? 2.2 : 0.7);
+      // a splash charge, or a long soaking while they're down, puts them out cold
+      const n = (soakDown.get(p) ?? 0) + (burst ? 10 : 1); soakDown.set(p, n); if (n >= 8) knockOut(p);
       const now = performance.now();
       if ((soakSaid.get(p) ?? 0) < now) { soakSaid.set(p, now + 2200); addHeat(0.5); say('', DOWN_GROAN[Math.floor(Math.random() * DOWN_GROAN.length)], () => new THREE.Vector3(p.x, 1.4, p.z), 1200); }
       return;
@@ -5640,7 +5700,7 @@ async function boot() {
         if (j.m.position.y <= 0.1) { j.m.position.y = 0.1; j.vy = Math.abs(j.vy) > 3 ? -j.vy * 0.25 : 0; j.vx *= 0.5; j.vz *= 0.5; j.w *= 0.4; j.m.rotation.z = 0; j.m.rotation.x = 0; }
       } else { j.vx *= Math.exp(-dt * 4); j.vz *= Math.exp(-dt * 4); j.m.position.x += j.vx * dt; j.m.position.z += j.vz * dt; }
       // a part flying into traffic knocks over whoever it hits
-      if (Math.hypot(j.vx, j.vz) > 4 && j.m.position.y < 1.6) for (const p of traffic.peds) if (p.down <= 0 && p.rig.root.visible && Math.abs(p.x - j.m.position.x) < 0.7 && Math.abs(p.z - j.m.position.z) < 0.7) { traffic.knock(p, j.m.position.x - j.vx, j.m.position.z - j.vz, 'car'); react(p.x, p.z, p, SLAP_REACT); j.vx *= 0.5; j.vz *= 0.5; }
+      if (Math.hypot(j.vx, j.vz) > 4 && j.m.position.y < 1.6) for (const p of traffic.peds) if (p.down <= 0 && p.rig.root.visible && Math.abs(p.x - j.m.position.x) < 0.7 && Math.abs(p.z - j.m.position.z) < 0.7) { traffic.knock(p, j.m.position.x - j.vx, j.m.position.z - j.vz, 'car'); knockOut(p); react(p.x, p.z, p, SLAP_REACT); j.vx *= 0.5; j.vz *= 0.5; }
       if (j.t > 25) { scene.remove(j.m); junk.splice(i, 1); }
     }
   }
