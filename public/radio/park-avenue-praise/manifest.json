@@ -2,6 +2,21 @@
  "station": "park-avenue-praise",
  "songs": [
   {
+   "file": "https://files.leadconnectorhq.com/file/6b13528e6ee21304120aca0d/when-all-the-saints-come-marching-in-take-1.mp3",
+   "artist": "PARAMOUNT JUBILEE SINGERS",
+   "title": "When All The Saints Come Marching In (Take 1)"
+  },
+  {
+   "file": "https://files.leadconnectorhq.com/file/6b1352c96ee21304120ace35/marian-anderson-nobody-knows-de-trouble-i-ve-seen-1924.mp3",
+   "artist": "MARIAN ANDERSON",
+   "title": "Nobody Knows De Trouble I've Seen"
+  },
+  {
+   "file": "https://files.leadconnectorhq.com/file/6b1352ef8e45109a9aeadad2/hide-you-in-the-blood-c-and-m-a-gospel-quintette-1923-1.mp3",
+   "artist": "C. AND M. A. GOSPEL QUINTETTE",
+   "title": "Hide You In The Blood"
+  },
+  {
    "file": "../../assets/audio/music_source.mp3",
    "artist": "GAME SCORE",
    "title": "Living Water",
