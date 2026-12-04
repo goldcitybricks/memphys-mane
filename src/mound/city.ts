@@ -7,7 +7,7 @@ import { BOUNDS, ROADS, SIDEWALK, type Road } from './layout';
 import { animateWalk, makeCar, makePerson, optimizeCar, type CarModel, type Rig } from './models';
 import { setPose } from './people';
 import { makeEngine9Body, makeMedicOneBody } from './roster';
-import { nearestRoad, route } from './heat';
+import { alongPath, giveWay, nearestRoad, route } from './heat';
 import type { Colliders } from './collide';
 
 export type CallKind = 'fire' | 'med';
@@ -232,22 +232,29 @@ export class Services {
     else { tx = call.curb.x; tz = call.curb.z; }
     const goal = { x: tx, z: tz };
     if (now > tr.pathAt || !tr.path.length) {
+      const first = tr.pathAt === 0;
       tr.pathAt = now + 1000;
-      tr.path = this.nav ? this.nav.path(tr.x, tr.z, goal.x, goal.z) : route(nearestRoad(tr.x, tr.z).road, tr.x, tr.z, nearestRoad(goal.x, goal.z).road as Road, goal.x, goal.z);
+      // re-planned from the way it's already rolling, so it doesn't turn around for a route that's a hair shorter
+      tr.path = this.nav ? this.nav.path(tr.x, tr.z, goal.x, goal.z, tr.v > 2 ? tr.yaw : undefined) : route(nearestRoad(tr.x, tr.z).road, tr.x, tr.z, nearestRoad(goal.x, goal.z).road as Road, goal.x, goal.z);
       tr.path.push(goal);
-      if (this.nav && tr.v < 0.5 && tr.path[0]) tr.yaw = Math.atan2(tr.path[0].x - tr.x, tr.path[0].z - tr.z); // pulling out: point down the street
+      // pulling out: point down the street (only the first time: snapping round on every plan while it waited in
+      // traffic flicked the truck about)
+      if (this.nav && first && tr.path[0]) tr.yaw = Math.atan2(tr.path[0].x - tr.x, tr.path[0].z - tr.z);
     }
-    while (tr.path.length > 1 && Math.hypot(tr.path[0].x - tr.x, tr.path[0].z - tr.z) < 6) tr.path.shift();
-    const nx = tr.path[0] ?? goal;
     const dist = Math.hypot(goal.x - tr.x, goal.z - tr.z);
     if (call && !tr.leaving && dist < 6) { tr.parked = true; tr.v = 0; tr.crewOut = 0; return; }
+    // follow the line of the street a little way ahead (further the faster), the same as the police units, instead
+    // of aiming at each corner point in turn: the nose swung across as each one came up
+    const nx = alongPath(tr.path, tr.x, tr.z, 8 + tr.v * 0.5) ?? goal;
     let diff = Math.atan2(nx.x - tr.x, nx.z - tr.z) - tr.yaw;
     while (diff > Math.PI) diff -= Math.PI * 2; while (diff < -Math.PI) diff += Math.PI * 2;
     const sharp = Math.abs(diff);
-    const target = Math.min(tr.model.top * 0.75, (tr.leaving ? 30 : dist) * 0.9) * (sharp > 1.3 ? 0.3 : sharp > 0.6 ? 0.55 : 1);
+    // slow for a turn by how sharp it is, smoothly (in steps it surged: brake, speed up, brake)
+    const target = Math.min(tr.model.top * 0.75, (tr.leaving ? 30 : dist) * 0.9) * (1 - Math.min(0.7, Math.max(0, (sharp - 0.4) / 1.1) * 0.7));
     tr.v += Math.sign(target - tr.v) * Math.min(Math.abs(target - tr.v), (target > tr.v ? 6 : 14) * dt);
+    // the wheel turns at a rate, and eases off as it lines up instead of snapping across the line
     const rate = 1.8 * Math.min(1, 0.35 + tr.v / 8);
-    tr.yaw += Math.max(-rate * dt, Math.min(rate * dt, diff));
+    tr.yaw += Math.max(-rate * dt, Math.min(rate * dt, diff * Math.min(1, dt * 6)));
     tr.x += Math.sin(tr.yaw) * tr.v * dt; tr.z += Math.cos(tr.yaw) * tr.v * dt;
     const fx = Math.sin(tr.yaw), fz = Math.cos(tr.yaw), half = tr.model.length / 2 - 1;
     // on the real map the route runs down the middle of the real streets, so the truck just follows it
@@ -256,10 +263,9 @@ export class Services {
       const r = this.C.resolve(p, 1.1);
       if (r.hit) { tr.x += p.x - (tr.x + fx * s); tr.z += p.z - (tr.z + fz * s); tr.v *= 0.8; }
     }
-    for (const o of obstacles) {
-      const dx = tr.x - o.x, dz = tr.z - o.z, d = Math.hypot(dx, dz);
-      if (d < 3.4 && d > 0.01) { tr.x += (dx / d) * (3.4 - d); tr.z += (dz / d) * (3.4 - d); tr.v *= 0.9; }
-    }
+    // the cars around it: braked for in its lane, eased away from when touching (a full shove out of a 3.4 m circle
+    // every frame threw it sideways at each car it passed)
+    if (giveWay(tr, tr.model.length, tr.model.width, obstacles, dt) === 'touch') tr.v *= Math.exp(-dt * 4);
     tr.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, tr.x)); tr.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, tr.z));
     tr.model.root.position.set(tr.x, 0, tr.z); tr.model.root.rotation.y = tr.yaw;
     for (const w of tr.model.wheels) w.rotation.x += tr.v * dt / 0.38;

@@ -196,8 +196,11 @@ export class RealTraffic extends Traffic implements StreetNav {
     return { pts: out, cost: dist.get(g)! };
   }
   // the nearest drivable street to a spot: which road, which piece of it, how far along that piece, how far off it
-  private nearestRoad(x: number, z: number): { ri: number; k: number; t: number; d: number } | null {
-    let best: { ri: number; k: number; t: number; d: number } | null = null;
+  // the street under a spot. With a heading (hx, hz), a street running the way we're going wins over one crossing it
+  // a few meters off: at a junction the cross street is often a hair nearer, and routing from it swung a siren truck
+  // or a cruiser sideways for a second until the next plan swung it back (the back-and-forth)
+  private nearestRoad(x: number, z: number, hx = 0, hz = 0): { ri: number; k: number; t: number; d: number } | null {
+    let best: { ri: number; k: number; t: number; d: number } | null = null, bestS = Infinity;
     const seen = new Set<number>();
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const l of this.grid.get((Math.floor(x / 100) + i) * 1000 + Math.floor(z / 100) + j) ?? []) {
       if (seen.has(l.ri)) continue; seen.add(l.ri);
@@ -205,25 +208,34 @@ export class RealTraffic extends Traffic implements StreetNav {
       for (let k = 0; k + 3 < p.length; k += 2) {
         const ex = p[k + 2] - p[k], ez = p[k + 3] - p[k + 1], l2 = ex * ex + ez * ez || 1;
         const t = Math.max(0, Math.min(1, ((x - p[k]) * ex + (z - p[k + 1]) * ez) / l2)), d = Math.hypot(p[k] + ex * t - x, p[k + 1] + ez * t - z);
-        if (!best || d < best.d) best = { ri: l.ri, k: k / 2, t, d };
+        const across = hx || hz ? 1 - Math.abs(ex * hx + ez * hz) / Math.sqrt(l2) : 0;
+        const score = d + across * 8;
+        if (score < bestS) { bestS = score; best = { ri: l.ri, k: k / 2, t, d }; }
       }
     }
     return best;
   }
-  path(fx: number, fz: number, tx: number, tz: number): Pt[] {
+  path(fx: number, fz: number, tx: number, tz: number, yaw?: number): Pt[] {
     const g = this.nearestNode(tx, tz);
+    const hx = yaw === undefined ? 0 : Math.sin(yaw), hz = yaw === undefined ? 0 : Math.cos(yaw);
     // start on the street we're on, whichever way along it is shorter: from the nearest junction as the crow flies
     // the way could start across a building (a cruiser on a side street then drove into the wall, backed up, and
     // drove into it again)
-    const near = this.nearestRoad(fx, fz);
+    const near = this.nearestRoad(fx, fz, hx, hz);
     if (near && near.d < 30) {
       const r = this.D.roads[near.ri], p = r.p, n = p.length / 2, L = this.len[near.ri];
       const at = L[near.k] + (L[near.k + 1] - L[near.k]) * near.t;
+      // which way along the street the vehicle is already rolling (+1 toward b, -1 toward a, 0 not moving)
+      const sx = p[near.k * 2 + 2] - p[near.k * 2], sz = p[near.k * 2 + 3] - p[near.k * 2 + 1];
+      const along = (sx * hx + sz * hz) / (Math.hypot(sx, sz) || 1);
       let bestPts: Pt[] | null = null, bestCost = Infinity;
       for (const toB of [true, false]) {
         if (r.o && !toB) continue; // one way
         const res = this.astar(toB ? r.b : r.a, g, tx, tz); if (!res) continue;
-        const cost = (toB ? L[n - 1] - at : at) + res.cost;
+        // turning around costs a long way: re-planned every second from a moving truck, the two ways along a street
+        // came out nearly even and swapped back and forth, and it swung its nose around each time
+        const uturn = (toB ? along < -0.3 : along > 0.3) ? 150 : 0;
+        const cost = (toB ? L[n - 1] - at : at) + res.cost + uturn;
         if (cost >= bestCost) continue;
         const lead: Pt[] = [];
         if (toB) for (let i = near.k + 1; i < n; i++) lead.push({ x: p[i * 2], z: p[i * 2 + 1] });

@@ -16,7 +16,7 @@ Pointers, not prose. Find the system here, open only those files. Line numbers a
 
 ## URL flags
 - Game: `?play`, `?play=N` (jump to mission N), `?scene=`.
-- Open world: `?classic` (old squeezed map instead of real OSM map), `?inspect` (building inspector), `?dev` (`window.__dev`: freeze, cam, give weapon), `?low`, `?high`, `?lean`, `?nocast`, `?oldpeople`, `?simple`.
+- Open world: `?classic` (old squeezed map instead of real OSM map), `?inspect` (building inspector), `?dev` (`window.__dev`: freeze, cam, give weapon, `ff` run the world at fixed steps, `draw`), `?low`, `?high`, `?lean`, `?nocast`, `?oldpeople`, `?simple`.
 
 ## Missions game (Phaser, `src/`)
 - Core: `core/controls.ts` (one input model, keys + touch), `core/modes.ts` (mode registry), `core/save.ts`, `core/assets.ts`, `core/config.ts`, `core/fullscreen.ts`.
@@ -29,6 +29,7 @@ Pointers, not prose. Find the system here, open only those files. Line numbers a
 
 **Heat / wanted / police**
 - `heat.ts`: `Heat` class (`add`, `drop`, `spawn`, `roadblock`, `update`, `stepOfficer`, `drive`), `route`/`nearestRoad` (police routing), `HEAT_MAX`, `HEAT_TITLES`.
+- Siren vehicles (police units + `city.ts` fire/EMS trucks) share `alongPath` (follow the route's line) and `giveWay` (brake/ease around traffic) in heat.ts; routes from `RealTraffic.path(..., yaw)` keep the way they're facing. Police count as sirens for traffic (main.ts `traffic.update`). Test: `node tools/mound/check-responders.mjs [sec] [--drive] [--fps=30|uneven]` (uses `?dev` `ff`/`heatU`/`services`).
 - main.ts: `addHeat` ~1630, `writtenUp`, `startBust`/`bustStep` (arrest) ~1660, `startDry`/`dryStep` (DEHYDRATED respawn) ~1767, `heatHud`/`heatStep` ~1875, `takeCruiser` ~4182, respawn spots "where you come to" ~1335.
 
 **Traffic, vehicles, driving**
