@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "node tools/mound/check-shaders.mjs && tsc --noEmit && vite build",
     "assets": "tsx tools/build-assets.ts",
     "art": "tsx tools/art/index.ts",
     "audio": "tsx tools/audio/index.ts",
