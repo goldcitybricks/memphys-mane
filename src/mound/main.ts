@@ -1314,7 +1314,7 @@ async function boot() {
           float a = atan(p.y, p.x) + uT * 1.6 + r * 5.0;
           float w = 0.5 + 0.5 * sin(a * 4.0 - uT * 3.0 + r * 8.0);
           vec3 c = mix(vec3(0.05, 0.35, 0.75), vec3(0.55, 0.95, 1.0), w * (1.0 - r * 0.5));
-          float al = (0.55 + 0.4 * w) * smoothstep(1.0, 0.75, r) + (1.0 - smoothstep(0.0, 0.35, r)) * 0.4;
+          float al = (0.55 + 0.4 * w) * (1.0 - smoothstep(0.75, 1.0, r)) + (1.0 - smoothstep(0.0, 0.35, r)) * 0.4;
           gl_FragColor = vec4(c * (1.2 - r * 0.4), al); }`,
     };
     const label = (txt: string) => {
@@ -1450,7 +1450,7 @@ async function boot() {
   const duskSky = new THREE.Mesh(new THREE.SphereGeometry(FOG + 20, 24, 12), new THREE.ShaderMaterial({
     uniforms: { k: { value: 0 }, sun: { value: new THREE.Vector3(1, 0, 0) } },
     vertexShader: 'varying vec3 vd; void main(){ vd = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'uniform float k; uniform vec3 sun; varying vec3 vd; void main(){ float up = clamp(vd.y, -0.1, 1.0); float toward = max(0.0, dot(normalize(vec3(vd.x, 0.0, vd.z)), normalize(vec3(sun.x, 0.0, sun.z)))); float band = exp(-max(up, 0.0) * 3.5); vec3 c = mix(vec3(0.62, 0.36, 0.55), vec3(1.0, 0.52, 0.22), pow(toward, 2.0)); c = mix(c, vec3(1.0, 0.78, 0.45), pow(toward, 12.0) * band); gl_FragColor = vec4(c, k * band * (0.45 + 0.55 * toward)); }',
+    fragmentShader: 'uniform float k; uniform vec3 sun; varying vec3 vd; void main(){ float up = clamp(vd.y, -0.1, 1.0); float toward = max(0.0, dot(normalize(vec3(vd.x, 0.0, vd.z)), normalize(vec3(sun.x, 0.0, sun.z)))); float band = exp(-max(up, 0.0) * 3.5); vec3 c = mix(vec3(0.62, 0.36, 0.55), vec3(1.0, 0.52, 0.22), pow(max(toward, 0.0), 2.0)); c = mix(c, vec3(1.0, 0.78, 0.45), pow(max(toward, 0.0), 12.0) * band); gl_FragColor = vec4(c, k * band * (0.45 + 0.55 * toward)); }',
     transparent: true, depthWrite: false, side: THREE.BackSide, fog: false,
   }));
   duskSky.frustumCulled = false; duskSky.renderOrder = -1; scene.add(duskSky);
