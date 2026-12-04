@@ -521,6 +521,10 @@ async function boot() {
     swim: () => swimming,
     swimAt: (ph: number, mv = 1) => { swimPh = ph; swimMove = mv; },
     traffic,
+    get heatU() { return heat; }, get services() { return services; },
+    draw: () => render(performance.now()),
+    // run the world forward at 60 steps a second without drawing (each step calls back, for traces)
+    ff: (sec: number, each?: (t: number) => void, dtOf: (i: number) => number = () => 1 / 60) => { const real = performance.now.bind(performance); let t0 = real(); performance.now = () => t0; try { for (let t = 0, i = 0; t < sec; i++) { const h = dtOf(i); t += h; t0 += h * 1000; Input.poll(); step(h, t0); each?.(t); } } finally { performance.now = real; } },
     knock: () => { const q = traffic.peds.filter((p) => p.rig.root.visible).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z))[0]; if (!q) return null; q.x = P.x + Math.sin(P.yaw) * 1.3; q.z = P.z + Math.cos(P.yaw) * 1.3; traffic.knock(q, P.x, P.z); return q; },
   };
   const pack = makePack(); pack.visible = false; mane.body.add(pack);
@@ -1198,7 +1202,9 @@ async function boot() {
     traffic.update(dt, others,
       (c: Car) => { if (Math.hypot(c.x - P.x, c.z - P.z) < 30) { Sound.sfx(c.aether ? 'recalc' : 'horn', 0.25, c.aether ? 1.3 : 1); say(c.aether ? 'AETHERCAR' : 'DRIVER', c.aether ? 'RECALCULATING...' : 'MOVE, MANE!', () => new THREE.Vector3(c.x, 2.4, c.z), 1800); } },
       (p) => { if (Math.random() < 0.6) say('', DODGE[Math.floor(Math.random() * DODGE.length)], () => new THREE.Vector3(p.x, 2.4, p.z), 1400); }, threat,
-      [...services.sirens, ...(mode === 'car' && cur.sirenOn ? [{ x: cur.x, z: cur.z, yaw: cur.yaw }] : [])]);
+      // the police units are sirens too: traffic pulls over for them the same as for the engine and the medics, so they
+      // don't drive the middle of the street straight through cars in both lanes
+      [...services.sirens, ...heat.units.filter((u) => !u.parked && !u.leave && Math.abs(u.v) > 3).map((u) => ({ x: u.x, z: u.z, yaw: u.yaw })), ...(mode === 'car' && cur.sirenOn ? [{ x: cur.x, z: cur.z, yaw: cur.yaw }] : [])]);
     carHits(now);
     carHitsMane(now);
     streetStep(dt, now);

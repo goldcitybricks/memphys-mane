@@ -80,6 +80,63 @@ const HALT = ['HOLD UP, MANE!', 'STOP RIGHT THERE!', 'PUT THE BLASTER DOWN!', 'Y
 const LOST = ['WHERE\'D HE GO?!', 'I LOST HIM. I LOST THE CAN.', 'DISPATCH, SUSPECT IS... GONE.', 'MY HAT! WHERE\'S MY HAT?'];
 const RADIO = ['ALL UNITS: SOAKED CITIZENS REPORTED.', 'SUSPECT IS A CAN. REPEAT, A CAN.', 'HE\'S HEADED YOUR WAY.', 'CHECK THE CAR WASHES.'];
 
+// a point `look` m further down a route from where a vehicle is now (the route's passed points are dropped). Aiming
+// here follows the line of the street; aiming at each corner point in turn swung the nose across as each one came up
+export function alongPath(P: { x: number; z: number }[], x: number, z: number, look: number): { x: number; z: number } | null {
+  if (!P.length) return null;
+  const pts = [{ x, z }, ...P];
+  let best = Infinity, bi = 0, bt = 0;
+  for (let i = 1; i < Math.min(pts.length - 1, 12); i++) {
+    const a = pts[i], b = pts[i + 1], ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1;
+    const t = Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / l2)), d = Math.hypot(a.x + ex * t - x, a.z + ez * t - z);
+    if (d < best) { best = d; bi = i; bt = t; }
+  }
+  if (P.length === 1) return Math.hypot(P[0].x - x, P[0].z - z) > 4 ? P[0] : null;
+  // drop the points already passed
+  for (let k = 1; k < bi; k++) P.shift();
+  let rem = look, a = P[0], b = P[1], t = bt;
+  if (best > 10) return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
+  for (let i = 0; i < P.length - 1; i++) {
+    a = P[i]; b = P[i + 1];
+    const L = Math.hypot(b.x - a.x, b.z - a.z), left = L * (1 - t);
+    if (rem <= left) { const f = t + rem / (L || 1); return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f }; }
+    rem -= left; t = 0;
+  }
+  return P[P.length - 1];
+}
+
+// a siren vehicle (a unit, a fire engine, an ambulance) and the cars around it. It brakes for one in its own lane
+// ahead and eases out of one it's really touching. Measured against its own length and width: the old check was a
+// circle 3.2 m around its middle, and since these drive the middle of the street it caught every car going by in
+// the lanes either side, shoving the vehicle sideways and bleeding its speed a frame at a time (the jitter)
+// Returns 'touch' when it's touching one, 'wait' when it's held up behind one, else null
+export function giveWay(u: { x: number; z: number; yaw: number; v: number }, len: number, wid: number, cars: { x: number; z: number }[], dt: number): 'touch' | 'wait' | null {
+  const fx = Math.sin(u.yaw), fz = Math.cos(u.yaw), sg = Math.sign(u.v) || 1, hl = len / 2, hw = wid / 2;
+  const CL = 2.3, CW = 1.0; // a car's half length and half width
+  let hit = false, wait = false;
+  for (const o of cars) {
+    const dx = o.x - u.x, dz = o.z - u.z;
+    const a = dx * fx + dz * fz, side = dx * fz - dz * fx;
+    if (Math.abs(a) > hl + 16 || Math.abs(side) > 4) continue;
+    // dead ahead the way we're rolling: no faster than will stop short of it. One off to the side (pulled over for
+    // the siren) is squeezed past, eased aside below, so a narrow street doesn't hold it up for good
+    if (a * sg > 0 && Math.abs(side) < 1) {
+      const gap = a * sg - hl - CL - 1;
+      const lim = Math.max(0, gap) * 1.6;
+      if (lim < 3) wait = true;
+      if (Math.abs(u.v) > lim) u.v = sg * Math.max(lim, Math.abs(u.v) - 24 * dt);
+    }
+    // overlapping: ease apart along the shallower way out, a little each frame
+    const ox = hl + CL - Math.abs(a), oz = hw + CW - Math.abs(side);
+    if (ox > 0 && oz > 0) {
+      hit = true;
+      if (oz < ox) { const k = Math.min(oz, dt * 4) * Math.sign(side); u.x -= fz * k; u.z += fx * k; }
+      else { const k = Math.min(ox, dt * 4) * Math.sign(a); u.x -= fx * k; u.z -= fz * k; }
+    }
+  }
+  return hit ? 'touch' : wait ? 'wait' : null;
+}
+
 export class Heat {
   nav: StreetNav | null = null; // the real map's streets, when on it
   level = 0;
@@ -383,30 +440,6 @@ export class Heat {
 
   // a point `look` m along the unit's path past the nearest point on it (dropping what's behind); off the road it
   // heads for the nearest point on the path first
-  private pursue(u: Unit, look: number): { x: number; z: number } | null {
-    const P = u.path; if (!P.length) return null;
-    const pts = [{ x: u.x, z: u.z }, ...P];
-    let best = Infinity, bi = 0, bt = 0;
-    for (let i = 1; i < Math.min(pts.length - 1, 12); i++) {
-      const a = pts[i], b = pts[i + 1], ex = b.x - a.x, ez = b.z - a.z, l2 = ex * ex + ez * ez || 1;
-      const t = Math.max(0, Math.min(1, ((u.x - a.x) * ex + (u.z - a.z) * ez) / l2)), d = Math.hypot(a.x + ex * t - u.x, a.z + ez * t - u.z);
-      if (d < best) { best = d; bi = i; bt = t; }
-    }
-    if (P.length === 1) return Math.hypot(P[0].x - u.x, P[0].z - u.z) > 4 ? P[0] : null;
-    // drop the points already passed
-    for (let k = 1; k < bi; k++) P.shift();
-    const i0 = 0;
-    let rem = look, a = P[i0], b = P[i0 + 1], t = bt;
-    if (best > 10) return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
-    for (let i = i0; i < P.length - 1; i++) {
-      a = P[i]; b = P[i + 1];
-      const L = Math.hypot(b.x - a.x, b.z - a.z), left = L * (1 - t);
-      if (rem <= left) { const f = t + rem / (L || 1); return { x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f }; }
-      rem -= left; t = 0;
-    }
-    return P[P.length - 1];
-  }
-
   // drive a unit after you: along the streets when you're far, straight at you when you're close
   private drive(u: Unit, s: Suspect, d: number, dt: number) {
     let hit = false;
@@ -428,7 +461,7 @@ export class Heat {
       const now = performance.now();
       if (now > u.pathAt || !u.path.length) {
         u.pathAt = now + 800;
-        if (this.nav) u.path = this.nav.path(u.x, u.z, tx, tz);
+        if (this.nav) u.path = this.nav.path(u.x, u.z, tx, tz, Math.abs(u.v) > 2 && u.reverse <= 0 ? u.yaw : undefined);
         else {
           const fr = nearestRoad(u.x, u.z).road, tr = nearestRoad(tx, tz).road;
           u.road = fr;
@@ -438,7 +471,7 @@ export class Heat {
       // follow the line of the street, not corner to corner: find where we are along the path and aim a little way
       // further down it (further the faster we go). Aiming at each corner point in turn swung the nose across as each
       // one came up (and at one behind a building, into the wall over and over)
-      const pt = this.pursue(u, 7 + Math.abs(u.v) * 0.45);
+      const pt = alongPath(u.path, u.x, u.z, 7 + Math.abs(u.v) * 0.45);
       if (pt) { tx = pt.x; tz = pt.z; }
     } else if (!s.inCar) {
       // close to you on foot: ease down and pull up so the officer can get out
@@ -487,21 +520,18 @@ export class Heat {
         if ((ddx * fx + ddz * fz) * Math.sign(u.v || 1) < 0) u.v *= Math.exp(-dt * 10); // pushed back: it gives way
       }
     }
-    // and out of the traffic: a car right ahead is braked for, not driven into; one that's touching is eased off
-    // (a hard shove every frame threw the cruiser sideways, a jitter)
-    for (const o of s.obstacles) {
-      const ddx = u.x - o.x, ddz = u.z - o.z, dd = Math.hypot(ddx, ddz);
-      const ahead = -(ddx * fx + ddz * fz) * Math.sign(u.v || 1);
-      if (ahead > 0 && ahead < 9 && Math.abs(ddx * fz - ddz * fx) < 2.4) u.v *= Math.exp(-dt * 3);
-      if (dd < 3.2 && dd > 0.01) { const k = Math.min(1, dt * 8) * (3.2 - dd); u.x += (ddx / dd) * k; u.z += (ddz / dd) * k; hit = true; }
-    }
+    // and out of the traffic: a car in our lane ahead is braked for, not driven into; one that's touching is eased off
+    const way = giveWay(u, u.model.length, u.model.width, s.obstacles, dt);
+    if (way === 'touch') hit = true;
     u.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, u.x)); u.z = Math.max(BOUNDS.z0, Math.min(BOUNDS.z1, u.z));
     if (hit) u.v *= Math.exp(-dt * 10); // contact bleeds speed off over time, not 40% a frame (a stop-go stutter)
     const moved = Math.hypot(u.x - ox, u.z - oz) / Math.max(dt, 1e-3);
     // stuck close to you on foot: just stop there (the officer gets out) rather than shuffle back and forth
     if (u.reverse <= 0 && want > 0.2 && moved < 1.2 && !s.inCar && d < 32) { u.v *= Math.exp(-dt * 8); u.stuck = 0; }
     else if (u.reverse <= 0 && want > 0.2 && moved < 1.2) {
-      u.stuck += dt;
+      // held up behind a car that's pulling over for the siren: wait for it (backing up and pulling forward again
+      // behind traffic was a back-and-forth), unless it's been a good while
+      u.stuck += way === 'wait' ? dt * 0.25 : dt;
       if (u.stuck > 1.3) {
         u.reverse = 1.1; u.stuck = 0; u.revN = (u.revN ?? 0) + 1; u.pathAt = 0; // and work out a new way from where it ends up
         // wedged for good somewhere out of sight: it gives up (another one rolls in) instead of rocking there
