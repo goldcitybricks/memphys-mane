@@ -21,6 +21,7 @@ import { buildCivilRights, civilRightsIds } from './civilrights';
 import { bridgeSolids, buildBridge } from './bridge';
 import { buildBridgeTraffic } from './bridgetraffic';
 import { buildVista } from './vista';
+import { longHaze } from './farview';
 import { makeTreeKit, type Species } from './trees';
 import { buildControl, type Control } from './signals';
 import { parkAirwaysSigns } from './landmarks';
@@ -605,6 +606,8 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   const bridge = buildBridge(lowSpec);
   bridgeSolids(C); // its ramp walls and piers are solid to whatever is down on the street
   root.add(bridge.root);
+  // the two you steer by downtown: they show through the haze from Riverside, Front and the grid (farview.ts)
+  longHaze(pyramid.root, bridge.root);
   // its traffic: 18-wheelers, box trucks, vans and cars looping both ways (main.ts drives them), and the cones
   const bridgeTraffic = buildBridgeTraffic(lowSpec);
   root.add(bridgeTraffic.root);
