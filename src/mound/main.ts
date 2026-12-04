@@ -114,7 +114,7 @@ else void boot();
 
 interface Veh {
   model: CarModel; x: number; z: number; yaw: number; v: number; steer: number; roll: number; pitch: number; name: string; home: boolean; taken: number;
-  lat: number; dmg: number; flat: number; door: THREE.Group; doorT: number; doorOpen: number; paint: THREE.MeshStandardMaterial | null; paintBase: THREE.Color; smokeT: number; dead: boolean;
+  lat: number; dmg: number; flat: number; door: THREE.Group; realDoor?: THREE.Object3D; doorT: number; doorOpen: number; paint: THREE.MeshStandardMaterial | null; paintBase: THREE.Color; smokeT: number; dead: boolean;
   // off a stunt ramp: height, climb speed, in the air, air time, where you took off
   y: number; vy: number; air: boolean; airT: number; climb: number; launch: { x: number; z: number; ramp: number; peak?: number } | null;
   // Engine 9: the roof cannon and the light bar
@@ -128,7 +128,7 @@ interface Veh {
   panels?: (Panel | null)[]; sideHits?: number;
 }
 // a hood or trunk lid sprung open on its hinge (or the driver's door hanging open), swinging with the ride
-interface Panel { g: THREE.Group; plate: THREE.Object3D; end: 0 | 1 | 2; a: number; av: number; gone: boolean; bay?: THREE.Mesh }
+interface Panel { g: THREE.Object3D; plate: THREE.Object3D; end: 0 | 1 | 2; a: number; av: number; gone: boolean; bay?: THREE.Mesh; home?: { parent: THREE.Object3D; pos: THREE.Vector3; rot: THREE.Euler } }
 // a touch in a crash (see driveCar)
 interface Contact { nx: number; nz: number; s: number; os?: number; oyaw?: number; mass?: number; vx?: number; vz?: number; shove?: (dvx: number, dvz: number, w: number) => void }
 // a bumper knocked loose: it hangs off one corner and swings, then falls off for good
@@ -433,7 +433,10 @@ async function boot() {
     panel.position.set(0.03, 0, -0.52); panel.castShadow = true; door.add(panel);
     const win = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.38, 0.85), new THREE.MeshStandardMaterial({ color: '#1a2230', metalness: 0.9, roughness: 0.06 })); win.position.set(0.03, 0.48, -0.5); door.add(win);
     door.position.set(model.width / 2 - 0.04, 0.62, 0.85); door.visible = false; model.root.add(door);
-    const v: Veh = { model, x, z, yaw, v: 0, steer: 0, roll: 0, pitch: 0, name, home, taken: 0, lat: 0, dmg: 0, flat: -1, door, doorT: 0, doorOpen: 0, paint, paintBase: body.clone(), smokeT: 0, dead: false, y: 0, vy: 0, air: false, airT: 0, climb: 0, launch: null };
+    // the 2027 cars have a real driver's door: the stand-in above only carries the swing (panelStep copies it over)
+    const realDoor = model.parts?.doorL;
+    if (realDoor) for (const c of door.children) c.visible = false;
+    const v: Veh = { model, x, z, yaw, v: 0, steer: 0, roll: 0, pitch: 0, name, home, taken: 0, lat: 0, dmg: 0, flat: -1, door, doorT: 0, doorOpen: 0, paint, paintBase: body.clone(), smokeT: 0, dead: false, y: 0, vy: 0, air: false, airT: 0, climb: 0, launch: null, realDoor };
     model.root.position.set(x, 0, z); model.root.rotation.y = yaw; model.root.userData.tilt = [model.length, model.width];
     if (!model.root.parent) scene.add(model.root);
     vehicles.push(v); return v;
@@ -5615,6 +5618,12 @@ async function boot() {
     v.ends = [0, 0]; v.sideHits = 0;
     if (v.bumper) { v.bumper.g.removeFromParent(); v.bumper = null; }
     for (const pn of v.panels ?? []) if (pn) {
+      if (pn.home) { // a real part back on its hinge
+        const at = junk.findIndex((j) => j.m === pn.plate); if (at >= 0) junk.splice(at, 1);
+        pn.plate.removeFromParent(); pn.home.parent.add(pn.plate); pn.plate.position.copy(pn.home.pos); pn.plate.rotation.copy(pn.home.rot);
+        if (pn.end === 2) { v.door.visible = false; v.door.rotation.y = 0; }
+        continue;
+      }
       if (pn.end === 2) { if (pn.plate.parent !== v.door) { pn.plate.removeFromParent(); v.door.add(pn.plate); pn.plate.position.set(0.03, 0, -0.52); pn.plate.rotation.set(0, 0, 0); } v.door.visible = false; v.door.rotation.y = 0; }
       else { pn.g.removeFromParent(); pn.bay?.removeFromParent(); if (pn.plate.parent && pn.plate.parent !== pn.g) pn.plate.removeFromParent(); }
     }
@@ -5656,10 +5665,15 @@ async function boot() {
   function springPanel(v: Veh, end: 0 | 1 | 2) {
     const L = v.model.length, W = v.model.width;
     let pn: Panel;
+    const part = end === 2 ? v.realDoor : end === 0 ? v.model.parts?.hood : v.model.parts?.trunk;
+    const home = part?.parent ? { parent: part.parent, pos: part.position.clone(), rot: part.rotation.clone() } : undefined;
     if (end === 2) {
       // the driver's door: the one that swings open to get in, now hanging open
       v.door.visible = true;
-      pn = { g: v.door, plate: v.door.children[0], end, a: 0.5, av: 2, gone: false };
+      pn = { g: v.door, plate: v.realDoor ?? v.door.children[0], end, a: 0.5, av: 2, gone: false, home };
+    } else if (part) {
+      // the 2027 cars: the real hood or trunk lid swings on its own hinge (the bay under it is built in)
+      pn = { g: part, plate: part, end, a: 0.35, av: 3, gone: false, home };
     } else {
       // a lid in the paint color, hinged at the windshield (hood) or the rear glass (trunk), with the dark bay under it
       const s = end === 0 ? 1 : -1, hinge = s * L * 0.2, tip = s * (L / 2 - 0.12), len = Math.abs(tip - hinge);
@@ -5686,6 +5700,7 @@ async function boot() {
     if (mode === 'car' && cur === v) toast(pn.end === 0 ? 'THERE GOES THE HOOD' : pn.end === 1 ? 'LOST THE TRUNK LID' : 'THERE GOES THE DOOR', 'THE SUDS CAN PUT IT BACK ON', 1300);
   }
   function panelStep(dt: number) {
+    for (const v of vehicles) if (v.realDoor && v.realDoor.parent === v.door.parent) v.realDoor.rotation.y = v.door.visible ? v.door.rotation.y : 0;
     for (const v of vehicles) for (const pn of v.panels ?? []) {
       if (!pn || pn.gone) continue;
       const moving = mode === 'car' && cur === v ? Math.abs(v.v) : 0;
