@@ -75,14 +75,17 @@ const HUMAN_VERT_BODY = /* glsl */ `
   // the build: limbs and waist drawn in toward their bones (the base bodies are superheroes), a belly for the heavy.
   // Each fades back to 1 where the part meets the next, so nothing tears at the joints
   vec3 P = transformed;
-  float fa = mix(1.0, uFit.x, smoothstep(-0.05, 0.22, t) * (1.0 - smoothstep(0.86, 1.02, t)));
+  float fa = mix(1.0, uFit.x, smoothstep(-0.12, 0.1, t) * (1.0 - smoothstep(0.86, 1.02, t)));
   if (isA > 0.5) P.yz = uAxes.xy + (P.yz - uAxes.xy) * fa;
   float fl = mix(1.0, uFit.y, smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.86, 0.97, t)));
   if (isL > 0.5) { float ax = sign(P.x) * uAxes.z; float az = uAxes.w; P.xz = vec2(ax, az) + (P.xz - vec2(ax, az)) * fl; }
   float waist = smoothstep(-0.22, 0.05, t) * (1.0 - smoothstep(0.6, 0.85, t));
   float chest = smoothstep(0.45, 0.62, t) * (1.0 - smoothstep(0.86, 1.0, t));
   float ft = 1.0 + (uFit.z - 1.0) * waist + (uFit2.x - 1.0) * chest;
-  if (isT > 0.5) { P.x *= ft; P.z = -0.02 + (P.z + 0.02) * ft + uFit.w * exp(-((t - 0.28) * (t - 0.28)) / 0.0484) * max(fr, 0.0); }
+  // the upper back and shoulders (lats, traps, the top of the chest): an ordinary build, not a bodybuilder's V
+  float lats = smoothstep(0.5, 0.72, t);
+  float fx = ft * (1.0 + (uFit2.y - 1.0) * lats);
+  if (isT > 0.5) { P.x *= fx; P.z = -0.02 + (P.z + 0.02) * ft * mix(1.0, 1.0 + (uFit2.y - 1.0) * 0.6, lats * step(P.z, -0.02)) + uFit.w * exp(-((t - 0.28) * (t - 0.28)) / 0.0484) * max(fr, 0.0); }
   transformed = P;
   transformed += objectNormal * (cv.z * 0.012 + cv.x * uTop.w + cv.y * uBot.z);
 }
@@ -575,10 +578,11 @@ export function makeHuman({ s, skin, seed, arch }: HumanLook): Rig | null {
   // ---- the body: build, age
   const heavy = s.build === 'heavy', thin = s.build === 'thin', f = s.fem;
   // [arms, legs, waist, belly] and [chest]: the base bodies are superheroes; most people are not
-  const fit = f ? (heavy ? [1.0, 1.06, 1.14, 0.05, 1.04] : thin ? [0.84, 0.88, 0.9, 0, 0.94] : [0.92, 0.96, 0.98, 0.01, 0.98])
-    : (heavy ? [0.92, 1.0, 1.16, 0.08, 0.98] : thin ? [0.7, 0.82, 0.86, 0, 0.84] : [0.78, 0.9, 0.95, 0.015, 0.9]);
+  // [arms, legs, waist, belly, chest, shoulders]: the base bodies are superheroes; Memphis mostly isn't
+  const fit = f ? (heavy ? [0.94, 1.0, 1.14, 0.06, 1.0, 0.95] : thin ? [0.78, 0.82, 0.9, 0, 0.9, 0.88] : [0.85, 0.9, 0.98, 0.015, 0.94, 0.92])
+    : (heavy ? [0.84, 0.92, 1.2, 0.1, 0.92, 0.9] : thin ? [0.64, 0.76, 0.88, 0, 0.8, 0.8] : [0.7, 0.84, 1.0, 0.03, 0.84, 0.84]);
   if (s.age === 'elder') { fit[0] *= 0.94; fit[1] *= 0.95; fit[3] += 0.02; }
-  u.uFit.value.set(fit[0], fit[1], fit[2], fit[3]); u.uFit2.value.set(fit[4], 0, tpl.shoulder, tpl.armLen); u.uAxes.value.copy(tpl.axes); u.uMeas.value.set(...tpl.meas);
+  u.uFit.value.set(fit[0], fit[1], fit[2], fit[3]); u.uFit2.value.set(fit[4], fit[5], tpl.shoulder, tpl.armLen); u.uAxes.value.copy(tpl.axes); u.uMeas.value.set(...tpl.meas);
   const root = new THREE.Group(), bodyG = new THREE.Group();
   root.add(bodyG); bodyG.add(model);
   const tall = (s.fem ? 0.985 : 0.965) * (s.age === 'elder' ? 0.97 : 1) * (0.96 + r() * 0.07);
@@ -703,9 +707,12 @@ function turn(h: HumanState, bone: THREE.Bone, frame: THREE.Quaternion, e: THREE
   bone.updateMatrixWorld(true);
 }
 const ID = new THREE.Quaternion();
+const TUCK = { m: 0.13, f: 0.09 };
 function layer(h: HumanState) {
   const r = h.rig, B = h.bones;
   h.model.updateMatrixWorld(true);
+  // the library's arms hang out wide (they cleared a bodybuilder's lats): bring them in to an ordinary person's sides
+  if (!h.once || /^Idle_/.test(h.once)) { const k = TUCK[h.tpl.sex]; _e.set(0, 0, -k); turn(h, B.upperarm_l, ID, _e); _e.set(0, 0, k); turn(h, B.upperarm_r, ID, _e); }
   const limb = (prox: THREE.Object3D, upper: string, lower: string, isLeg: boolean) => {
     const e = prox.rotation, j = prox.children[0], t = e.x;
     turn(h, B[upper], ID, e);
