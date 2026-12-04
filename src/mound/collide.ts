@@ -3,7 +3,8 @@ import type * as THREE from 'three';
 import type { Rect } from './layout';
 
 export interface Box extends Rect { h: number }
-export interface Circle { x: number; z: number; r: number; soft?: Soft }
+// tree: a tree's trunk, and its bark's radius at chest height (0 for the thin stems of a crepe myrtle)
+export interface Circle { x: number; z: number; r: number; soft?: Soft; tree?: number }
 // a little street prop a ride can plow through (a one-way sign, a stop sign): its instances, so it can be knocked flat
 // kind: what it is (street furniture, streetprops.ts: a trash can spills); hit: knocked over already (it stays gone)
 export interface Soft { x: number; z: number; parts: [THREE.InstancedMesh, number][]; kind?: string; hit?: boolean }
@@ -53,14 +54,20 @@ export class Colliders {
   }
   private deadPolys = 0;
   // a ride plowing through: every soft prop this circle touches comes out of the colliders and is handed back
-  smash(x: number, z: number, r: number): Soft[] {
+  smash(x: number, z: number, r: number, only?: (s: Soft) => boolean): Soft[] {
     const out: Soft[] = [];
     const ci = Math.floor(x / CELL), cj = Math.floor(z / CELL);
     for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
       const c = this.grid.get(i + ',' + j); if (!c) continue;
-      for (const s of c.c) if (s.soft && Math.hypot(x - s.x, z - s.z) < r + s.r) { s.soft.hit = true; out.push(s.soft); s.soft = undefined; this.removeCircle(s); }
+      for (const s of c.c) if (s.soft && Math.hypot(x - s.x, z - s.z) < r + s.r && (!only || only(s.soft))) { s.soft.hit = true; out.push(s.soft); s.soft = undefined; this.removeCircle(s); }
     }
     return out;
+  }
+  // the tree trunk at (x, z), if a drop stopped against one
+  treeAt(x: number, z: number, pad = 0.15): Circle | null {
+    const c = this.grid.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL)); if (!c) return null;
+    for (const s of c.c) if (s.tree !== undefined && Math.hypot(x - s.x, z - s.z) < s.r + pad) return s;
+    return null;
   }
   private removeCircle(c: Circle) {
     this.cells(c.x - c.r, c.z - c.r, c.x + c.r, c.z + c.r, (k) => { const g = this.grid.get(k); if (g) { const n = g.c.indexOf(c); if (n >= 0) g.c.splice(n, 1); } });

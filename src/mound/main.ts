@@ -10,7 +10,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { buildWorld, MAP_SCALE, setMapScale } from './world';
 import { footprint, RealTraffic } from './realtraffic';
 import { WetLook } from './wetlook';
-import { dropFrame, liftFrame, slopeAt, loadTerrain, surfaceY, groundY, railGround, railDug, decksAt, standY as terrainStand } from './terrain';
+import { dropFrame, liftFrame, slopeAt, loadTerrain, surfaceY, groundY, railGround, railDug, decksAt, standY as terrainStand, curbY } from './terrain';
 import { bridgeKeep, bridgeOpen, nearBridge, onDeck, toSU, PW, deckY, DX, DZ, STOP } from './bridge';
 import { LM_FOG, VIEW_FAR, viewK, viewReach } from './farview';
 import { SEMI_DOOR_Z, type BridgeRide } from './bridgetraffic';
@@ -28,7 +28,8 @@ import { animateWalk, HAND_Y, handOf, makeBeam, makeBigBlue, makeCar, makeDog, m
 import { loadAssets, SUN_DIR } from './assets';
 import { SKY, makeSkyShow, sunDir, moonDir, moonPhase, moonLit, MOON_FIX } from './sunset';
 import { setTreeLook } from './trees';
-import { trashModels, lidModel, furnitureNear } from './streetprops';
+import { trashModels, lidModel, furnitureNear, HYDRANTS, plankModel, plankMaterial } from './streetprops';
+import { Litter, type Gust } from './litter';
 import { GradeShader, makeWeatherSky } from './look';
 import { setLean } from './lean';
 import { setPaintScale } from './orangemound';
@@ -316,6 +317,9 @@ async function boot() {
   const control = (world as { control?: { update(dt: number): void; light(n: number, fx: number, fz: number): 'g' | 'y' | 'r' | null; stopAt(ri: number, e: 'a' | 'b'): boolean } }).control ?? null;
   if (realTraffic && control) realTraffic.ctl = control;
   const water = new Water(scene, lowSpec);
+  // newspapers and leaves in the gutters and on the sidewalks, blown about by fast cars (litter.ts). Real map only:
+  // it lays them along the streets
+  const streetLitter = realTraffic ? new Litter(scene, lowSpec, (cx, cz, r0, r1) => realTraffic.curbSpot(cx, cz, r0, r1, -1.4 + Math.random() * 3.6), curbY) : null;
   const waterStop = { x: 0, y: 0, z: 0, r: 0.5, h: 1.5 };
   const wetLook = new WetLook(scene);
   const save = readSave();
@@ -518,6 +522,12 @@ async function boot() {
   if (new URLSearchParams(location.search).has('dev')) (window as unknown as { __dev: unknown }).__dev = {
     P, mane, moves, guns, handL, handR,
     freeze: (on: boolean) => { devFreeze = on; },
+    // street details: litter in the air, a hydrant gushing, bark marks; knock a prop over at a spot
+    get litterFlying() { return streetLitter?.flying ?? -1; }, geyser: (x: number, z: number) => startGeyser(x, z), get geysers() { return geysers.length; }, get barks() { return barks.length; },
+    breakAt: (x: number, z: number, r = 1) => breakNear(x, z, r, true, 1, 0), get litterAt() { return streetLitter?.where() ?? []; },
+    squirt: (x: number, y: number, z: number, dx: number, dy: number, dz: number, n = 30, ball = false) => { for (let k = 0; k < n; k++) water.shoot(x, y, z, dx, dy, dz, 16, { ball }); },
+    trees: (x: number, z: number, r: number) => C.circles.filter((c) => c.tree !== undefined && Math.hypot(c.x - x, c.z - z) < r).map((c) => ({ x: c.x, z: c.z, r: c.tree })),
+    hydrants: (x: number, z: number, r: number) => HYDRANTS.filter((h) => Math.hypot(h.x - x, h.z - z) < r).map((h) => ({ x: h.x, z: h.z, hit: !!h.hit })),
     get ex() { return explore?.dev(); },
     cam: (c: number[] | null) => { devCam = c; },
     give: (b: number) => { if (!carried.includes(b)) carried.push(b); ammo[b] = BLASTERS[b].max; equip(b, false); drawT = 0; },
@@ -1088,6 +1098,21 @@ async function boot() {
           }
         } else if (hydrantLatch === i) hydrantLatch = -1;
       });
+      // the hydrants you can see on the real map's sidewalks (streetprops.ts) do the same
+      for (let i = 0; i < HYDRANTS.length; i++) {
+        const h2 = HYDRANTS[i], li = 100000 + i;
+        if (Math.abs(P.x - h2.x) < 1.6 && Math.abs(P.z - h2.z) < 1.6 && !h2.hit) {
+          if (hydrantLatch !== li) {
+            hydrantLatch = li;
+            const low = carried.filter((k) => BLASTERS[k].ammo === 'still' && ammo[k] < BLASTERS[k].max / 2);
+            if (low.length) {
+              for (const k of low) ammo[k] = Math.ceil(BLASTERS[k].max / 2);
+              showWeapon();
+              toast('TAP WATER: HALF A TANK', 'STILL BLASTERS ONLY. MEMPHYS WATER FILLS IT ALL THE WAY.', 1800); Sound.sfx('pour', 0.6);
+            }
+          }
+        } else if (hydrantLatch === li) hydrantLatch = -1;
+      }
       Sound.engine(false);
     } else if (mode === 'board') {
       const ev = sk.update(dt, { x: Input.x, y: Input.y, ollie: Input.consume('jump'), flip: Input.consume('fire'), grab: Input.isDown('swap'), grabPressed: Input.consume('swap') }, C, maneMode > 0 ? 1.25 : 1);
@@ -1262,6 +1287,7 @@ async function boot() {
     waterStop.x = mode === 'car' ? cur.x : P.x; waterStop.z = mode === 'car' ? cur.z : P.z; waterStop.y = mode === 'car' ? cur.y : P.y + (swimming ? 0.7 : 0);
     waterStop.r = mode === 'car' ? Math.max(1.1, cur.model.width * 0.6) : 0.5; waterStop.h = mode === 'car' ? 2 : 1.5;
     water.update(dt, C, wetHit, waterStop);
+    litterStep(dt); geyserStep(dt); barkStep(dt);
 
     // smoke
     for (const s of smoke) {
@@ -3756,6 +3782,7 @@ async function boot() {
   }
   function slapHit() {
     if (explore?.mayhemMelee(P.x, P.z, P.yaw, 1.9)) { feelHit(0.3); return; }
+    if (breakNear(P.x + Math.sin(P.yaw) * 1.0, P.z + Math.cos(P.yaw) * 1.0, 0.6, false, Math.sin(P.yaw), Math.cos(P.yaw))) { feelHit(0.25); return; }
     if (crews.slap(P.x, P.z, P.yaw)) { feelHit(0.3); return; }
     // an officer right in front of you: a slap puts them on the ground (and that's heat)
     for (const o of heat.officers) {
@@ -4059,6 +4086,7 @@ async function boot() {
   function batHitNow() {
     const { fx, fz } = camForward(), mx = Math.sin(P.yaw), mz = Math.cos(P.yaw);
     if (explore?.mayhemMelee(P.x, P.z, P.yaw, 2.6)) { feelHit(0.36); Sound.sfx('tonk', 0.8, 0.55); return; }
+    if (breakNear(P.x + mx * 1.3, P.z + mz * 1.3, 0.8, true, mx, mz)) feelHit(0.3);
     if (crews.slap(P.x, P.z, P.yaw, true)) { feelHit(0.36); Sound.sfx('tonk', 0.8, 0.55); return; }
     for (const o of heat.officers) {
       if (o.down > 0) continue;
@@ -4729,19 +4757,126 @@ async function boot() {
   const bitG = new THREE.BoxGeometry(0.12, 0.03, 0.09), bitMs = ['#8a8c90', '#d8dadc', '#c02020', '#1f6b3a'].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, metalness: 0.4 }));
   function knockProp(sp: Soft, car: Veh) {
     const sgn = Math.sign(car.v) || 1, dx = Math.sin(car.yaw) * sgn, dz = Math.cos(car.yaw) * sgn;
-    if (sp.kind === 'can') spillCan(sp, car, dx, dz);
-    const parts = sp.kind === 'can' ? sp.parts.slice(0, 1) : sp.parts; // the can's lid flew off on its own
-    wrecks.push({ s: { ...sp, parts }, t: 0, dx, dz, m0: parts.map(([im, i]) => { const m = new THREE.Matrix4(); im.getMatrixAt(i, m); return m; }) });
     const heavy = /truck|tow|van|boxy|suv|pickup/.test(car.model.style.kind);
     car.v *= isTwo(car.model.style.kind) ? 0.75 : heavy ? 0.95 : 0.88;
     shake = Math.max(shake, heavy ? 0.08 : 0.15);
+    breakProp(sp, dx, dz, Math.abs(car.v));
+  }
+  // a street prop knocked flat (by a ride, or Mane's bat) going (dx, dz) at speed v: it tips over and lies there; a can
+  // spills, a crate bursts into slats, a hydrant snaps off and gushes, a meter spits its coins
+  function breakProp(sp: Soft, dx: number, dz: number, v: number) {
+    if (sp.kind === 'crate') { smashCrate(sp, dx, dz, v); return; }
+    if (sp.kind === 'can') spillCan(sp, v, dx, dz);
+    if (sp.kind === 'hydrant') startGeyser(sp.x, sp.z);
+    if (sp.kind === 'meter' && Math.random() < 0.6) dropCash(sp.x + dx * 1.2, sp.z + dz * 1.2, 1 + Math.floor(Math.random() * 3));
+    const parts = sp.kind === 'can' ? sp.parts.slice(0, 1) : sp.parts; // the can's lid flew off on its own
+    wrecks.push({ s: { ...sp, parts }, t: 0, dx, dz, m0: parts.map(([im, i]) => { const m = new THREE.Matrix4(); im.getMatrixAt(i, m); return m; }) });
     Sound.sfx('clang', 0.5, 0.7 + Math.random() * 0.3);
-    if (sp.kind && sp.kind !== 'meter') return; // street furniture: no sign glass; a meter still sheds a few bits
+    if (sp.kind && sp.kind !== 'meter' && sp.kind !== 'hydrant') return; // street furniture: no sign glass; a meter or a hydrant still sheds a few bits
     for (let k = 0; k < (lowSpec ? 5 : 9); k++) {
-      const m = new THREE.Mesh(bitG, bitMs[k % bitMs.length]); m.position.set(sp.x, 0.4 + Math.random() * 1.6, sp.z); scene.add(m);
-      const sp2 = Math.abs(car.v) * (0.25 + Math.random() * 0.35);
+      const m = new THREE.Mesh(bitG, bitMs[k % bitMs.length]); m.position.set(sp.x, 0.4 + Math.random() * (sp.kind ? 0.6 : 1.6), sp.z); scene.add(m);
+      const sp2 = v * (0.25 + Math.random() * 0.35);
       bits.push({ m, vx: dx * sp2 + (Math.random() - 0.5) * 3, vy: 2 + Math.random() * 3, vz: dz * sp2 + (Math.random() - 0.5) * 3, t: 0 });
     }
+  }
+  // ---------- a hydrant snapped off: a column of water for half a minute that soaks whoever walks into it, puddles
+  // the street, and tops up Mane's blaster if he stands in it
+  const geysers: { x: number; z: number; t: number; e: number; snd: number; acc?: number }[] = [];
+  const GEYSER_LINE = ['OH, IT\'S COLD!', 'WHO BROKE THE HYDRANT?!', 'FREE SHOWER, I GUESS!', 'MY HAIR, MANE! MY HAIR!'];
+  function startGeyser(x: number, z: number) {
+    if (geysers.length >= 4) geysers.shift();
+    geysers.push({ x, z, t: 30, e: 0, snd: 0 });
+    Sound.sfx('burst', 0.6, 0.8);
+    water.burst(x, 0.4, z, 1.2);
+  }
+  function geyserStep(dt: number) {
+    for (let i = geysers.length - 1; i >= 0; i--) {
+      const g = geysers[i]; g.t -= dt; g.e += dt; g.snd -= dt;
+      if (g.t <= 0) { geysers.splice(i, 1); continue; }
+      const d = Math.hypot(P.x - g.x, P.z - g.z);
+      if (d > 120) continue; // too far to see: it keeps its time but sprays nothing
+      // the jet: full strength, then dying down over the last few seconds
+      // (a share of the blaster's drops: about 150 in the air on a phone, 300 on a computer, so a stream still has its own)
+      const k = Math.min(1, g.t / 6); g.acc = (g.acc ?? 0) + (lowSpec ? 60 : 120) * k * dt;
+      const n = Math.floor(g.acc); g.acc -= n;
+      if (n) water.jet(g.x, 0.75, g.z, n, 6 + 6 * k, 0.7, 0.11);
+      if (g.e > 0.5) {
+        g.e = 0; water.wetSpot(g.x + (Math.random() - 0.5) * 3, g.z + (Math.random() - 0.5) * 3, 1.2 + Math.random() * 0.8);
+        for (const p of traffic.peds) if (p.rig.root.visible && Math.hypot(p.x - g.x, p.z - g.z) < 1.6) { soak(p); if (Math.random() < 0.3) say('', GEYSER_LINE[Math.floor(Math.random() * GEYSER_LINE.length)], () => new THREE.Vector3(p.x, 2.3, p.z), 1500); }
+        if (mode === 'foot' && d < 1.6) {
+          const low = carried.filter((b) => BLASTERS[b].ammo === 'still' && ammo[b] < BLASTERS[b].max);
+          for (const b of low) ammo[b] = Math.min(BLASTERS[b].max, ammo[b] + Math.ceil(BLASTERS[b].max / 8));
+          if (low.length) showWeapon();
+        }
+      }
+      if (g.snd <= 0 && d < 40) { g.snd = 0.7; Sound.sfx('spray', 0.35 * k * (1 - d / 40), 0.8); }
+    }
+  }
+  // ---------- litter in the wind of whatever goes by fast: your ride, traffic, police, and Mane himself at a sprint
+  const gusts: Gust[] = [];
+  function litterStep(dt: number) {
+    if (!streetLitter) return;
+    gusts.length = 0;
+    const cx = mode === 'car' ? cur.x : P.x, cz = mode === 'car' ? cur.z : P.z;
+    if (mode === 'car' && !isBoat(cur.model.style.kind) && cur.y < 2) { const v = cur.v; gusts.push({ x: cur.x, z: cur.z, vx: Math.sin(cur.yaw) * v, vz: Math.cos(cur.yaw) * v, r: 2.6 + Math.abs(v) * 0.08 }); }
+    else if (mode === 'foot') gusts.push({ x: P.x, z: P.z, vx: P.vx, vz: P.vz, r: 0.8 });
+    else if (mode === 'board') gusts.push({ x: sk.x, z: sk.z, vx: Math.sin(sk.yaw) * sk.v, vz: Math.cos(sk.yaw) * sk.v, r: 0.9 });
+    for (const c of traffic.cars) if (c.speed > 6 && Math.abs(c.x - cx) < 60 && Math.abs(c.z - cz) < 60) gusts.push({ x: c.x, z: c.z, vx: Math.sin(c.yaw) * c.speed, vz: Math.cos(c.yaw) * c.speed, r: 2.4 + c.speed * 0.07 });
+    for (const u of heat.units) if (Math.abs(u.v) > 6 && Math.abs(u.x - cx) < 60 && Math.abs(u.z - cz) < 60) gusts.push({ x: u.x, z: u.z, vx: Math.sin(u.yaw) * u.v, vz: Math.cos(u.yaw) * u.v, r: 2.6 + Math.abs(u.v) * 0.07 });
+    streetLitter.update(dt, cx, cz, gusts);
+  }
+  // ---------- a blaster hitting a tree: a dark wet splotch on the bark that dries over half a minute, and leaves
+  // knocked loose from the crown (a splash charge brings a lot down)
+  const BARK_MAX = lowSpec ? 20 : 48;
+  const barkMesh = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 10), new THREE.MeshStandardMaterial({ color: '#100c08', roughness: 0.15, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), BARK_MAX);
+  barkMesh.count = 0; barkMesh.frustumCulled = false; scene.add(barkMesh);
+  const barks: { x: number; y: number; z: number; nx: number; nz: number; s: number; t: number }[] = [];
+  let barkDirty = false;
+  water.onBlock = (x, y, z, vx, vz, big) => {
+    const t = C.treeAt(x, z); if (!t) return;
+    if (big) { streetLitter?.drop(t.x, t.z, 6, 3, lowSpec ? 8 : 14); return; }
+    if (Math.random() < 0.05) streetLitter?.drop(t.x, t.z, 6, 2.5, 1);
+    if (!t.tree || y > 3) return;
+    // where the drop came from, on the trunk's face toward it
+    let nx = x - t.x, nz = z - t.z; const l = Math.hypot(nx, nz);
+    if (l < 1e-3) { const lv = Math.hypot(vx, vz) || 1; nx = -vx / lv; nz = -vz / lv; } else { nx /= l; nz /= l; }
+    // a stream keeps hitting the same spot: grow that splotch instead of piling up new ones
+    for (const b of barks) if (Math.abs(b.y - y) < 0.25 && Math.hypot(b.x - (t.x + nx * t.tree), b.z - (t.z + nz * t.tree)) < 0.12) { b.s = Math.min(t.tree * 0.9, b.s + 0.01); b.t = 30; barkDirty = true; return; }
+    if (barks.length >= BARK_MAX) barks.shift();
+    barks.push({ x: t.x + nx * (t.tree + 0.012), y, z: t.z + nz * (t.tree + 0.012), nx, nz, s: 0.06 + Math.random() * 0.04, t: 30 });
+    barkDirty = true;
+  };
+  const barkO = new THREE.Object3D();
+  function barkStep(dt: number) {
+    if (!barks.length && !barkDirty) return;
+    for (let i = barks.length - 1; i >= 0; i--) { barks[i].t -= dt; if (barks[i].t <= 0) barks.splice(i, 1); }
+    barks.forEach((b, i) => {
+      const f = Math.min(1, b.t / 10); // drying from the edges in
+      barkO.position.set(b.x, b.y, b.z); barkO.lookAt(b.x + b.nx, b.y, b.z + b.nz); barkO.scale.set(b.s * f, b.s * 1.4 * f, 1); barkO.updateMatrix();
+      barkMesh.setMatrixAt(i, barkO.matrix);
+    });
+    barkMesh.count = barks.length; barkMesh.instanceMatrix.needsUpdate = true; barkDirty = false;
+  }
+  // Mane's bat (or a punch, crates only) breaking what's in front of him: true if something broke
+  function breakNear(x: number, z: number, r: number, bat: boolean, dx: number, dz: number) {
+    const got = C.smash(x, z, r, (s) => s.kind === 'crate' || (bat && (s.kind === 'can' || s.kind === 'meter' || s.kind === 'hydrant')));
+    for (const sp of got) breakProp(sp, dx, dz, bat ? 6 : 4);
+    if (got.length) { shake = Math.max(shake, 0.12); if (got.some((g) => g.kind !== 'crate')) addHeat(0.5); }
+    return got.length > 0;
+  }
+  // ---------- produce crates: the stack bursts into loose slats that scatter and lie there with the trash
+  const PLANK = plankModel(), PLANK_M = plankMaterial();
+  function smashCrate(sp: Soft, dx: number, dz: number, v: number) {
+    for (const [im, i] of sp.parts) { im.getMatrixAt(i, tmpM4); tmpM4.scale(new THREE.Vector3(0, 0, 0)); im.setMatrixAt(i, tmpM4); im.instanceMatrix.needsUpdate = true; }
+    const n = lowSpec ? 8 : 14;
+    for (let k = 0; k < n; k++) {
+      const sp2 = v * (0.2 + Math.random() * 0.4), m = new THREE.Mesh(PLANK, PLANK_M); m.castShadow = !lowSpec;
+      addCanJunk(m, sp.x + (Math.random() - 0.5) * 0.8, sp.z + (Math.random() - 0.5) * 0.8, 0.2 + Math.random() * 0.7,
+        dx * sp2 + (Math.random() - 0.5) * 4, 2 + Math.random() * 3.5, dz * sp2 + (Math.random() - 0.5) * 4, 0.02);
+    }
+    // a few of the cabbages and oranges roll out too (the trash models' paper balls and the box stand in)
+    for (let k = 0; k < (lowSpec ? 3 : 6); k++) { const t = TRASH[k % 2 ? 6 : 1]; addCanJunk(new THREE.Mesh(t.g, t.m), sp.x, sp.z, 0.4, dx * v * 0.3 + (Math.random() - 0.5) * 3, 1.5 + Math.random() * 2, dz * v * 0.3 + (Math.random() - 0.5) * 3, 0.05); }
+    Sound.sfx('crash', 0.3, 1.6 + Math.random() * 0.2); Sound.sfx('tonk', 0.35, 1.4);
   }
   // ---------- a trash can hit by a ride: the lid pops off and flies, the trash sprays out the way the ride was going and
   // lies in the street a while (up to CAN_JUNK_MAX pieces in the city at once; the oldest go first)
@@ -4753,14 +4888,13 @@ async function boot() {
     canJunk.push({ m, vx, vy, vz, t: 0, rest: false, h });
     while (canJunk.length > CAN_JUNK_MAX) { const o = canJunk.shift()!; scene.remove(o.m); if (o.m.geometry === LID) (o.m.material as THREE.Material).dispose(); }
   }
-  function spillCan(sp: Soft, car: Veh, dx: number, dz: number) {
+  function spillCan(sp: Soft, v: number, dx: number, dz: number) {
     const [lidIm, li] = sp.parts[1] ?? [];
     let tint = '#1c1d20';
     if (lidIm) {
       lidIm.getMatrixAt(li!, tmpM4); tmpM4.scale(new THREE.Vector3(0, 0, 0)); lidIm.setMatrixAt(li!, tmpM4); lidIm.instanceMatrix.needsUpdate = true; // the lid on the can is gone
       const [canIm, ci] = sp.parts[0]; if (canIm.instanceColor) { canIm.getColorAt(ci, tmpCol); tint = '#' + tmpCol.getHexString(); }
     }
-    const v = Math.abs(car.v);
     // the lid: up and away, spinning, a little off to one side
     const side = Math.random() < 0.5 ? -1 : 1, lm = new THREE.Mesh(LID, new THREE.MeshStandardMaterial({ color: tint, roughness: 0.5, metalness: 0.4 }));
     lm.castShadow = !lowSpec;

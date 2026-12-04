@@ -189,6 +189,9 @@ function dressStreet(G: Geo, S: StreetBatch, F: Furniture, x: number, z: number,
   if (F.meters && k <= 3) for (const along of [-7, 7]) { const p = at(along, -0.1); if (ok(p, 0.15)) S.add('meter', p[0], p[1], syaw); }
   if (k <= 3 && every(F.racks, 1)) { const p = at(-4.5, 0.4); if (ok(p, 0.9)) S.add('rack', p[0], p[1], syaw); }
   if (k <= 3 && every(F.benches, 2)) { const p = at(5, 0.9); if (ok(p, 1.1)) S.add('bench', p[0], p[1], syaw); }
+  // a hydrant at the curb (a ride knocks it off and it gushes: main.ts geysers), produce crates by the shop doors
+  if (every(F.hydrants, 0)) { const p = at(1.3, -0.05); if (ok(p, 0.25)) S.add('hydrant', p[0], p[1], syaw); }
+  if (k <= 3 && every(F.crates, 4)) { const p = at(3.6, 1.65); if (ok(p, 0.75)) S.add('crate', p[0], p[1], syaw + Math.PI / 2); }
   if (k <= 3 && every(F.planters, 3)) { const p = at(-8.5, 0.5); if (ok(p, 0.8)) {
     // a cast-concrete box with a lip, dark soil, and a real bush in it (trees.ts bakeShrubs: the trees' leaf photos)
     G.box(p[0], 0, p[1], 1.0, 0.5, 1.0, yaw, PLANTER); G.box(p[0], 0.5, p[1], 1.08, 0.07, 1.08, yaw, PLANTER_RIM);
@@ -1295,7 +1298,8 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       return { x, z, kind, scale, yaw: r * 40, tint: (r * 3.7) % 1 };
     });
     for (const me of kit.bake(list, !lowSpec)) g.add(me);
-    if (!treeCols.has(key(i, j))) { treeCols.add(key(i, j)); for (const [x, z] of spots) C.addCircle(x, z, 0.3); }
+    // each trunk's collider knows how thick the bark is at chest height (where a blaster leaves a wet mark: main.ts)
+    if (!treeCols.has(key(i, j))) { treeCols.add(key(i, j)); for (const t of list) C.addCircle(t.x, t.z, 0.3).tree = t.kind === 'oak' ? 0.375 * t.scale : t.kind === 'magnolia' ? 0.235 * t.scale : 0; }
   }
   const UPV = new THREE.Vector3(0, 1, 0);
   const treeCols = new Set<number>(); // chunks whose trees are already in the collision map

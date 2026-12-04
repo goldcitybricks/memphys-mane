@@ -265,6 +265,17 @@ export class Water {
   }
   // just the spray, no wet spot left behind (a swimmer's stroke)
   splashAt(x: number, y: number, z: number, n: number) { this.splash(x, y, z, n, false); }
+  // a column of spray that only falls (a broken hydrant gushing): no hit tests, just looks; it leaves the street wet
+  jet(x: number, y: number, z: number, n: number, up: number, spread: number, size = 0.09) {
+    for (let i = 0; i < n && this.drops.length < this.MAX; i++) {
+      const a = Math.random() * Math.PI * 2, sp = spread * Math.random();
+      this.drops.push({ x: x + Math.cos(a) * 0.08, y, z: z + Math.sin(a) * 0.08, vx: Math.cos(a) * sp, vy: up * (0.8 + Math.random() * 0.3), vz: Math.sin(a) * sp, life: 2.4, size, ball: false, mist: true });
+    }
+  }
+  // a wet spot on the ground, as if water landed there
+  wetSpot(x: number, z: number, s: number, y = 0) { this.wet(x, y, z, s); }
+  // a drop stopped by a wall, a pole or a tree (not by anybody): main.ts leaves marks on bark
+  onBlock?: (x: number, y: number, z: number, vx: number, vz: number, big: boolean) => void;
   private splash(x: number, y: number, z: number, n: number, big: boolean) {
     for (let i = 0; i < n && this.drops.length < this.MAX; i++) {
       const a = Math.random() * Math.PI * 2, sp = (big ? 5 : 2.5) * Math.random();
@@ -292,6 +303,7 @@ export class Water {
         const struck = onMane || (!d.npc && hit({ x: d.x, y: d.y, z: d.z, r: d.ball ? 2.6 : 0.6, power: d.ball ? 4 : d.size > 0.08 ? 1.2 : 1 }));
         if (d.y <= g + 0.02 || blocked || struck) {
           gone = true;
+          if (blocked && !struck && d.y > g + 0.3) this.onBlock?.(d.x, d.y, d.z, d.vx, d.vz, d.ball);
           this.splash(d.x, Math.max(g, d.y), d.z, d.ball ? 34 : 3, d.ball);
           if (d.y <= g + 0.3) this.wet(d.x, g, d.z, d.ball ? 2.2 : 0.35 + Math.random() * 0.25);
         }

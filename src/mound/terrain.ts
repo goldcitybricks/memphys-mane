@@ -440,6 +440,8 @@ export function standY(x: number, z: number, prev?: number, fx = 0, fz = 0): num
 let curb: (x: number, z: number) => number = () => 0;
 // how high the sidewalk is at a spot (real.ts knows where the sidewalks are)
 export function setCurb(fn: (x: number, z: number) => number) { curb = fn; }
+// up on a sidewalk: 0.14 m, else 0
+export const curbY = (x: number, z: number) => curb(x, z);
 const saved: { o: THREE.Object3D; y: number; q?: THREE.Quaternion }[] = [];
 const savedInst: { m: THREE.InstancedMesh; ys: Float32Array }[] = [];
 const tq = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), nrm = new THREE.Vector3();
