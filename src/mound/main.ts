@@ -46,10 +46,11 @@ import { streetClock } from './traffic';
 import { Crews } from './crews';
 import { Potholes, classicPotholes, realPotholes } from './potholes';
 import { PARTNERS, REAL_WASHES, SAVE_SPOTS, roadSpot, sideToward } from './places';
-import { Explore } from './explore';
+import { Explore, MAP_CATS, type MapCat } from './explore';
 import { VINYL } from './explore/vinyl';
 import type { ExSave } from './explore/state';
 import { jumpRamps } from './explore/jumps';
+import { GATE_COOL, GATE_FIND_R, GATE_SITES } from './explore/splashgates';
 
 declare const __BUILD__: string;
 const $ = (id: string) => document.getElementById(id)!;
@@ -59,7 +60,7 @@ interface MoundSave {
   cans: number[]; bestRun: number; runs: number; bestJam: number; bestCombo: number; soaked: number; cash: number; carried: number[]; fit: string; maxHeat: number;
   owned: string[]; home: string; clock: number; garage: Record<string, { kind: string; body: string; dmg: number; id?: string } | null>; driven: string[]; fares?: number; meterKing?: boolean;
   played: number; walked: number; drove: number; rides: number; writeups: number; washes: number; earned: number;
-  stunts: number[]; bestAir: number; bestJump: number; jumps: number; notes: { x: number; z: number; text: string }[]; goldBlue: boolean; helped: number; litter: number; tips: number;
+  stunts: number[]; bestAir: number; bestJump: number; jumps: number; notes: { x: number; z: number; text: string }[]; mapHide?: string[]; goldBlue: boolean; helped: number; litter: number; tips: number;
   ex?: ExSave; // exploration: Vinyl Records and the rest (explore/state.ts). `cans` is the old Golden Can list, kept as is
 }
 const EMPTY: MoundSave = { cans: [], bestRun: 0, runs: 0, bestJam: 0, bestCombo: 0, soaked: 0, cash: 0, carried: [0], fit: '', maxHeat: 0, owned: ['pendleton'], home: '', clock: -1, garage: {}, played: 0, walked: 0, drove: 0, rides: 0, writeups: 0, washes: 0, earned: 0, driven: [], stunts: [], bestAir: 0, bestJump: 0, jumps: 0, notes: [], goldBlue: false, helped: 0, litter: 0, tips: 0 };
@@ -1259,12 +1260,12 @@ async function boot() {
   const clock = (t: number) => `${Math.floor(Math.max(0, t) / 60)}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`;
 
 
-  // ---------- the Splashgate: swirling water portals on the sidewalk, in pairs. Overton Square and Beale; Orange Mound
-  // (2280 Park Ave, just west of Airways) and the riverfront by the Pyramid (on the riverside drive, south of the I-40
-  // ramp). Walk or drive into one and you come out at its partner
-  type Gate = { name: string; to: string; x: number; z: number; rx: number; rz: number; yaw: number; g: THREE.Group; swirl: THREE.ShaderMaterial };
+  // ---------- the Splashgates: swirling water portals on the sidewalk in eight neighborhoods (explore/splashgates.ts).
+  // Get close and it's discovered; step in (on foot or in a car) and the destination menu lists every gate found.
+  // Sealed during MAYHEM, a bust or DEHYDRATED, and for GATE_COOL seconds after a trip
+  type Gate = { id: string; name: string; i: number; x: number; z: number; rx: number; rz: number; yaw: number; g: THREE.Group; swirl: THREE.ShaderMaterial; lb: THREE.Sprite };
   const gates: Gate[] = [];
-  let gateArmed = true, gateT = 0;
+  let gateArmed = true, gateT = 0, gateCool = 0, gateSaid = 0;
   if (REAL && realTraffic) {
     const swirlSrc = {
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
@@ -1286,52 +1287,64 @@ async function boot() {
     };
     const ringMat = new THREE.MeshBasicMaterial({ color: '#7fe6ff', toneMapped: false });
     const padMat = new THREE.MeshBasicMaterial({ color: '#3ab8ff', transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-    const spots: [string, string, number, number][] = [['OVERTON SQUARE', 'BEALE ST', 950, -600], ['BEALE ST', 'OVERTON SQUARE', -4700, -1062],
-      ['ORANGE MOUND', 'THE PYRAMID', 1338, 2384], ['THE PYRAMID', 'ORANGE MOUND', -4824, -2492]];
-    for (const [name, to, x, z] of spots) {
-      const c = realTraffic.curbAt(x, z); if (!c) continue;
-      const g = new THREE.Group(); g.position.set(c.x, 0, c.z);
+    GATE_SITES.forEach((site, i) => {
+      const c = realTraffic.curbAt(site.x, site.z);
+      const at = c && Math.hypot(c.x - site.x, c.z - site.z) < 40 ? c : { x: site.x, z: site.z, rx: site.x, rz: site.z, yaw: 0 };
+      const g = new THREE.Group(); g.position.set(at.x, 0, at.z);
       const swirl = new THREE.ShaderMaterial({ ...swirlSrc, uniforms: { uT: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
       const face = new THREE.Group(); face.position.y = 2.4; g.add(face);
       face.add(new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.18, 10, 40), ringMat));
       face.add(new THREE.Mesh(new THREE.CircleGeometry(2.0, 40), swirl));
       const pad = new THREE.Mesh(new THREE.RingGeometry(1.4, 2.6, 40), padMat); pad.rotation.x = -Math.PI / 2; pad.position.y = 0.06; g.add(pad);
-      const lb = label(`SPLASHGATE · TO ${to}`); lb.position.y = 5.4; g.add(lb);
+      const lb = label(`SPLASHGATE · ${site.name}`); lb.position.y = 5.4; g.add(lb);
       g.userData.face = face; scene.add(g);
-      gates.push({ name, to, x: c.x, z: c.z, rx: c.rx, rz: c.rz, yaw: c.yaw, g, swirl });
-    }
+      gates.push({ id: site.id, name: site.name, i, x: at.x, z: at.z, rx: at.rx, rz: at.rz, yaw: at.yaw, g, swirl, lb });
+    });
   }
+  const gateFound = () => gates.filter((g) => explore?.gateKnown(g.id));
   function gateStep(dt: number) {
     if (!gates.length) return;
-    gateT += dt;
+    gateT += dt; gateCool -= dt;
     const ax = mode === 'car' ? cur.x : P.x, az = mode === 'car' ? cur.z : P.z;
     let near = Infinity;
     for (const gt of gates) {
+      const d = Math.hypot(ax - gt.x, az - gt.z); near = Math.min(near, d);
+      if (d > 260) continue; // too far to see: skip the swirl
       gt.swirl.uniforms.uT.value = gateT;
       const face = gt.g.userData.face as THREE.Group;
       face.rotation.y = Math.atan2(camera.position.x - gt.x, camera.position.z - gt.z);
       face.position.y = 2.4 + Math.sin(gateT * 2) * 0.08;
-      const d = Math.hypot(ax - gt.x, az - gt.z); near = Math.min(near, d);
+      if (d < GATE_FIND_R && explore && !explore.gateKnown(gt.id)) explore.gateFound(gt.id);
       if (!gateArmed || mode === 'board' || d > (mode === 'car' ? 3.6 : 1.9)) continue;
-      const dest = gates.find((q) => q.name === gt.to && q.to === gt.name); if (!dest) continue;
       gateArmed = false;
-      // out the far side: on foot a few steps down the sidewalk, in a car in the street, headed down it
-      const ox = Math.sin(dest.yaw), oz = Math.cos(dest.yaw);
-      let nx: number, nz: number;
-      if (mode === 'car') { nx = dest.rx + ox * 8; nz = dest.rz + oz * 8; cur.yaw = dest.yaw; cur.lat = 0; }
-      else { nx = dest.x + ox * 4; nz = dest.z + oz * 4; P.yaw = dest.yaw; }
-      const dx = nx - ax, dz = nz - az;
-      if (mode === 'car') { cur.x = nx; cur.z = nz; } else { P.x = nx; P.z = nz; P.y = groundAt(nx, nz); C.resolve(P, 0.42); }
-      camPos.x += dx; camPos.z += dz;
-      shake = Math.max(shake, 0.25);
-      Sound.sfx('splash', 0.7, 1.3); Sound.sfx('ding', 0.4, 1.5);
-      // the water washes it all off: every wanted star and every club that was mad at you
-      const hot = heat.level > 0 || heat.units.length > 0, beef = [...crews.beef.values()].some((t) => t > performance.now());
-      heat.clear(); crews.clear();
-      toast('SPLASHGATE', `${gt.name} → ${dest.name}${hot || beef ? ' · WASHED CLEAN: NO STARS, NO BEEF' : ''}`, hot || beef ? 2600 : 1800);
+      const sealed = explore?.mayhemOn ? 'SEALED WHILE MAYHEM IS ON' : bust.on || dry.on ? 'NOT NOW' : gateCool > 0 ? `RECHARGING · ${Math.ceil(gateCool)}s` : '';
+      const dests = gateFound().filter((q) => q !== gt);
+      if (sealed || !dests.length) { if (gateT > gateSaid) { gateSaid = gateT + 3; toast(`SPLASHGATE · ${gt.name}`, sealed || 'FIND ANOTHER SPLASHGATE TO TRAVEL', 1800); } return; }
+      if (mode === 'car') cur.v = 0;
+      const hot = heat.level > 0 || heat.units.length > 0;
+      explore!.openGates(gt.i, { x: ax, z: az }, hot, (to) => { closeMenu(); gateTravel(gt, gates[to]); });
       return;
     }
     if (!gateArmed && near > 7) gateArmed = true;
+  }
+  // through the water: out the far side, on foot a few steps down the sidewalk, in a car in the street headed down it
+  function gateTravel(from: Gate, dest: Gate) {
+    if (explore?.mayhemOn || bust.on || dry.on) return;
+    const ax = mode === 'car' ? cur.x : P.x, az = mode === 'car' ? cur.z : P.z;
+    const ox = Math.sin(dest.yaw), oz = Math.cos(dest.yaw);
+    let nx: number, nz: number;
+    if (mode === 'car') { nx = dest.rx + ox * 8; nz = dest.rz + oz * 8; cur.yaw = dest.yaw; cur.lat = 0; cur.v = Math.min(cur.v, 6); }
+    else { nx = dest.x + ox * 4; nz = dest.z + oz * 4; P.yaw = dest.yaw; }
+    const dx = nx - ax, dz = nz - az;
+    if (mode === 'car') { cur.x = nx; cur.z = nz; } else { P.x = nx; P.z = nz; P.y = groundAt(nx, nz); C.resolve(P, 0.42); }
+    camPos.x += dx; camPos.z += dz;
+    gateArmed = false; gateCool = GATE_COOL;
+    shake = Math.max(shake, 0.25);
+    Sound.sfx('splash', 0.7, 1.3); Sound.sfx('ding', 0.4, 1.5);
+    // the water washes it all off: every wanted star and every club that was mad at you (never a MAYHEM run: sealed)
+    const hot = heat.level > 0 || heat.units.length > 0, beef = [...crews.beef.values()].some((t) => t > performance.now());
+    heat.clear(); crews.clear();
+    toast('SPLASHGATE', `${from.name} → ${dest.name}${hot || beef ? ' · WASHED CLEAN: NO STARS, NO BEEF' : ''}`, hot || beef ? 2600 : 1800);
   }
   // ---------- where you come to (real map): hospitals and police stations, by their real names
   type Place = { name: string; x: number; z: number };
@@ -2049,27 +2062,39 @@ async function boot() {
   $('zIn').addEventListener('click', () => bigmap.setZoom(bigmap.zoom * 1.5));
   $('zOut').addEventListener('click', () => bigmap.setZoom(bigmap.zoom / 1.5));
   $('zMe').addEventListener('click', () => { const a = actorPos(); if (bigmap.zoom < 2) bigmap.zoom = 2.5; bigmap.center(a.x, a.z); bigmap.draw(); });
-  const LEGEND: [string, string, string][] = [['#fff1a8', '', 'YOU'], ['#d43a3a', 'T', "UNCLE T'S PIT"], ['#b07cff', 'S', 'SKATE JAM'], ['#5ca0ff', 'B', 'BIG BLUE'], ['#5ce1ff', 'M', 'MEMPHYS MACHINE'], ['#ffffff', '+', 'BLASTER'], ['#3a7ae0', 'W', 'CAR WASH'], ['#ff8ad8', 'F', 'FRESH FIT'], ['#3ae07a', 'H', 'HOME'], ['#9fe0ff', '$', 'FOR SALE'], ['#ff7a1a', '^', 'STUNT SPOT'], ['#ff5a1a', '!', 'CALL FOR HELP'], ['#b8e05a', '!', 'LITTERBUG'], ['#c8202a', '9', 'ENGINE 9'], ['#1c9f98', 'L', 'CITY LOOP BUS'], ['#2a6a3a', '~', 'MUD ISLAND LAUNCH'], ['#ff2a2a', '', 'PATROL'], ['#7fe6ff', 'G', 'SPLASHGATE · LOSES THE HEAT']];
+  const LEGEND: [string, string, string][] = [['#fff1a8', '', 'YOU'], ['#d43a3a', 'T', "UNCLE T'S PIT"], ['#b07cff', 'S', 'SKATE JAM'], ['#5ca0ff', 'B', 'BIG BLUE'], ['#5ce1ff', 'M', 'MEMPHYS MACHINE'], ['#ffffff', '+', 'BLASTER'], ['#3a7ae0', 'W', 'CAR WASH'], ['#ff8ad8', 'F', 'FRESH FIT'], ['#3ae07a', 'H', 'HOME'], ['#9fe0ff', '$', 'FOR SALE'], ['#ff7a1a', '^', 'STUNT SPOT'], ['#ff5a1a', '!', 'CALL FOR HELP'], ['#b8e05a', '!', 'LITTERBUG'], ['#c8202a', '9', 'ENGINE 9'], ['#1c9f98', 'L', 'CITY LOOP BUS'], ['#2a6a3a', '~', 'MUD ISLAND LAUNCH'], ['#ff2a2a', '', 'PATROL'], ['#7fe6ff', 'G', 'SPLASHGATE · LOSES THE HEAT'], ['#ff3a2a', '!', 'MAYHEM'], ['#3ae0a0', 'C', 'GAMESOVER CARDS'], ['#e8c070', '', 'HISTORICAL MARKER'], ['#6a6a72', '', 'FOUND']];
+  // category toggles on the big map, saved
+  function mapCats() {
+    const hide = save.mapHide ?? [];
+    $('mapCats').innerHTML = MAP_CATS.map(([c, l]) => `<button class="${hide.includes(c) ? '' : 'on'}" data-c="${c}">${l}</button>`).join('');
+    $('mapCats').querySelectorAll<HTMLElement>('button').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation(); const c = b.dataset.c!, h = save.mapHide ?? [];
+      save.mapHide = h.includes(c) ? h.filter((q) => q !== c) : [...h, c]; writeSave(save); mapCats(); refreshMap(); Sound.sfx('blip', 0.3);
+    }));
+  }
+  if (REAL) mapCats();
   $('mapLegend').innerHTML = LEGEND.map(([c, l, n]) => `<span><b style="background:${c}">${l}</b>${n}</span>`).join('');
   function mapIcons(): MapIcon[] {
+    const show = (c: MapCat) => !REAL || !(save.mapHide ?? []).includes(c), places = show('PLACES');
     const out: MapIcon[] = [];
-    out.push({ x: world.pitCounter.x, z: world.pitCounter.z, color: '#d43a3a', letter: 'T', r: 8 });
-    out.push({ x: JAM_SPOT.x, z: JAM_SPOT.z, color: '#b07cff', letter: 'S', r: 8 });
-    for (const w of washes) out.push({ x: w.x, z: w.z, color: '#3a7ae0', letter: 'W', r: 7 });
-    for (const h of homes) out.push({ x: h.door.x, z: h.door.z, color: save.owned.includes(h.id) ? '#3ae07a' : '#9fe0ff', letter: save.owned.includes(h.id) ? 'H' : '$', r: 8 });
-    for (const f of fits) out.push({ x: f.x, z: f.z, color: '#ff8ad8', letter: 'F', r: 6 });
-    for (const k of picks) if (k.kind === 'stand') out.push({ x: k.x, z: k.z, color: '#5ce1ff', letter: 'M', r: 6 }); else if (k.kind === 'blaster' && !carried.includes(k.b!)) out.push({ x: k.x, z: k.z, color: '#ffffff', letter: '+', r: 5 });
+    if (places) out.push({ x: world.pitCounter.x, z: world.pitCounter.z, color: '#d43a3a', letter: 'T', r: 8 });
+    if (places) out.push({ x: JAM_SPOT.x, z: JAM_SPOT.z, color: '#b07cff', letter: 'S', r: 8 });
+    if (places) for (const w of washes) out.push({ x: w.x, z: w.z, color: '#3a7ae0', letter: 'W', r: 7 });
+    if (places) for (const h of homes) out.push({ x: h.door.x, z: h.door.z, color: save.owned.includes(h.id) ? '#3ae07a' : '#9fe0ff', letter: save.owned.includes(h.id) ? 'H' : '$', r: 8 });
+    if (places) for (const f of fits) out.push({ x: f.x, z: f.z, color: '#ff8ad8', letter: 'F', r: 6 });
+    if (places) for (const k of picks) if (k.kind === 'stand') out.push({ x: k.x, z: k.z, color: '#5ce1ff', letter: 'M', r: 6 }); else if (k.kind === 'blaster' && !carried.includes(k.b!)) out.push({ x: k.x, z: k.z, color: '#ffffff', letter: '+', r: 5 });
     for (const c of services.calls) if (c.state !== 'done') out.push({ x: c.x, z: c.z, color: c.kind === 'fire' ? '#ff5a1a' : '#ffffff', letter: '!', r: 7, ring: '#d42a2a' });
     if (litter) out.push({ x: litter.ped.x, z: litter.ped.z, color: '#b8e05a', letter: '!', r: 6 });
-    if (mode !== 'car' || !cur.cannon) out.push({ x: engine.x, z: engine.z, color: '#c8202a', letter: '9', r: 6 });
-    for (const r of RAMPS) out.push({ x: r.x, z: r.z, color: (REAL ? explore?.jumpDone(r.id) : save.stunts.includes(r.id)) ? '#8a8a90' : '#ff7a1a', letter: '^', r: 6 });
-    if (mode !== 'car' || cur !== blue) out.push({ x: blue.x, z: blue.z, color: '#5ca0ff', letter: 'B', r: 6 });
-    if (bus && (mode !== 'car' || cur !== bus)) out.push({ x: bus.x, z: bus.z, color: '#1c9f98', letter: 'L', r: 6 });
+    if (places) { if (mode !== 'car' || !cur.cannon) out.push({ x: engine.x, z: engine.z, color: '#c8202a', letter: '9', r: 6 }); }
+    if (show('JUMPS')) for (const r of RAMPS) out.push({ x: r.x, z: r.z, color: (REAL ? explore?.jumpDone(r.id) : save.stunts.includes(r.id)) ? '#8a8a90' : '#ff7a1a', letter: '^', r: 6 });
+    if (places) { if (mode !== 'car' || cur !== blue) out.push({ x: blue.x, z: blue.z, color: '#5ca0ff', letter: 'B', r: 6 }); }
+    if (places) { if (bus && (mode !== 'car' || cur !== bus)) out.push({ x: bus.x, z: bus.z, color: '#1c9f98', letter: 'L', r: 6 }); }
     if (loop.on) { const s2 = loop.stops[loop.i]; out.push({ x: s2.x, z: s2.z, color: '#5ce1d0', letter: String(loop.i + 1), r: 7 }); }
-    if (mudLaunch) out.push({ x: mudLaunch.x, z: mudLaunch.z, color: '#2a6a3a', letter: '~', r: 6 });
+    if (places) { if (mudLaunch) out.push({ x: mudLaunch.x, z: mudLaunch.z, color: '#2a6a3a', letter: '~', r: 6 }); }
     if (run.on) { const s = run.stops[run.i]; out.push({ x: s.x, z: s.z, color: '#f5c542', letter: '$', r: 8 }); }
     for (const u of heat.units) out.push({ x: u.x, z: u.z, color: u.parked ? '#ff8a8a' : '#ff2a2a', letter: '', r: 4.5, ring: '#2a6aff' });
-    for (const gt of gates) out.push({ x: gt.x, z: gt.z, color: '#7fe6ff', letter: 'G', r: 8, ring: '#1a6aff' });
+    if (show('GATES')) for (const gt of gateFound()) out.push({ x: gt.x, z: gt.z, color: '#7fe6ff', letter: 'G', r: 8, ring: '#1a6aff' });
+    if (explore) out.unshift(...explore.mapIcons(show)); // under the places
     return out;
   }
   function refreshMap() {
@@ -3323,14 +3348,21 @@ async function boot() {
   // ---------- stats (pause menu)
   function statsHtml() {
     const t = Math.floor(save.played), hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60);
-    const rows: [string, string][] = [
-      ['TIME IN THE CITY', `${hh}H ${String(mm).padStart(2, '0')}M`], ['WALKED', `${(save.walked / 1609).toFixed(1)} MI`], ['DROVE', `${(save.drove / 1609).toFixed(1)} MI`],
-      ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['RIDES LIST', `${save.driven.filter((d) => COLLECTIBLE.some((c) => c.id === d)).length}/${COLLECTIBLE.length}`], ['VINYL RECORDS', `${explore?.vinylCount ?? 0}/${VINYL.length}`], ['AQUIFER CARDS', `${explore?.cardCount ?? 0}/50`], ['KNOWLEDGE', `${Math.round(((explore?.cardCount ?? 0) / 50) * 100)}%`], ['HISTORICAL MARKERS', `${explore?.markerCount ?? 0}/${explore?.markers.length ?? 0}`], ['MAYHEM', `${explore?.mayhemCount ?? 0}/20 (${explore?.mayhemLive ?? 0} PLAYABLE NOW)`], ...((REAL ? [['UNIQUE STUNT JUMPS', `${explore?.jumpCount ?? 0}/${RAMPS.length}`], ['STUNT TRIES / MISSES', `${explore?.jumpStats.tries ?? 0} / ${explore?.jumpStats.fails ?? 0}`], ['STUNT BESTS', `${explore?.jumpStats.bestDist ?? 0} M · ${explore?.jumpStats.bestHeight ?? 0} M UP · ${explore?.jumpStats.bestAir ?? 0} S`], ['STUNT MONEY', `$${(explore?.ex.money.jumps ?? 0).toLocaleString()}`]] : [['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`]]) as [string, string][]), ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)], ['TIPS PICKED UP', `$${save.tips}`], ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`],
-      ['RIB RUNS', String(save.runs)], ['BEST RIB RUN', `$${save.bestRun}`], ['BEST SKATE JAM', save.bestJam.toLocaleString()], ['BEST COMBO', save.bestCombo.toLocaleString()],
-      ['HIGHEST HEAT', String(save.maxHeat)], ['TIMES WRITTEN UP', String(save.writeups)], ['CAR WASHES', String(save.washes)],
-      ['PLACES OWNED', `${homes.filter((h) => save.owned.includes(h.id)).length}/${homes.length}`], ['CASH EARNED', `$${save.earned}`], ['CASH ON HAND', `$${save.cash}`],
+    const e = explore, js = e?.jumpStats, money = e?.ex.money ?? {};
+    const groups: [string, [string, string][]][] = [
+      ['EXPLORATION', [['VINYL RECORDS', `${e?.vinylCount ?? 0}/${VINYL.length}`], ['SPLASHGATES', `${e?.gateCount ?? 0}/${GATE_SITES.length}`], ['RIDES LIST', `${save.driven.filter((d) => COLLECTIBLE.some((c) => c.id === d)).length}/${COLLECTIBLE.length}`],
+        ['PLACES OWNED', `${homes.filter((h) => save.owned.includes(h.id)).length}/${homes.length}`], ['WALKED', `${(save.walked / 1609).toFixed(1)} MI`], ['DROVE', `${(save.drove / 1609).toFixed(1)} MI`]]],
+      ['CHALLENGES', [['MAYHEM', `${e?.mayhemCount ?? 0}/20 (${e?.mayhemLive ?? 0} PLAYABLE NOW)`], ['MAYHEM TRIES / FAILS', `${Object.values(e?.mayhemStats.tries ?? {}).reduce((a, n) => a + n, 0)} / ${e?.mayhemStats.fails ?? 0}`],
+        ...((REAL ? [['UNIQUE STUNT JUMPS', `${e?.jumpCount ?? 0}/${RAMPS.length}`], ['STUNT TRIES / MISSES', `${js?.tries ?? 0} / ${js?.fails ?? 0}`], ['STUNT BESTS', `${js?.bestDist ?? 0} M · ${js?.bestHeight ?? 0} M UP · ${js?.bestAir ?? 0} S`]] : [['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`]]) as [string, string][]),
+        ['RIB RUNS', String(save.runs)], ['BEST RIB RUN', `$${save.bestRun}`], ['BEST SKATE JAM', save.bestJam.toLocaleString()], ['BEST COMBO', save.bestCombo.toLocaleString()],
+        ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`]]],
+      ['EDUCATION', [['AQUIFER CARDS', `${e?.cardCount ?? 0}/50`], ['KNOWLEDGE', `${Math.round(((e?.cardCount ?? 0) / 50) * 100)}%`], ['HISTORICAL MARKERS', `${e?.markerCount ?? 0}/${e?.markers.length ?? 0}`]]],
+      ['ECONOMY', [['CASH ON HAND', `$${save.cash}`], ['CASH EARNED', `$${save.earned}`], ['TIPS PICKED UP', `$${save.tips}`], ['STUNT MONEY', `$${(money.jumps ?? 0).toLocaleString()}`], ['MAYHEM MONEY', `$${(money.mayhem ?? 0).toLocaleString()}`]]],
+      ['GENERAL', [['TIME IN THE CITY', `${hh}H ${String(mm).padStart(2, '0')}M`], ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)],
+        ['HIGHEST HEAT', String(save.maxHeat)], ['TIMES WRITTEN UP', String(save.writeups)], ['CAR WASHES', String(save.washes)]]],
     ];
-    return rows.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
+    const roam = e ? `<p class="sRoam">FREE ROAM COMPLETION <b>${e.freeRoam}%</b><small>${e.roamParts().map(([k, n, of]) => `${k} ${n}/${of}`).join(' · ')}</small></p>` : '';
+    return roam + groups.map(([g, rows]) => `<h4>${g}</h4>${rows.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('')}`).join('');
   }
   $('mStats').addEventListener('click', () => {
     const on = $('statsBox').style.display !== 'grid';
@@ -5188,7 +5220,7 @@ async function boot() {
     for (const w of washes) dot(w.x, w.z, '#3a7ae0', 3);
     for (const h of homes) if (save.owned.includes(h.id)) dot(h.door.x, h.door.z, '#3ae07a', 3.2);
     { const fl = Math.floor(performance.now() / 160) % 2 === 0; for (const u of heat.units) dot(u.x, u.z, fl ? '#ff2a2a' : '#2a6aff', 3.2); }
-    for (const gt of gates) { dot(gt.x, gt.z, '#1a6aff', 4.6); dot(gt.x, gt.z, '#7fe6ff', 3.2); }
+    for (const gt of gateFound()) { dot(gt.x, gt.z, '#1a6aff', 4.6); dot(gt.x, gt.z, '#7fe6ff', 3.2); }
     mapG.restore();
     const edge = (x: number, z: number, col: string) => {
       const dx = (x - tx) * MAP_SCALE * k, dz = (z - tz) * MAP_SCALE * k;
@@ -5201,7 +5233,8 @@ async function boot() {
     };
     if (waypoint) edge(waypoint.x, waypoint.z, '#fff1a8');
     // with the cops on you, the nearest Splashgate shows on the rim: run for it
-    if (heat.level > 0 && gates.length) { const g = gates.reduce((a, q) => (Math.hypot(q.x - tx, q.z - tz) < Math.hypot(a.x - tx, a.z - tz) ? q : a)); edge(g.x, g.z, '#7fe6ff'); }
+    const gf = heat.level > 0 ? gateFound() : [];
+    if (gf.length) { const g = gf.reduce((a, q) => (Math.hypot(q.x - tx, q.z - tz) < Math.hypot(a.x - tx, a.z - tz) ? q : a)); edge(g.x, g.z, '#7fe6ff'); }
     if (run.on) {
       const s = run.stops[run.i];
       const dx = (s.x - tx) * MAP_SCALE * k, dz = (s.z - tz) * MAP_SCALE * k;
@@ -5234,7 +5267,7 @@ async function boot() {
     mane, takeBridge, runOver, get downT() { return downT; }, liftOf, get jack() { return jack; },
     get trains() { return trains; }, startBust, takeCruiser: (u: Unit) => takeCruiser(u), get bust() { return bust; }, get swimming() { return swimming; },
     makeClassic, ARCHES, cast: { all: CAST, temperArch, onStreet, recast: (p: Ped) => recast(p), get queued() { return recastQ.size; }, get pooled() { return pooled; } }, wetHit: (h: WetHit) => wetHit(h), get spills() { return spills.length; }, ffSpills: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { updateSpills(0.05); for (const c of traffic.cars) if (c.spill) c.spill = Math.max(0, c.spill - 0.05); } },
-    surfaceY, terrain: { groundY, railGround, railDug }, crews, potholes, ffCrews: (sec: number) => { for (let t = 0; t < sec; t += 0.05) crews.update(0.05, crewState()); }, damage, flatTire, repair, blue, gates, gateStep, blastStep, smokeStep, writtenUp, thirsty, get burnt() { return burnt.size; }, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, fare, rc, tro, get trolley() { return trolley; }, flying, rideHorn, startFare, chime, launchRC, ff3c: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { stage3cStep(0.05); loopStep(0.05); } }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
+    surfaceY, terrain: { groundY, railGround, railDug }, crews, potholes, ffCrews: (sec: number) => { for (let t = 0; t < sec; t += 0.05) crews.update(0.05, crewState()); }, damage, flatTire, repair, blue, gates, bigmapIcons: () => mapIcons(), gateStep, gateTravel: (a: number, b: number) => gateTravel(gates[a], gates[b]), get gateCool() { return gateCool; }, set gateCool(v: number) { gateCool = v; }, blastStep, smokeStep, writtenUp, thirsty, get burnt() { return burnt.size; }, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, fare, rc, tro, get trolley() { return trolley; }, flying, rideHorn, startFare, chime, launchRC, ff3c: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { stage3cStep(0.05); loopStep(0.05); } }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
     setTime: (h: number) => { gameMin = h * 60; }, setWeather: (w: Weather) => { weather = w; weatherT = 9999; }, get wet() { return wet; }, set wet(v: number) { wet = v; }, get rainK() { return rainK; }, set rainK(v: number) { rainK = v; cloudK = v; },
     THREE, Raycaster: THREE.Raycaster, V3: THREE.Vector3,
     feel: { get hitStop() { return hitStop; }, get jumpK() { return jumpK; }, get camSpeed() { return camSpeed; }, get camFov() { return camFov; }, get shake() { return shake; }, camPos, feelHit, dentAt: (v: Veh, x: number, z: number, nx: number, nz: number, k: number) => dentAt(v, x, z, nx, nz, k), get slides() { return slides.size; }, get junk() { return junk.length; }, camera_: (dt: number) => camera_(dt), plantWheels },
