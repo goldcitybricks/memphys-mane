@@ -122,7 +122,11 @@ interface Veh {
   // the feel pass: yaw rate (turning has weight), body roll and pitch springs, how far into a handbrake slide it is,
   // how long a crash spin keeps going, how beaten up each end is, and the bumper hanging off it
   yr?: number; rv?: number; pv?: number; drift?: number; spinT?: number; ends?: [number, number]; bumper?: Bumper | null;
+  // body panels shaken loose by crashes: the hood, the trunk lid, the driver's door (ajar and rattling, then gone)
+  panels?: (Panel | null)[]; sideHits?: number;
 }
+// a hood or trunk lid sprung open on its hinge (or the driver's door hanging open), swinging with the ride
+interface Panel { g: THREE.Group; plate: THREE.Object3D; end: 0 | 1 | 2; a: number; av: number; gone: boolean; bay?: THREE.Mesh }
 // a touch in a crash (see driveCar)
 interface Contact { nx: number; nz: number; s: number; os?: number; oyaw?: number; mass?: number; vx?: number; vz?: number; shove?: (dvx: number, dvz: number, w: number) => void }
 // a bumper knocked loose: it hangs off one corner and swings, then falls off for good
@@ -529,6 +533,8 @@ async function boot() {
     get litterFlying() { return streetLitter?.flying ?? -1; }, geyser: (x: number, z: number) => startGeyser(x, z), get geysers() { return geysers.length; }, get barks() { return barks.length; },
     breakAt: (x: number, z: number, r = 1) => breakNear(x, z, r, true, 1, 0), get litterAt() { return streetLitter?.where() ?? []; },
     get wetness() { return { pools: wetPrints.poolCount, prints: wetPrints.printCount, feet: feetWet }; }, pool: (x: number, z: number, r = 1.2) => wetPrints.pool(null, x, z, groundAtCurb(x, z), r), poolOf: (k: object) => wetPrints.poolSize(k), get steps() { return wetPrints.stepList; }, wp: wetPrints,
+    crash: (end: 'front' | 'back' | 'side', k = 1) => { const v = cur, fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw), L = v.model.length / 2, W = v.model.width / 2; if (end === 'side') dentAt(v, v.x + rx * W, v.z + rz * W, -rx, -rz, k); else { const sg = end === 'front' ? 1 : -1; dentAt(v, v.x + fx * L * sg, v.z + fz * L * sg, -fx * sg, -fz * sg, k); } return (v.panels ?? []).map((p) => p ? (p.gone ? 'gone' : 'ajar') : '-'); }, fix: () => repair(cur),
+    get carShots() { return { spinning: spinning.size, honking: honking.size, fallen: fallen.length }; }, shotAt: (c: Car, what: 'tire' | 'glass') => { const L = c.model.length, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw); const a = what === 'tire' ? L * 0.32 : L * 0.2; carShot(c, { x: c.x + fx * a + fz * 0.8, y: what === 'tire' ? 0.4 : 1.25, z: c.z + fz * a - fx * 0.8, r: 2.6, power: 4 }, true); return shots.get(c); },
     squirt: (x: number, y: number, z: number, dx: number, dy: number, dz: number, n = 30, ball = false) => { for (let k = 0; k < n; k++) water.shoot(x, y, z, dx, dy, dz, 16, { ball }); },
     trees: (x: number, z: number, r: number) => C.circles.filter((c) => c.tree !== undefined && Math.hypot(c.x - x, c.z - z) < r).map((c) => ({ x: c.x, z: c.z, r: c.tree })),
     hydrants: (x: number, z: number, r: number) => HYDRANTS.filter((h) => Math.hypot(h.x - x, h.z - z) < r).map((h) => ({ x: h.x, z: h.z, hit: !!h.hit })),
@@ -1193,7 +1199,7 @@ async function boot() {
     for (const v of vehicles) { const hy_ = v.model.root.userData.hopY ?? 0; v.model.root.position.set(v.x, v.y + hy_, v.z); v.model.root.rotation.set(v.pitch, v.yaw, v.roll + hy_ * 0.12, 'YXZ'); if (v.hy) liftBody(v, dt); }
     if (mode === 'car') plantWheels(cur);
     slideStep(dt);
-    bumperStep(dt);
+    bumperStep(dt); panelStep(dt);
     loopStep(dt);
     aircraftStep(dt, now);
 
@@ -1291,7 +1297,7 @@ async function boot() {
     waterStop.x = mode === 'car' ? cur.x : P.x; waterStop.z = mode === 'car' ? cur.z : P.z; waterStop.y = mode === 'car' ? cur.y : P.y + (swimming ? 0.7 : 0);
     waterStop.r = mode === 'car' ? Math.max(1.1, cur.model.width * 0.6) : 0.5; waterStop.h = mode === 'car' ? 2 : 1.5;
     water.update(dt, C, wetHit, waterStop);
-    litterStep(dt); geyserStep(dt); barkStep(dt); wetStep(dt);
+    litterStep(dt); geyserStep(dt); barkStep(dt); wetStep(dt); tireStep(dt);
 
     // smoke
     for (const s of smoke) {
@@ -4383,13 +4389,14 @@ async function boot() {
         continue;
       }
       if (h.y < 1.8 && insideCar(h.x, h.z, c.x, c.z, c.yaw, burst ? 1.5 : 0)) {
+        carShot(c, h, burst);
         if ((soakSaid.get(c) ?? 0) < now) addHeat(0.3);
         lineFor(c, c.aether ? 'AETHERCAR' : 'DRIVER', c.aether ? 'MOISTURE DETECTED. RECALCULATING.' : ['WIPERS ON!', 'FREE CAR WASH, HUH?', 'MANE, I JUST WAXED IT!'][Math.floor(Math.random() * 3)], () => new THREE.Vector3(c.x, 2.4, c.z));
         if (c.aether && Math.random() < 0.05) Sound.sfx('recalc', 0.3);
         struck = true; if (!burst) return true;
       }
     }
-    for (const v of vehicles) if (h.y < 1.7 && insideCar(h.x, h.z, v.x, v.z, v.yaw, 0)) return true;
+    for (const v of vehicles) if (h.y < 1.7 && insideCar(h.x, h.z, v.x, v.z, v.yaw, 0)) { if (!(mode === 'car' && cur === v)) vehTire(v, h, burst); return true; }
     for (const o of heat.officers) {
       if (h.y > 2.1 || Math.hypot(o.x - h.x, o.z - h.z) > (burst ? h.r : 0.55)) continue;
       mark(o.x, o.z);
@@ -4418,6 +4425,116 @@ async function boot() {
     if (Math.hypot(D.x - h.x, D.z - h.z) < (burst ? h.r : 0.5) && h.y < 0.9) { if (D.wet <= 0) { D.wet = 1.2; Sound.sfx('bark', 0.4, 1.2); } return true; }
     if (burst && struck) Sound.sfx('splash', 0.5);
     return struck;
+  }
+  // ---------- tires and windshields in traffic: a high-pressure stream on a tire (or a splash charge under it) pops
+  // it with a bang and throws the car into a spin that can take people down; enough water through the windshield and
+  // it gives, and the soaked driver slumps over the horn, or tumbles out the door and lies in the street
+  type Shot = { tire: number; glass: number; popped: boolean; broke: boolean; horn: number };
+  const shots = new WeakMap<Car, Shot>(), spinning = new Set<Car>(), honking = new Set<Car>();
+  const DRIVER_OUT = ['I CAN\'T SEE! I CAN\'T SEE!', 'MY WINDSHIELD, MANE!', 'I\'M GETTING OUT! I\'M GETTING OUT!'];
+  // where a hit is on a car: along it (+ = front), across it (+ = right), up
+  function onCar(x: number, z: number, cx: number, cz: number, yaw: number) {
+    const fx = Math.sin(yaw), fz = Math.cos(yaw), dx = x - cx, dz = z - cz;
+    return { a: dx * fx + dz * fz, s: -(dx * fz - dz * fx) };
+  }
+  function carShot(c: Car, h: WetHit, burst: boolean) {
+    if (c.model.root.userData.riderRig || isTwo(c.model.style.kind)) return;
+    const st = shots.get(c) ?? { tire: 0, glass: 0, popped: false, broke: false, horn: 0 }; shots.set(c, st);
+    const L = c.model.length, W = c.model.width, q = onCar(h.x, h.z, c.x, c.z, c.yaw);
+    // a tire: low, at a corner
+    if (!st.popped && h.y < 0.8 && Math.abs(Math.abs(q.a) - L * 0.32) < 0.6) {
+      st.tire += burst ? 20 : 1;
+      if (st.tire >= 14) popTire(c, st, q.a > 0 ? (q.s > 0 ? 0 : 1) : (q.s > 0 ? 2 : 3));
+    }
+    // the windshield: up at glass height, toward the front
+    if (!st.broke && h.y > 0.95 && h.y < 1.7 && q.a > L * 0.02 && q.a < L * 0.38) {
+      st.glass += burst ? 20 : 1;
+      if (st.glass >= 18) breakGlass(c, st);
+    }
+  }
+  function popTire(c: Car, st: Shot, wi: number) {
+    st.popped = true;
+    const wh = c.model.wheels[Math.min(wi, c.model.wheels.length - 1)];
+    if (wh) { wh.scale.set(1, 0.72, 0.72); wh.position.y *= 0.72; }
+    Sound.sfx('burst', 0.8, 1.15); Sound.sfx('skid', 0.6);
+    const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), sp = Math.max(c.speed, 0);
+    if (sp > 3) {
+      // out of control: it keeps going, skids sideways and spins
+      const side = wi % 2 === 0 ? 1 : -1;
+      knockCar(c, fx * sp * 0.9 + fz * side * sp * 0.25, fz * sp * 0.9 - fx * side * sp * 0.25, side * (2.5 + sp * 0.18));
+      c.kick!.t = 2 + sp * 0.06; spinning.add(c);
+    }
+    c.hold = Math.max(c.hold, 12);
+    addHeat(1);
+    react(c.x, c.z, null, ['DID THAT CAR JUST POP?!', 'WHOA WHOA WHOA!', 'Y\'ALL SEE THAT?']);
+  }
+  function breakGlass(c: Car, st: Shot) {
+    st.broke = true;
+    const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), L = c.model.length, gx = c.x + fx * L * 0.2, gz = c.z + fz * L * 0.2;
+    // glass bits spray in, water everywhere
+    for (let i = 0; i < (lowSpec ? 6 : 12); i++) {
+      const m = new THREE.Mesh(bitG, bitMs[1]); m.position.set(gx, 1.2 + Math.random() * 0.3, gz); m.scale.setScalar(0.6); scene.add(m);
+      bits.push({ m, vx: (Math.random() - 0.5) * 4, vy: 1 + Math.random() * 2.5, vz: (Math.random() - 0.5) * 4, t: 0 });
+    }
+    water.burst(gx, 1.2, gz, 0.8);
+    const glass = (c.model as CarModel & { glass?: THREE.Object3D }).glass; if (glass) glass.visible = false; // the new car models carry their windshield on its own
+    Sound.sfx('crash', 0.35, 1.9); Sound.sfx('splash', 0.6);
+    addHeat(1.5);
+    c.hold = Math.max(c.hold, 25); c.speed *= 0.6;
+    if (Math.random() < 0.55) {
+      // slumped over the wheel: the horn won't quit
+      st.horn = 8; honking.add(c);
+      say('', 'HOOOOONK', () => new THREE.Vector3(c.x, 2.4, c.z), 1400);
+    } else {
+      // out the driver's door and down in the street
+      const lx = Math.cos(c.yaw), lz = -Math.sin(c.yaw), ox = c.x - lx * (c.model.width / 2 + 0.7), oz = c.z - lz * (c.model.width / 2 + 0.7);
+      say('DRIVER', DRIVER_OUT[Math.floor(Math.random() * DRIVER_OUT.length)], () => new THREE.Vector3(ox, 2.2, oz), 1600);
+      tumbleOut(ox, oz, Math.atan2(-lx, -lz));
+    }
+    react(c.x, c.z, null, LAUGH);
+  }
+  // a driver who fell out: lies there soaked (a pool spreading), then picks themself up and walks off
+  const fallen: { rig: Rig; x: number; z: number; yaw: number; t: number; down: number }[] = [];
+  function tumbleOut(x: number, z: number, yaw: number) {
+    if (fallen.length >= 2) { const o = fallen.shift()!; scene.remove(o.rig.root); }
+    const rig = makePerson(Math.floor(Math.random() * 9999), {});
+    rig.root.position.set(x, 0, z); rig.root.rotation.set(0, yaw, 0); scene.add(rig.root);
+    wetLook.soak(rig);
+    fallen.push({ rig, x, z, yaw, t: 0, down: 16 + Math.random() * 6 });
+    downPool(rig, x, z, 0.45);
+  }
+  function tireStep(dt: number) {
+    for (const c of spinning) {
+      if (!c.kick || !traffic.cars.includes(c)) { spinning.delete(c); continue; }
+      // careening: anybody it reaches goes down
+      if (Math.hypot(c.kick.vx, c.kick.vz) > 3) for (const p of traffic.peds) if (p.down <= 0 && p.rig.root.visible && insideCar(p.x, p.z, c.x, c.z, c.yaw, 0.3)) {
+        traffic.knock(p, c.x, c.z, 'car'); react(p.x, p.z, p, ['HE HIT HER!', 'CALL SOMEBODY!', 'OH NO!']); Sound.sfx('tonk', 0.6, 0.6);
+      }
+    }
+    for (const c of honking) {
+      const st = shots.get(c); if (!st || !traffic.cars.includes(c)) { honking.delete(c); continue; }
+      st.horn -= dt; c.hold = Math.max(c.hold, 1); c.speed *= Math.exp(-dt * 1.5);
+      const d = Math.hypot(c.x - P.x, c.z - P.z);
+      if (Math.floor((st.horn + dt) * 1.6) !== Math.floor(st.horn * 1.6) && d < 60) Sound.sfx('horn', 0.5 * (1 - d / 60), 0.9);
+      if (st.horn <= 0) honking.delete(c);
+    }
+    for (let i = fallen.length - 1; i >= 0; i--) {
+      const f = fallen[i]; f.t += dt; const b = f.rig.body;
+      if (f.t < 0.5) { const k = f.t / 0.5; b.rotation.x = -1.45 * k; b.position.y = 0.14 * k; f.rig.root.position.set(f.x, Math.sin(k * Math.PI) * 0.3, f.z); }
+      else if (f.t < f.down) { b.rotation.x = -1.45; b.position.y = 0.14; f.rig.root.position.y = 0; f.rig.armL.rotation.x = -0.3 + Math.sin(f.t * 1.1) * 0.08; f.rig.armR.rotation.x = -0.4; }
+      else if (f.t < f.down + 0.8) { const k = (f.t - f.down) / 0.8; b.rotation.x = -1.45 * (1 - k) * (1 - k); b.position.y = 0.14 * (1 - k); }
+      else if (f.t < f.down + 7) { b.rotation.x = 0; b.position.y = 0; f.x += Math.sin(f.yaw) * 1.3 * dt; f.z += Math.cos(f.yaw) * 1.3 * dt; f.rig.root.position.set(f.x, 0, f.z); animateWalk(f.rig, f.t * 7, 0.7); }
+      else { scene.remove(f.rig.root); fallen.splice(i, 1); }
+    }
+  }
+  // a parked ride's tire (not the one you're in): a pop and it sits on the rim
+  const vehTireHits = new WeakMap<Veh, number>();
+  function vehTire(v: Veh, h: WetHit, burst: boolean) {
+    if (v.flat >= 0 || isTwo(v.model.style.kind) || isBoat(v.model.style.kind) || h.y > 0.8) return;
+    const q = onCar(h.x, h.z, v.x, v.z, v.yaw);
+    if (Math.abs(Math.abs(q.a) - v.model.length * 0.32) > 0.6) return;
+    const n = (vehTireHits.get(v) ?? 0) + (burst ? 20 : 1); vehTireHits.set(v, n);
+    if (n >= 14) { vehTireHits.set(v, 0); flatTire(v, q.a > 0 ? (q.s > 0 ? 0 : 1) : (q.s > 0 ? 2 : 3), true); }
   }
   // ---------- riders on scooters and motorcycles
   const RIDER_WET = ['HEY! I CAN\'T SEE!', 'NOT WHILE I\'M RIDING, MANE!', 'MY BRAKES ARE WET!', 'WHOA WHOA WHOA!'];
@@ -5350,10 +5467,21 @@ async function boot() {
       e[end] += k * 30;
       if (!v.bumper && e[end] > 20) looseBumper(v, end ? -1 : 1);
       else if (v.bumper && v.bumper.end === (end ? -1 : 1) && e[end] > 52) dropBumper(v);
+      // past that the hood (or the trunk lid) springs open and rattles, and one more big one tears it off
+      const pn = (v.panels ??= [null, null, null])[end];
+      if (!pn && e[end] > 38) springPanel(v, end as 0 | 1);
+      else if (pn && !pn.gone && e[end] > 75) tearPanel(v, pn);
+    } else if (Math.abs(lx) > v.model.width * 0.3 && lx > 0 && Math.abs(lz) < v.model.length * 0.3) {
+      // the driver's side (+x): the door's knocked off its latch, then off its hinges
+      v.sideHits = (v.sideHits ?? 0) + k * 30;
+      const pn = (v.panels ??= [null, null, null])[2];
+      if (!pn && v.sideHits > 40) springPanel(v, 2);
+      else if (pn && !pn.gone && v.sideHits > 80) tearPanel(v, pn);
     }
     const R = 0.75 + k * 0.6, depth = Math.min(0.2, 0.05 + k * 0.16);
     const nlx = nx * rx + nz * rz, nlz = nx * fx + nz * fz;
     const skip = new Set<THREE.Object3D>([...v.model.wheels, v.door]); if (v.bumper) skip.add(v.bumper.g);
+    for (const pn of v.panels ?? []) if (pn) { skip.add(pn.g); if (pn.bay) skip.add(pn.bay); }
     v.model.root.traverse((o) => {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || (mesh as unknown as THREE.InstancedMesh).isInstancedMesh) return;
@@ -5398,8 +5526,13 @@ async function boot() {
   const dented = new Set<Veh>();
   // the body shop: dents out, bumper back on
   function undent(v: Veh) {
-    v.ends = [0, 0];
+    v.ends = [0, 0]; v.sideHits = 0;
     if (v.bumper) { v.bumper.g.removeFromParent(); v.bumper = null; }
+    for (const pn of v.panels ?? []) if (pn) {
+      if (pn.end === 2) { if (pn.plate.parent !== v.door) { pn.plate.removeFromParent(); v.door.add(pn.plate); pn.plate.position.set(0.03, 0, -0.52); pn.plate.rotation.set(0, 0, 0); } v.door.visible = false; v.door.rotation.y = 0; }
+      else { pn.g.removeFromParent(); pn.bay?.removeFromParent(); if (pn.plate.parent && pn.plate.parent !== pn.g) pn.plate.removeFromParent(); }
+    }
+    v.panels = [null, null, null];
     if (!dented.has(v)) return;
     dented.delete(v);
     v.model.root.traverse((o) => {
@@ -5420,6 +5553,63 @@ async function boot() {
     v.model.root.add(g);
     v.bumper = { g, end, a: 0.3, av: -2 };
     Sound.sfx('clang', 0.5, 0.75);
+  }
+  // ---------- hood, trunk lid and driver's door: sprung open on their hinges and rattling, then torn off into the street
+  const bayM = new THREE.MeshStandardMaterial({ color: '#16171a', roughness: 0.8, metalness: 0.3 });
+  const panelRay = new THREE.Raycaster();
+  // the height of the body's top at a spot along it (local z), from above
+  function bodyTop(v: Veh, lz: number) {
+    const root = v.model.root, keep = [root.position.clone(), root.rotation.clone()];
+    root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.updateMatrixWorld(true);
+    panelRay.set(new THREE.Vector3(0, 5, lz), new THREE.Vector3(0, -1, 0));
+    const skip = new Set<THREE.Object3D>([...v.model.wheels, v.door]);
+    const hits = panelRay.intersectObject(root, true).filter((h) => { for (let q: THREE.Object3D | null = h.object; q; q = q.parent) if (skip.has(q)) return false; return (h.object as THREE.Mesh).isMesh; });
+    root.position.copy(keep[0] as THREE.Vector3); root.rotation.copy(keep[1] as THREE.Euler); root.updateMatrixWorld(true);
+    return hits.length ? hits[0].point.y : 0.95;
+  }
+  function springPanel(v: Veh, end: 0 | 1 | 2) {
+    const L = v.model.length, W = v.model.width;
+    let pn: Panel;
+    if (end === 2) {
+      // the driver's door: the one that swings open to get in, now hanging open
+      v.door.visible = true;
+      pn = { g: v.door, plate: v.door.children[0], end, a: 0.5, av: 2, gone: false };
+    } else {
+      // a lid in the paint color, hinged at the windshield (hood) or the rear glass (trunk), with the dark bay under it
+      const s = end === 0 ? 1 : -1, hinge = s * L * 0.2, tip = s * (L / 2 - 0.12), len = Math.abs(tip - hinge);
+      const y = bodyTop(v, (hinge + tip) / 2);
+      const g = new THREE.Group(); g.position.set(0, y + 0.02, hinge);
+      const plate = new THREE.Mesh(new THREE.BoxGeometry(W * 0.84, 0.04, len), v.paint ?? bumperM); plate.position.set(0, 0, s * len / 2); plate.castShadow = true; g.add(plate);
+      const bay = new THREE.Mesh(new THREE.BoxGeometry(W * 0.8, 0.03, len * 0.95), bayM); bay.position.set(0, y + 0.005, (hinge + tip) / 2);
+      v.model.root.add(bay, g);
+      pn = { g, plate, end, a: 0.35, av: 3, gone: false, bay };
+    }
+    (v.panels ??= [null, null, null])[end] = pn;
+    Sound.sfx('clang', 0.45, 0.9);
+  }
+  function tearPanel(v: Veh, pn: Panel) {
+    pn.gone = true;
+    v.model.root.updateMatrixWorld(true);
+    const m = pn.plate; scene.attach(m);
+    const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), sp = Math.abs(v.v), rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw);
+    const out = pn.end === 2 ? 3 : 0; // a door goes out to the side
+    junk.push({ m, vx: fx * v.v * 0.7 + rx * out + (Math.random() - 0.5) * 2, vy: 3.5 + sp * 0.12, vz: fz * v.v * 0.7 + rz * out + (Math.random() - 0.5) * 2, w: (Math.random() - 0.5) * 10, t: 0 });
+    while (junk.length > 8) { const j = junk.shift()!; scene.remove(j.m); }
+    if (pn.end === 2) { v.door.rotation.y = 0; }
+    Sound.sfx('clang', 0.8, 0.5); Sound.sfx('crash', 0.35, 1.3);
+    if (mode === 'car' && cur === v) toast(pn.end === 0 ? 'THERE GOES THE HOOD' : pn.end === 1 ? 'LOST THE TRUNK LID' : 'THERE GOES THE DOOR', 'THE SUDS CAN PUT IT BACK ON', 1300);
+  }
+  function panelStep(dt: number) {
+    for (const v of vehicles) for (const pn of v.panels ?? []) {
+      if (!pn || pn.gone) continue;
+      const moving = mode === 'car' && cur === v ? Math.abs(v.v) : 0;
+      // flaps on its hinge: bumps shake it, braking throws it forward, speed pushes it back down (the wind)
+      const rest = pn.end === 2 ? 0.55 : 0.3 - Math.min(0.2, moving * 0.008);
+      pn.av += (-(pn.a - rest) * 30 - pn.av * 2.4 + (Math.random() - 0.5) * moving * 5 - (v.pv ?? 0) * 8) * dt;
+      pn.a = Math.max(0.05, Math.min(pn.end === 2 ? 1.2 : 0.9, pn.a + pn.av * dt));
+      if (pn.end === 2) { if (v.doorOpen <= 0 && !bust.on && !jack) { v.door.visible = true; v.door.rotation.y = -pn.a; } }
+      else pn.g.rotation.x = (pn.end === 0 ? -1 : 1) * pn.a;
+    }
   }
   const junk: { m: THREE.Object3D; vx: number; vy: number; vz: number; w: number; t: number }[] = [];
   function dropBumper(v: Veh) {
@@ -5449,6 +5639,8 @@ async function boot() {
         j.vy -= 18 * dt; j.m.position.x += j.vx * dt; j.m.position.y += j.vy * dt; j.m.position.z += j.vz * dt; j.m.rotation.y += j.w * dt; j.m.rotation.z += j.w * 0.4 * dt;
         if (j.m.position.y <= 0.1) { j.m.position.y = 0.1; j.vy = Math.abs(j.vy) > 3 ? -j.vy * 0.25 : 0; j.vx *= 0.5; j.vz *= 0.5; j.w *= 0.4; j.m.rotation.z = 0; j.m.rotation.x = 0; }
       } else { j.vx *= Math.exp(-dt * 4); j.vz *= Math.exp(-dt * 4); j.m.position.x += j.vx * dt; j.m.position.z += j.vz * dt; }
+      // a part flying into traffic knocks over whoever it hits
+      if (Math.hypot(j.vx, j.vz) > 4 && j.m.position.y < 1.6) for (const p of traffic.peds) if (p.down <= 0 && p.rig.root.visible && Math.abs(p.x - j.m.position.x) < 0.7 && Math.abs(p.z - j.m.position.z) < 0.7) { traffic.knock(p, j.m.position.x - j.vx, j.m.position.z - j.vz, 'car'); react(p.x, p.z, p, SLAP_REACT); j.vx *= 0.5; j.vz *= 0.5; }
       if (j.t > 25) { scene.remove(j.m); junk.splice(i, 1); }
     }
   }
@@ -5507,11 +5699,11 @@ async function boot() {
       else toast('ENGINE\'S DONE', v.home ? 'UNCLE T WILL HAVE BIG BLUE TOWED BACK TO THE PIT. GRAB ANOTHER RIDE.' : 'THIS ONE ISN\'T GOING ANYWHERE. GRAB ANOTHER RIDE.', 2600);
     }
   }
-  function flatTire(v: Veh, i: number) {
-    const k = i >= 0 ? i : Math.floor(Math.random() * v.model.wheels.length);
+  function flatTire(v: Veh, i: number, quiet = false) {
+    const k = i >= 0 ? Math.min(i, v.model.wheels.length - 1) : Math.floor(Math.random() * v.model.wheels.length);
     v.flat = k;
     const wh = v.model.wheels[k]; wh.scale.set(1, 0.72, 0.72); wh.position.y *= 0.72;
-    Sound.sfx('burst', 0.5); toast('FLAT TIRE!', 'IT PULLS TO ONE SIDE. A MANE ST SUDS DELUXE FIXES IT.', 1600);
+    Sound.sfx('burst', 0.5); if (!quiet) toast('FLAT TIRE!', 'IT PULLS TO ONE SIDE. A MANE ST SUDS DELUXE FIXES IT.', 1600);
   }
   // the blowout: a flash, a big steam and smoke burst, the car hops and comes down charred. Nobody gets hurt worse than a soaking
   const cook = new Map<Veh, number>(), burnt = new Set<Veh>();
