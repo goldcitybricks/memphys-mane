@@ -24,6 +24,7 @@ import { PAD_HELP, Pads } from './pads';
 import { Sound } from './sound';
 import { jostle, Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { signTex as signTexture } from './textures';
+import { useCars2 } from './models';
 import { animateWalk, HAND_Y, handOf, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, makeMane, makeOfficer, makePerson, makeTag, optimizeCar, setCarQuality, type CarModel, type CarStyle, type Rig } from './models';
 import { loadAssets, SUN_DIR } from './assets';
 import { SKY, makeSkyShow, sunDir, moonDir, moonPhase, moonLit, MOON_FIX } from './sunset';
@@ -33,7 +34,8 @@ import { GradeShader, makeWeatherSky } from './look';
 import { setLean } from './lean';
 import { setPaintScale } from './orangemound';
 import { attachHand, loadPeople, setPose, updatePeople } from './people';
-import { makeClassic, ARCHES } from './classic';
+import { makeClassic, ARCHES, setHumanMaker } from './classic';
+import { loadHumans, makeHuman, playHuman, humanCount } from './humans';
 import { makeInspector } from './inspector';
 import { CAST, CAST_BY_ID, castLine, districtAt, fits as castFits, pickCast, speedOf, temperArch, type Cast } from './cast';
 import { useClassicPeople } from './models';
@@ -168,6 +170,10 @@ async function boot() {
   // the classic-style Memphis people are everyone now; ?oldpeople brings back the rigged models from before
   const oldPeople = new URLSearchParams(location.search).has('oldpeople');
   useClassicPeople(!oldPeople);
+  // the 2027 street people (humans.ts); ?blockpeople keeps the classic low-poly ones
+  useCars2(!new URLSearchParams(location.search).has('oldcars'));
+  const humansOn = !oldPeople && !new URLSearchParams(location.search).has('blockpeople') && !new URLSearchParams(location.search).has('simple');
+  const humansP = humansOn ? loadHumans(lowSpec).then(() => setHumanMaker(makeHuman)).catch((e) => console.warn('humans', e)) : Promise.resolve();
   const peopleP = !oldPeople || new URLSearchParams(location.search).has('simple') ? Promise.resolve() : loadPeople(lowSpec).catch((e) => console.warn('people', e));
   // ?real: the real Memphis from OpenStreetMap (a test mode while it's built out)
   const REAL = realMode();
@@ -176,7 +182,7 @@ async function boot() {
   let realData: RealData | null = null;
   // the real ground under it (the bluff, the river bottoms, the hills of Midtown); flat if it can't load
   const realP = REAL ? Promise.all([loadReal().then((d) => { realData = d; }), loadTerrain()]) : Promise.resolve();
-  try { A = await loadAssets(renderer, (f) => { $('loadP').textContent = `LOADING THE NEIGHBORHOOD... ${Math.round(f * 100)}%`; }, lowSpec); await peopleP; $('loadP').textContent = REAL ? 'LOADING MEMPHIS...' : $('loadP').textContent; await realP; }
+  try { A = await loadAssets(renderer, (f) => { $('loadP').textContent = `LOADING THE NEIGHBORHOOD... ${Math.round(f * 100)}%`; }, lowSpec); await peopleP; await humansP; $('loadP').textContent = REAL ? 'LOADING MEMPHIS...' : $('loadP').textContent; await realP; }
   catch { $('loadP').textContent = "COULDN'T LOAD THE NEIGHBORHOOD. CHECK YOUR CONNECTION AND RELOAD."; return; }
   $('loadP').textContent = 'BUILDING THE BLOCK...';
   await new Promise((r) => setTimeout(r, 20));
@@ -515,9 +521,29 @@ async function boot() {
   let fistL = false, fistR = false;
   // ?dev: a handle for testing poses and scenes from the console (freeze stops the clock but keeps posing)
   let devFreeze = false, devCam: number[] | null = null;
+  const lineupObjs: THREE.Object3D[] = [], lineupRigs: Rig[] = [];
   if (new URLSearchParams(location.search).has('dev')) (window as unknown as { __dev: unknown }).__dev = {
     P, mane, moves, guns, handL, handR,
     freeze: (on: boolean) => { devFreeze = on; },
+    // a row of people (by type) or rides (roster ids) standing in front of Mane, for look checks; [] clears it
+    lineup: (items: string[], gap = 1.1, d = 4) => {
+      for (const o of lineupObjs) o.removeFromParent();
+      lineupObjs.length = 0;
+      const fx = Math.sin(P.yaw), fz = Math.cos(P.yaw), rx = Math.cos(P.yaw), rz = -Math.sin(P.yaw);
+      items.forEach((it, i) => {
+        const off = (i - (items.length - 1) / 2) * gap;
+        let o: THREE.Object3D;
+        if (it.startsWith('unit:')) { const [k, ang] = it.slice(5).split('@'); const h = heat as unknown as { makeUnit: (k: string, x: number, z: number, y: number, r: unknown, p: boolean) => { model: CarModel }; units: { model: CarModel }[] }; const u = h.makeUnit(k, 0, 0, 0, null, true); h.units.splice(h.units.findIndex((v) => v === u), 1); o = u.model.root; o.removeFromParent(); o.rotation.y = P.yaw + Math.PI / 2 + (+ang || 0); }
+        else if (it.startsWith('car:')) { const [id, ang] = it.slice(4).split('@'); const sp = SPEC.get(id)!; const m = makeVehicle(styleOf(sp), 7 + i); o = m.root; o.rotation.y = P.yaw + Math.PI / 2 + (+ang || 0); }
+        else { const rg = makeClassic(it, 9000 + i * 7919); o = rg.root; o.rotation.y = P.yaw; lineupRigs.push(rg); }
+        o.position.set(P.x + fx * d + rx * off, P.y, P.z + fz * d + rz * off);
+        scene.add(o); lineupObjs.push(o);
+      });
+      return lineupObjs.length;
+    },
+    lineupRigs: () => lineupRigs,
+    humans: () => humanCount(),
+    play: (i: number, clip: string) => playHuman(lineupRigs[i], clip),
     get ex() { return explore?.dev(); },
     cam: (c: number[] | null) => { devCam = c; },
     give: (b: number) => { if (!carried.includes(b)) carried.push(b); ammo[b] = BLASTERS[b].max; equip(b, false); drawT = 0; },

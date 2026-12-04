@@ -16,7 +16,7 @@ Pointers, not prose. Find the system here, open only those files. Line numbers a
 
 ## URL flags
 - Game: `?play`, `?play=N` (jump to mission N), `?scene=`.
-- Open world: `?oldlook` (rollback: the look from before the 2027 graphics pass), `?classic` (old squeezed map instead of real OSM map), `?inspect` (building inspector), `?dev` (`window.__dev`: freeze, cam, give weapon, `ff` run the world at fixed steps, `draw`), `?low`, `?high`, `?lean`, `?nocast`, `?oldpeople`, `?simple`.
+- Open world: `?oldlook` (rollback: the look from before the 2027 graphics pass), `?classic` (old squeezed map instead of real OSM map), `?inspect` (building inspector), `?dev` (`window.__dev`: freeze, cam, give weapon, `ff` run the world at fixed steps, `draw`), `?low`, `?high`, `?lean`, `?nocast`, `?oldpeople`, `?blockpeople` (the low-poly people from before the Quaternius bodies), `?oldcars` (boxy cars from before `cars.ts`), `?simple`. `?dev` look checks: `lineup([...people types, 'car:<roster id>@ang', 'unit:patrol|squad|interceptor'])`, `play(i, clip)`; shots `node tools/mound/shots-lineup.mjs <out> "<flags>" "<items>" [hour] [camDist]`, `tools/mound/shots-street.mjs`.
 
 ## Missions game (Phaser, `src/`)
 - Core: `core/controls.ts` (one input model, keys + touch), `core/modes.ts` (mode registry), `core/save.ts`, `core/assets.ts`, `core/config.ts`, `core/fullscreen.ts`.
@@ -35,6 +35,7 @@ Pointers, not prose. Find the system here, open only those files. Line numbers a
 
 **Traffic, vehicles, driving**
 - `realtraffic.ts`: cars + peds on the real OSM graph (`RealTraffic`: `path`, `navSpawn`, `curbSpot`, `nextRoad`, `separate`, wrecks). `traffic.ts`: classic-map traffic + `Ped`/`Car` types. `nav.ts`, `signals.ts` (real traffic lights), `potholes.ts`.
+- Car bodies: `cars.ts` `makeCar2` (lofted body from the old `Prof`, glass, pillars, lights, plates, interior, cached wheels; opening `parts` hood/trunk/doorL/doorR/bumpers with hinge pivots + `glass` windshield on `CarModel`), called by models.ts `makeCar` unless `useCars2(false)`; `optimizeCar` keeps parts/glass unmerged.
 - `roster.ts`: 62 vehicle slots (`ROSTER`, `makeRoster`, `specOf`, `makeTrolley`, `makeHeli`, `makeEngine`). `vehicles.ts`: bikes/boats/work trucks. `models.ts`: `makeCar`, `makeBigBlue`, `makeMane`, `makeOfficer`, `makePerson`.
 - main.ts driving: `feelOf` ~120 (handling), `driveCar` ~4267 (+ bump/collisions), crash feel `feelHit`/`dentAt`/bumpers ~4550, damage `damage`/`flatTire`/`blow`/`repair` ~4717, `enterCar`/`exitCar` ~4889, carjack `startJack`/`jackStep` ~4132, `runOver`/`carHitsMane` ~4077, `stuntLand` ~2183 (+ `stunts.ts`), hydraulics ~2280, boats `riverBoat` ~2305, planes `flyPlane` ~2616, aircraft `aircraftStep` ~2391.
 
@@ -49,6 +50,7 @@ Pointers, not prose. Find the system here, open only those files. Line numbers a
 
 **NPCs, gangs, turf wars**
 - `crews.ts`: `CREWS`, `Crews` (`update` = turf/beef logic, `brawl`, `slap`, `hit`, `jacked`), `OWNER_FIGHT`. `reactions.ts` (tempers, `startReaction`). `wetlook.ts`.
+- Street people: `humans.ts` (Quaternius bodies wearing the classic `Spec`: `loadHumans`, `makeHuman` via classic.ts `setHumanMaker`, one clothing shader `COVER` + prints, hats/hair/props on bones, `AnimationMixer` per person; the game still poses them through the Rig proxies armL/armR/legL/legR, laid over the clip in `layer()`; `poseHuman`/`POSE_CLIP`, `playHuman`, `updateHumans` LOD). Assets: `tools/mound/humans/fetch.sh` + `build.mjs` -> `public/assets/mound/humans/`.
 - `cast.ts` + `castdata.ts` (generated, 300 district NPCs), `people.ts` (rigged bodies), `classic.ts` (low-poly people look).
 - main.ts: `recast` ~280, `crowdStep` ~1486, `streetStep` ~3099, incidents/litter `startIncident`/`startLitter` ~2979, riders `riderHit`/`spillRider` ~3877, `bonk` ~3464.
 

@@ -345,6 +345,9 @@ function wearer(L: Look, r: () => number): Spec {
   };
 }
 
+// set by main.ts once the rigged bodies are in (humans.ts makeHuman); null keeps these classic people
+let humanMaker: ((l: { s: Spec; skin: string; seed: number; arch: string }) => Rig | null) | null = null;
+export function setHumanMaker(f: typeof humanMaker) { humanMaker = f; }
 export function makeClassic(arch: Arch | string, seed: number, skinOverride?: string, ov: { top?: string; pants?: string; cap?: string | null; apron?: boolean; ride?: boolean; outfit?: Look } = {}): Rig {
   let st = (seed * 2654435761) >>> 0 || 1;
   const r = () => { st ^= st << 13; st >>>= 0; st ^= st >> 17; st ^= st << 5; st >>>= 0; return st / 4294967296; };
@@ -358,6 +361,8 @@ export function makeClassic(arch: Arch | string, seed: number, skinOverride?: st
   if (ov.ride) s.extras = s.extras.filter((e) => e !== 'board');
   if (ov.apron && !s.extras.includes('apron')) s.extras = [...s.extras, 'apron'];
   const skin = skinOverride ?? pick(r, SKINS);
+  // the 2027 street people (humans.ts) wear the same look on a real body, once they've loaded
+  if (humanMaker) { const h = humanMaker({ s, skin, seed, arch: String(arch) }); if (h) return h; }
   const fat = s.build === 'heavy' ? 1.22 : s.build === 'thin' ? 0.9 : 1;
   const tall = (s.fem ? 0.95 : 1) * (s.age === 'elder' ? 0.97 : 1) * (0.96 + r() * 0.08);
   const fem = s.fem, heavy = s.build === 'heavy';
