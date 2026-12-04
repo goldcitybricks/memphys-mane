@@ -121,6 +121,16 @@ function cluster(p: Part, at: THREE.Vector3, size: number, col: number, mid: THR
     for (const i of [0, 1, 2, 0, 2, 3]) { p.pos.push(c[i].x, c[i].y, c[i].z); p.nor.push(out.x, out.y, out.z); p.uv.push(uv[i][0], uv[i][1]); p.col.push(shade, shade, shade); }
   }
 }
+// a planter bush: leaf clusters packed into a low dome, base at 0 (the soil), about 0.9 m across and 0.6 m tall
+function shrub(col: number, seed: number): Part {
+  let s = seed * 9301 + 49297; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const leaf = part(), mid = new THREE.Vector3(0, 0.12, 0);
+  for (let k = 0; k < 9; k++) {
+    const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * 0.3, y = 0.2 + rnd() * 0.25 - r * 0.3;
+    cluster(leaf, new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r), 0.5 + rnd() * 0.18, col, mid, rnd, 0.78 + y * 0.4);
+  }
+  return leaf;
+}
 function template(kind: Species, seed: number): Template {
   let s = seed * 9301 + 49297; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const bark = part(), leaf = part();
@@ -162,7 +172,9 @@ function template(kind: Species, seed: number): Template {
 // ---------- the kit: shared materials and templates, and a baker for a chunk's worth of trees
 export interface TreeKit { barkMat: THREE.MeshStandardMaterial; leafMat: THREE.MeshStandardMaterial; bake(list: { x: number; z: number; kind: Species; scale: number; yaw: number; tint: number }[], shadows: boolean): THREE.Mesh[]; radius(kind: Species): number;
   // one tree's own bark and leaf geometry, for an InstancedMesh of many copies (far-off woods: shared, so no per-tree memory)
-  geo(kind: Species, variant: number): { bark: THREE.BufferGeometry; leaf: THREE.BufferGeometry }; variants: number }
+  geo(kind: Species, variant: number): { bark: THREE.BufferGeometry; leaf: THREE.BufferGeometry }; variants: number;
+  // the plants in the sidewalk planters: the same leaf photos as the trees, as small bushes (one mesh per chunk)
+  bakeShrubs(list: { x: number; y: number; z: number; yaw: number; v: number }[]): THREE.Mesh | null }
 // one kit per quality, shared by every builder that plants trees (one leaf atlas in memory, not one per landmark)
 const kits = new Map<boolean, TreeKit>();
 export function makeTreeKit(lowSpec: boolean): TreeKit {
@@ -219,5 +231,23 @@ function newTreeKit(lowSpec: boolean): TreeKit {
     if (!o) { const tp = T[k][v % T[k].length]; o = { bark: toGeo(tp.bark), leaf: toGeo(tp.leaf) }; geos.set(key, o); }
     return o;
   };
-  return { barkMat, leafMat, bake, radius: (k) => T[k][0].r, geo, variants: T.oak.length };
+  // planter plants: a dense boxwood-like mound (the oak column's small leaves), and a flowering one (the crepe
+  // myrtle column's pink blooms), a few variants each
+  const SH = Array.from({ length: lowSpec ? 4 : 6 }, (_, v) => shrub(v % 2 === 0 ? 0 : 2, v * 17 + 5));
+  function bakeShrubs(list: { x: number; y: number; z: number; yaw: number; v: number }[]) {
+    if (!list.length) return null;
+    const L = part();
+    for (const t of list) {
+      const src = SH[t.v % SH.length], cy = Math.cos(t.yaw), sy = Math.sin(t.yaw);
+      for (let i = 0; i < src.pos.length; i += 3) {
+        const px = src.pos[i], pz = src.pos[i + 2], nx = src.nor[i], nz = src.nor[i + 2];
+        L.pos.push(t.x + px * cy - pz * sy, t.y + src.pos[i + 1], t.z + px * sy + pz * cy);
+        L.nor.push(nx * cy - nz * sy, src.nor[i + 1], nx * sy + nz * cy);
+      }
+      L.uv.push(...src.uv); L.col.push(...src.col);
+    }
+    const me = new THREE.Mesh(toGeo(L), leafMat); me.castShadow = !lowSpec; me.receiveShadow = true; me.matrixAutoUpdate = false;
+    return me;
+  }
+  return { barkMat, leafMat, bake, radius: (k) => T[k][0].r, geo, variants: T.oak.length, bakeShrubs };
 }
