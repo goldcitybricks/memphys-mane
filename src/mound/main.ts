@@ -26,6 +26,7 @@ import { signTex as signTexture } from './textures';
 import { animateWalk, HAND_Y, handOf, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, makeMane, makeOfficer, makePerson, makeTag, optimizeCar, setCarQuality, type CarModel, type CarStyle, type Rig } from './models';
 import { loadAssets, SUN_DIR } from './assets';
 import { setTreeLook } from './trees';
+import { trashModels, lidModel, furnitureNear } from './streetprops';
 import { GradeShader, makeWeatherSky } from './look';
 import { setLean } from './lean';
 import { setPaintScale } from './orangemound';
@@ -536,6 +537,7 @@ async function boot() {
     traffic,
     get heatU() { return heat; }, get services() { return services; },
     // look tests: set the clock (hours) and lock the weather, fully settled (rain soaks the streets at once)
+    furniture: (r = 40) => furnitureNear(P.x, P.z, r), get canJunk() { return canJunk.length; },
     clock: (h: number) => { gameMin = h * 60; },
     weather: (w: 'clear' | 'cloudy' | 'rain') => { weather = w; weatherT = 1e9; rainK = w === 'rain' ? 1 : 0; cloudK = w === 'clear' ? 0 : 1; wet = w === 'rain' ? 1 : 0; lookKey = ''; },
     draw: () => render(performance.now()),
@@ -4675,26 +4677,78 @@ async function boot() {
   const bitG = new THREE.BoxGeometry(0.12, 0.03, 0.09), bitMs = ['#8a8c90', '#d8dadc', '#c02020', '#1f6b3a'].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, metalness: 0.4 }));
   function knockProp(sp: Soft, car: Veh) {
     const sgn = Math.sign(car.v) || 1, dx = Math.sin(car.yaw) * sgn, dz = Math.cos(car.yaw) * sgn;
-    wrecks.push({ s: sp, t: 0, dx, dz, m0: sp.parts.map(([im, i]) => { const m = new THREE.Matrix4(); im.getMatrixAt(i, m); return m; }) });
+    if (sp.kind === 'can') spillCan(sp, car, dx, dz);
+    const parts = sp.kind === 'can' ? sp.parts.slice(0, 1) : sp.parts; // the can's lid flew off on its own
+    wrecks.push({ s: { ...sp, parts }, t: 0, dx, dz, m0: parts.map(([im, i]) => { const m = new THREE.Matrix4(); im.getMatrixAt(i, m); return m; }) });
     const heavy = /truck|tow|van|boxy|suv|pickup/.test(car.model.style.kind);
     car.v *= isTwo(car.model.style.kind) ? 0.75 : heavy ? 0.95 : 0.88;
     shake = Math.max(shake, heavy ? 0.08 : 0.15);
     Sound.sfx('clang', 0.5, 0.7 + Math.random() * 0.3);
+    if (sp.kind && sp.kind !== 'meter') return; // street furniture: no sign glass; a meter still sheds a few bits
     for (let k = 0; k < (lowSpec ? 5 : 9); k++) {
       const m = new THREE.Mesh(bitG, bitMs[k % bitMs.length]); m.position.set(sp.x, 0.4 + Math.random() * 1.6, sp.z); scene.add(m);
       const sp2 = Math.abs(car.v) * (0.25 + Math.random() * 0.35);
       bits.push({ m, vx: dx * sp2 + (Math.random() - 0.5) * 3, vy: 2 + Math.random() * 3, vz: dz * sp2 + (Math.random() - 0.5) * 3, t: 0 });
     }
   }
+  // ---------- a trash can hit by a ride: the lid pops off and flies, the trash sprays out the way the ride was going and
+  // lies in the street a while (up to CAN_JUNK_MAX pieces in the city at once; the oldest go first)
+  const canJunk: { m: THREE.Mesh; vx: number; vy: number; vz: number; t: number; rest: boolean; h: number }[] = [];
+  const TRASH = trashModels(), LID = lidModel(), CAN_JUNK_MAX = lowSpec ? 60 : 160;
+  const tmpCol = new THREE.Color(), tmpM4 = new THREE.Matrix4();
+  function addCanJunk(m: THREE.Mesh, x: number, z: number, y: number, vx: number, vy: number, vz: number, h: number) {
+    m.position.set(x, y, z); m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6); scene.add(m);
+    canJunk.push({ m, vx, vy, vz, t: 0, rest: false, h });
+    while (canJunk.length > CAN_JUNK_MAX) { const o = canJunk.shift()!; scene.remove(o.m); if (o.m.geometry === LID) (o.m.material as THREE.Material).dispose(); }
+  }
+  function spillCan(sp: Soft, car: Veh, dx: number, dz: number) {
+    const [lidIm, li] = sp.parts[1] ?? [];
+    let tint = '#1c1d20';
+    if (lidIm) {
+      lidIm.getMatrixAt(li!, tmpM4); tmpM4.scale(new THREE.Vector3(0, 0, 0)); lidIm.setMatrixAt(li!, tmpM4); lidIm.instanceMatrix.needsUpdate = true; // the lid on the can is gone
+      const [canIm, ci] = sp.parts[0]; if (canIm.instanceColor) { canIm.getColorAt(ci, tmpCol); tint = '#' + tmpCol.getHexString(); }
+    }
+    const v = Math.abs(car.v);
+    // the lid: up and away, spinning, a little off to one side
+    const side = Math.random() < 0.5 ? -1 : 1, lm = new THREE.Mesh(LID, new THREE.MeshStandardMaterial({ color: tint, roughness: 0.5, metalness: 0.4 }));
+    lm.castShadow = !lowSpec;
+    addCanJunk(lm, sp.x, sp.z, 1.0, dx * v * 0.6 + dz * side * 2, 4 + v * 0.15, dz * v * 0.6 - dx * side * 2, 0.08);
+    // the trash: a spray of paper, cups, a bag, a bottle, a box
+    const n = lowSpec ? 12 : 20;
+    for (let k = 0; k < n; k++) {
+      const t = TRASH[Math.floor(Math.random() * TRASH.length)], sp2 = v * (0.25 + Math.random() * 0.45);
+      addCanJunk(new THREE.Mesh(t.g, t.m), sp.x + (Math.random() - 0.5) * 0.4, sp.z + (Math.random() - 0.5) * 0.4, 0.5 + Math.random() * 0.5,
+        dx * sp2 + (Math.random() - 0.5) * 3.5, 1.5 + Math.random() * 3, dz * sp2 + (Math.random() - 0.5) * 3.5, 0.05);
+    }
+    Sound.sfx('clang', 0.4, 1.25);
+  }
+  function canJunkStep(dt: number) {
+    for (let i = canJunk.length - 1; i >= 0; i--) {
+      const q = canJunk[i]; q.t += dt;
+      if (!q.rest) {
+        q.vy -= 18 * dt; q.m.position.x += q.vx * dt; q.m.position.y += q.vy * dt; q.m.position.z += q.vz * dt;
+        q.m.rotation.x += q.vx * dt * 2; q.m.rotation.z += q.vz * dt * 2;
+        if (q.m.position.y < q.h) {
+          q.m.position.y = q.h; q.vy *= -0.25; q.vx *= 0.5; q.vz *= 0.5;
+          if (Math.abs(q.vy) < 0.6 && Math.hypot(q.vx, q.vz) < 0.4) { q.rest = true; q.m.rotation.x = q.m.geometry === LID ? 0 : Math.PI / 2 * Math.round(q.m.rotation.x / (Math.PI / 2)); q.m.rotation.z = 0; }
+        }
+      }
+      // it lies there a while (45 s), then it's swept up
+      if (q.t > 45) { scene.remove(q.m); if (q.m.geometry === LID) (q.m.material as THREE.Material).dispose(); canJunk.splice(i, 1); }
+    }
+  }
   const wrM = new THREE.Matrix4(), wrR = new THREE.Matrix4(), wrA = new THREE.Vector3();
   function wreckStep(dt: number) {
+    canJunkStep(dt);
     for (let w = wrecks.length - 1; w >= 0; w--) {
       const q = wrecks[w]; q.t += dt;
       const k = Math.min(1, q.t / 0.45), ang = k * k * 1.48, slide = (1 - (1 - k) * (1 - k)) * 1.3;
       // tip over around the foot of the post, top toward (dx, dz)
       wrA.set(q.dz, 0, -q.dx).normalize(); wrR.makeRotationAxis(wrA, ang);
       q.s.parts.forEach(([im, i], n) => {
-        wrM.makeTranslation(-q.s.x, 0, -q.s.z).premultiply(wrR).premultiply(new THREE.Matrix4().makeTranslation(q.s.x + q.dx * slide, 0.05 * k, q.s.z + q.dz * slide));
+        // around the foot, at the height it stands at (a settled copy's matrix carries the ground's height)
+        const y0 = q.m0[0].elements[13];
+        wrM.makeTranslation(-q.s.x, -y0, -q.s.z).premultiply(wrR).premultiply(new THREE.Matrix4().makeTranslation(q.s.x + q.dx * slide, y0 + 0.05 * k, q.s.z + q.dz * slide));
         im.setMatrixAt(i, wrM.multiply(q.m0[n])); im.instanceMatrix.needsUpdate = true;
       });
       if (k >= 1) { for (const [im] of q.s.parts) im.computeBoundingSphere(); wrecks.splice(w, 1); }

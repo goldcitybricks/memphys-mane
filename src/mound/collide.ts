@@ -5,7 +5,8 @@ import type { Rect } from './layout';
 export interface Box extends Rect { h: number }
 export interface Circle { x: number; z: number; r: number; soft?: Soft }
 // a little street prop a ride can plow through (a one-way sign, a stop sign): its instances, so it can be knocked flat
-export interface Soft { x: number; z: number; parts: [THREE.InstancedMesh, number][] }
+// kind: what it is (street furniture, streetprops.ts: a trash can spills); hit: knocked over already (it stays gone)
+export interface Soft { x: number; z: number; parts: [THREE.InstancedMesh, number][]; kind?: string; hit?: boolean }
 // a building footprint of any shape (the real map's buildings): flat x,z pairs, with its bounding box
 export interface Poly extends Rect { p: number[]; h: number }
 
@@ -57,7 +58,7 @@ export class Colliders {
     const ci = Math.floor(x / CELL), cj = Math.floor(z / CELL);
     for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
       const c = this.grid.get(i + ',' + j); if (!c) continue;
-      for (const s of c.c) if (s.soft && Math.hypot(x - s.x, z - s.z) < r + s.r) { out.push(s.soft); s.soft = undefined; this.removeCircle(s); }
+      for (const s of c.c) if (s.soft && Math.hypot(x - s.x, z - s.z) < r + s.r) { s.soft.hit = true; out.push(s.soft); s.soft = undefined; this.removeCircle(s); }
     }
     return out;
   }
