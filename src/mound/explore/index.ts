@@ -2,7 +2,8 @@
 // main.ts builds it with a few hooks (where Mane is, how to pay him, what a milestone does) and calls step().
 // Systems: Vinyl Records (vinyl.ts), Aquifer Cards + Knowledge + GamesOver (cards.ts, cardfacts.ts, ui.ts),
 // historical markers + MEMPHIS HISTORY JOURNAL (markers.ts), 36 Unique Stunt Jumps (jumps.ts; the ramps and the
-// flight are main.ts's driving code, which calls jumpTry/jumpLand).
+// flight are main.ts's driving code, which calls jumpTry/jumpLand), MAYHEM (mayhem.ts data + icons, mayhemrun.ts
+// one run; main.ts passes punches, water and soaks in through mayhemMelee/mayhemWet/mayhemSoak).
 // The save block and the reward ledger are in state.ts.
 import * as THREE from 'three';
 import { Sound } from '../sound';
@@ -14,6 +15,9 @@ import { CARDS, CARD_ECON, CARD_ENTRIES, CardField, KNOW_TIERS, MERCHANTS, RARIT
 import { RARITY } from './cardfacts';
 import { CardUI } from './ui';
 import { JournalUI, MARKERS, MARKER_CASH, MarkerField } from './markers';
+import { BoltField, LIVE, MAYHEM, MAYHEM_ALL, MAYHEM_ENTRIES, MAYHEM_STEP, emptyMayhemStats, type MayhemStats } from './mayhem';
+import { MayhemRun } from './mayhemrun';
+import type { WetHit } from '../blasters';
 import { JUMPS, JUMP_ALL, emptyJumpStats, judge, jumpPay, type JumpStats } from './jumps';
 
 export interface ExHost {
@@ -30,6 +34,14 @@ export interface ExHost {
   tier(at: number, fresh: boolean): void;
   knowTier(unlock: string | undefined, fresh: boolean): void;
   unlocked?(u: string, fresh: boolean): void; // a permanent unlock switched on (exclusive rides)
+  // MAYHEM: what Mane is riding, hurting him, whether he's down (busted / dehydrated), lending a blaster for a run
+  // (null puts things back), the harbor water for River Ruckus, and the HUD box
+  ride?(): { kind: 'foot' | 'car' | 'boat' | 'board'; v: number };
+  hurt?(n: number): void;
+  down?(): boolean;
+  lend?(b: number | null): void;
+  harbor?(): { x: number; z: number }[];
+  mayhemHud?(html: string | null): void;
   teleport(x: number, z: number): void;
   changed(): void; // a count on the HUD moved
   openPanel(): HTMLElement; // pauses and shows the menu's exploration page
@@ -43,6 +55,8 @@ export class Explore {
   readonly cards: Spot[];
   readonly markers: (Spot & { yaw: number })[];
   private mGrid: Grid<Spot>; private journal: JournalUI | null = null;
+  readonly mayhemSpots: { a: { x: number; z: number }; b: { x: number; z: number } }[];
+  private bolts: BoltField; run: MayhemRun | null = null; private mayCool = 0; private maySaid = 0; private mayHere = -1;
   readonly merchants: (Merchant & { mx: number; mz: number })[];
   private vGrid: Grid<Spot>; private cGrid: Grid<Spot>;
   private vField: VinylField; private cField: CardField;
@@ -58,6 +72,16 @@ export class Explore {
     this.ex = exOf(host.save, VINYL.length);
     this.ex.cards = { ...emptyBook(), ...(this.ex.cards ?? {}) };
     this.ex.jumps = { ...emptyJumpStats(), ...(this.ex.jumps ?? {}) };
+    this.ex.mayhem = { ...emptyMayhemStats(), ...(this.ex.mayhem ?? {}) };
+    // MAYHEM arenas: primary and secondary for each; River Ruckus on the harbor water off the launch
+    // (River Ruckus moves onto the launch's harbor water on the first frame, once main.ts has built the launch)
+    this.mayhemSpots = MAYHEM_ENTRIES.map((e) => {
+      const [bx, bz] = String(e.meta!.alt).split(',').map(Number);
+      const a = { x: e.x, z: e.z }, b = { x: bx, z: bz }; host.resolve(a, 1); host.resolve(b, 1);
+      return { a, b };
+    });
+    this.bolts = new BoltField(MAYHEM.length);
+    host.scene.add(this.bolts.root);
     // each record nudged clear of any wall the city put on its spot
     this.vinyl = VINYL.map((e, i) => { const p = { x: e.x, z: e.z }; host.resolve(p, 0.8); return { ...e, x: p.x, z: p.z, i, y: 0 }; });
     this.vGrid = new Grid(this.vinyl);
@@ -102,6 +126,89 @@ export class Explore {
   get vinylCount() { return this.ex.found.V.length; }
   get cardCount() { return this.ex.found.C.length; }
   get markerCount() { return this.ex.found.H.length; }
+  get mayhemStats() { return this.ex.mayhem as MayhemStats; }
+  get mayhemCount() { return this.ex.found.MY.length; }
+  get mayhemLive() { return LIVE.length; }
+  // where challenge i's bolt is now (it moves to the other arena after a failed run, where that's on)
+  boltAt(i: number) { const s = this.mayhemSpots[i]; return this.ex.mayhem?.at[MAYHEM[i].id] ? s.b : s.a; }
+
+  // ---------- MAYHEM
+  private harborSet = false;
+  private mayhemStep(dt: number, a: { x: number; z: number; mode: string }) {
+    if (!this.harborSet) {
+      this.harborSet = true;
+      const hb = this.host.harbor?.() ?? [], i = MAYHEM.findIndex((m) => m.id === 'MY11');
+      if (hb.length > 1) this.mayhemSpots[i] = { a: hb[0], b: hb[hb.length - 1] };
+    }
+    this.mayCool -= dt;
+    if (this.run) {
+      this.run.step(dt);
+      if (this.run.done) this.endMayhem();
+    } else if (this.mayCool <= 0) {
+      for (let i = 0; i < MAYHEM.length; i++) {
+        const m = MAYHEM[i]; if (m.status !== 'live') continue;
+        const p = this.boltAt(i), r = m.ride === 'foot' ? 2.5 : 6, d2 = (p.x - a.x) ** 2 + (p.z - a.z) ** 2;
+        // a bolt you just finished re-arms only once you step away from it
+        if (i === this.mayHere) { if (d2 > (r + 4) ** 2) this.mayHere = -1; continue; }
+        if (d2 > r * r) continue;
+        const ride = this.host.ride?.().kind ?? 'foot';
+        const ok = m.ride === 'foot' ? ride === 'foot' || ride === 'board' : ride === m.ride;
+        if (ok) { this.startMayhem(i); break; }
+        if (this.t > this.maySaid) { this.maySaid = this.t + 6; this.notify(m.name, m.ride === 'foot' ? 'THIS ONE IS ON FOOT' : `BRING A ${m.ride.toUpperCase()}`, '#ff6a5a', 1800); }
+      }
+    }
+    const t = this.t;
+    this.bolts.update(t, (i) => { const p = this.boltAt(i); return !this.run && MAYHEM[i].status === 'live' && (p.x - a.x) ** 2 + (p.z - a.z) ** 2 < 220 * 220 ? p : null; });
+  }
+  startMayhem(i: number) {
+    if (this.run) return false;
+    const m = MAYHEM[i], p = this.boltAt(i);
+    const st = this.mayhemStats; st.tries[m.id] = (st.tries[m.id] ?? 0) + 1;
+    if (m.blaster !== undefined) this.host.lend?.(m.blaster);
+    this.run = new MayhemRun(m, p.x, p.z, {
+      scene: this.host.scene, actor: () => this.host.actor(), ride: () => this.host.ride?.() ?? { kind: this.host.actor().mode === 'car' ? 'car' : 'foot', v: 0 },
+      resolve: (q, r) => this.host.resolve(q, r), water: this.host.water, hurt: (n) => this.host.hurt?.(n), down: () => this.host.down?.() ?? false,
+      hud: (h) => this.host.mayhemHud?.(h),
+    });
+    Sound.jingle('mayhem', 0.7);
+    this.notify(`MAYHEM! ${m.name}`, m.goal, '#ff4a3a', 2600);
+    this.host.write();
+    return true;
+  }
+  stopMayhem(why = 'CALLED OFF') { this.run?.lose(why); if (this.run) this.endMayhem(); }
+  private endMayhem() {
+    const r = this.run!; this.run = null;
+    const m = r.ch, st = this.mayhemStats;
+    r.dispose();
+    if (m.blaster !== undefined) this.host.lend?.(null);
+    this.mayCool = m.cooldown;
+    this.mayHere = MAYHEM.indexOf(m);
+    if (r.done !== 'won') {
+      st.fails++;
+      if (m.relocate) st.at[m.id] = st.at[m.id] ? 0 : 1;
+      Sound.jingle('fail', 0.6);
+      this.notify('MAYHEM FAILED', `${m.name} · ${r.why}${m.relocate ? ' · IT MOVED' : ''}`, '#ff6a5a', 3000);
+      this.host.write();
+      return;
+    }
+    const score = Math.max(0, Math.round(r.ch.stages.some((s) => s.survive) ? r.kills : r.t));
+    st.best[m.id] = Math.max(st.best[m.id] ?? 0, score);
+    st.at[m.id] = 0;
+    const fresh = mark(this.ex, 'MY', m.id);
+    let paid = 0;
+    const n = this.ex.found.MY.length;
+    if (fresh && claim(this.ex, `mayhem:${m.id}`)) { paid = MAYHEM_STEP * n; this.host.pay(paid); addMoney(this.ex, 'mayhem', paid); }
+    Sound.jingle('mayhem', 0.8);
+    this.notify('MAYHEM COMPLETED!', `${m.name} · ${n}/${MAYHEM.length}${paid ? ` · +$${paid.toLocaleString()}` : ` · BEST ${st.best[m.id]}`}`, '#ff9a3a', 3400);
+    if (n >= MAYHEM.length && claim(this.ex, 'mayhem:all')) {
+      this.host.pay(MAYHEM_ALL); addMoney(this.ex, 'mayhem', MAYHEM_ALL); achieve(this.ex, 'MAXIMUM MAYHEM');
+      this.notify('MAXIMUM MAYHEM', `ALL ${MAYHEM.length} · +$${MAYHEM_ALL.toLocaleString()}`, '#ffd84a', 4200);
+    }
+    this.host.write(); this.host.changed();
+  }
+  mayhemMelee(x: number, z: number, yaw: number, reach: number) { return !!this.run?.melee(x, z, yaw, reach); }
+  mayhemWet(h: WetHit) { return !!this.run?.wet(h); }
+  mayhemSoak(p: object) { this.run?.soak(p); }
   get jumpCount() { return this.ex.found.J.length; }
   get jumpStats() { return this.ex.jumps as JumpStats; }
   jumpDone(i: number) { return this.ex.found.J.includes(JUMPS[i].id); }
@@ -170,6 +277,7 @@ export class Explore {
     near = this.cGrid.near(a.x, a.z, 160, this.near);
     this.cField.update(this.t, near.map((s) => s.i), (i) => this.cGot.has(this.cards[i].id));
     for (const s of near) if (!this.cGot.has(s.id) && Math.abs(a.h - s.y) < 2.6 && (s.x - a.x) ** 2 + (s.z - a.z) ** 2 < r * r) this.addCard(s.i, 'found');
+    this.mayhemStep(dt, a);
     this.noteStep(dt);
   }
 
@@ -291,15 +399,15 @@ export class Explore {
 
   // ---------- ?dev: window.__dev.ex
   dev() {
-    const all = (): Spot[] => [...this.vinyl, ...this.cards, ...this.markers, ...JUMPS.map((e, i) => ({ ...e, i, y: 0 }))];
-    const got = (e: Entry) => this.vGot.has(e.id) || this.cGot.has(e.id) || this.ex.found.H.includes(e.id) || this.ex.found.J.includes(e.id);
+    const all = (): Spot[] => [...this.vinyl, ...this.cards, ...this.markers, ...JUMPS.map((e, i) => ({ ...e, i, y: 0 })), ...MAYHEM_ENTRIES.filter((e) => e.status === 'live').map((e, i) => ({ ...e, ...this.boltAt(MAYHEM.findIndex((m) => m.id === e.id)), i, y: 0 }))];
+    const got = (e: Entry) => this.vGot.has(e.id) || this.cGot.has(e.id) || this.ex.found.H.includes(e.id) || this.ex.found.J.includes(e.id) || this.ex.found.MY.includes(e.id);
     return {
       list: (cat?: string) => all().filter((e) => !cat || e.cat === cat).map((e) => ({ id: e.id, name: e.name, district: e.district, x: Math.round(e.x), z: Math.round(e.z), got: got(e), reward: e.reward, meta: e.meta })),
       tp: (id: string) => { const e = all().find((q) => q.id === id); if (e) this.host.teleport(e.x + 3, e.z); return !!e; },
       collect: (id: string) => { const s = this.vinyl.find((q) => q.id === id); if (s) this.takeVinyl(s); const c = this.cards.find((q) => q.id === id); if (c) this.addCard(c.i, 'found'); const h = this.markers.find((q) => q.id === id); if (h) this.readMarker(h); return this.ex.found.V.length + this.ex.found.C.length + this.ex.found.H.length; },
       dupes: () => duplicates(all()),
       // spots that are still in the water or inside a wall after the nudge
-      validate: (inWall: (x: number, z: number) => boolean) => all().filter((e) => this.host.water?.(e.x, e.z) || inWall(e.x, e.z)).map((e) => e.id),
+      validate: (inWall: (x: number, z: number) => boolean) => all().filter((e) => e.meta?.ride === 'boat' ? !this.host.water?.(e.x, e.z) : this.host.water?.(e.x, e.z) || inWall(e.x, e.z)).map((e) => e.id),
       save: () => JSON.parse(JSON.stringify(this.ex)) as ExSave,
       shop: () => this.openShop(this.merchants[0]),
       album: () => this.openAlbum(),
@@ -307,12 +415,20 @@ export class Explore {
       // land jump i as if it had been flown: dist meters, air seconds
       jump: (i: number, dist: number, air: number, h = 3) => { this.jumpTry(i); return this.jumpLand(i, dist, air, h); },
       jumps: () => JSON.parse(JSON.stringify(this.jumpStats)) as JumpStats,
+      // MAYHEM: start one by id where it stands; win or lose the current run; the run's live state
+      mayhem: (id: string) => { const i = MAYHEM.findIndex((m) => m.id === id); if (i < 0 || this.run) return false; const p = this.boltAt(i); this.host.teleport(p.x + 1, p.z); return this.startMayhem(i); },
+      mayhemWin: () => { const r = this.run; if (!r) return false; r.done = 'won'; this.endMayhem(); return true; },
+      mayhemLose: (why = 'TEST') => { this.stopMayhem(why); },
+      mayhemRun: () => this.run && { id: this.run.ch.id, stage: this.run.stage, got: this.run.got, need: this.run.need, live: this.run.live, t: Math.round(this.run.t), kids: this.run.root.children.length },
+      mayhemTargets: () => this.run?.targets() ?? [],
+      mayhemStats: () => JSON.parse(JSON.stringify(this.mayhemStats)) as MayhemStats,
+      mayhemSpots: () => this.mayhemSpots.map((s, i) => ({ id: MAYHEM[i].id, status: MAYHEM[i].status, at: this.boltAt(i), a: s.a, b: s.b })),
       buy: (id: string) => { const c = CARDS.find((q) => q.id === id); return !!c && this.buy(this.merchants[0], id, Math.round(c.value * CARD_ECON.buyMult)); },
       stock: () => this.stockNow(this.merchants[0]),
       sell: (id: string) => { const c = CARDS.find((q) => q.id === id); return !!c && this.sell(id, Math.round(c.value * CARD_ECON.sellMult)); },
       trade: (r: string, up = false) => this.trade(r, up),
       merchants: () => this.merchants.map((m) => ({ id: m.id, x: Math.round(m.mx), z: Math.round(m.mz) })),
-      completion: () => ({ vinyl: `${this.ex.found.V.length}/${VINYL.length}`, cards: `${this.ex.found.C.length}/50`, knowledge: knowledge(this.ex.found.C.length), markers: `${this.ex.found.H.length}/${this.markers.length}`, jumps: `${this.ex.found.J.length}/${JUMPS.length}` }),
+      completion: () => ({ vinyl: `${this.ex.found.V.length}/${VINYL.length}`, cards: `${this.ex.found.C.length}/50`, knowledge: knowledge(this.ex.found.C.length), markers: `${this.ex.found.H.length}/${this.markers.length}`, jumps: `${this.ex.found.J.length}/${JUMPS.length}`, mayhem: `${this.ex.found.MY.length}/${MAYHEM.length}`, mayhemLive: LIVE.length }),
     };
   }
 }

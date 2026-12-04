@@ -2199,6 +2199,34 @@ async function boot() {
   }
   const vinylHave = () => explore?.vinylCount ?? 0;
   const homeRewards = () => { for (const r of CAN_REWARDS) if (vinylHave() >= r.at) canReward(r, false); if (explore?.ex.unlocks.includes('veh:bluff-king')) exUnlock('veh:bluff-king'); };
+  // MAYHEM lends a blaster for a run (and full water for it), then puts everything back the way it was. The lent one
+  // never reaches the save: save.carried is left alone, and a run's end takes it back out of both lists
+  let lent: { b: number; had: boolean; ammo: number; wpn: number } | null = null;
+  function lendBlaster(b: number | null) {
+    if (b === null) {
+      if (!lent) return;
+      const L = lent; lent = null;
+      if (L.had) ammo[L.b] = L.ammo;
+      else { carried = carried.filter((q) => q !== L.b); save.carried = save.carried.filter((q) => q !== L.b); }
+      if (wpn !== L.wpn) equip(L.wpn < 0 || carried.includes(L.wpn) ? L.wpn : -1, false);
+      return;
+    }
+    if (lent) lendBlaster(null);
+    lent = { b, had: carried.includes(b), ammo: ammo[b], wpn };
+    if (!lent.had) carried = [...carried, b];
+    ammo[b] = BLASTERS[b].max; equip(b, false);
+  }
+  // open harbor water off the Mud Island launch, for River Ruckus
+  function harborSpots() {
+    const out: { x: number; z: number }[] = [];
+    if (!mudLaunch || !world.waterAt) return out;
+    const w = world.waterAt;
+    for (let dz = -160; dz <= 160; dz += 40) for (let dx = -20; dx >= -80; dx -= 12) {
+      const x = mudLaunch.x + dx, z = mudLaunch.z + dz;
+      if ([[0, 0], [14, 0], [-14, 0], [0, 14], [0, -14]].every(([a, b]) => w(x + a, z + b))) { out.push({ x, z }); break; }
+    }
+    return out;
+  }
   // the exploration layer's exclusive rides: all 36 Unique Stunt Jumps park the King of the Bluff V8 at your place
   function exUnlock(u: string) { if (u === 'veh:bluff-king') parkUnlock('bluff-v8', '#7a1020', 'KING OF THE BLUFF V8'); }
 
@@ -2297,6 +2325,13 @@ async function boot() {
       spend: (n) => { if (save.cash < n) return false; save.cash -= n; writeSave(save); return true; },
       sidewalk: (x, z) => realTraffic ? realTraffic.sidewalkAt(x, z) : { x, z },
       unlocked: (u) => exUnlock(u),
+      // MAYHEM
+      ride: () => mode === 'car' ? { kind: isBoat(cur.model.style.kind) ? 'boat' : 'car', v: cur.v } : { kind: mode === 'board' ? 'board' : 'foot', v: 0 },
+      hurt: (n) => hurt(n),
+      down: () => bust.on || dry.on,
+      lend: (b) => lendBlaster(b),
+      harbor: () => harborSpots(),
+      mayhemHud: (h) => { const el = $('mayhemHud'); el.innerHTML = h ?? ''; el.style.display = h ? 'block' : 'none'; document.body.classList.toggle('mayhem', !!h); },
       knowTier: (u) => { if (u === 'livery:aquifer' && !save.goldBlue) paintAquifer(); stats(); },
       openPanel: () => {
         if (!paused) openMenu();
@@ -3290,7 +3325,7 @@ async function boot() {
     const t = Math.floor(save.played), hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60);
     const rows: [string, string][] = [
       ['TIME IN THE CITY', `${hh}H ${String(mm).padStart(2, '0')}M`], ['WALKED', `${(save.walked / 1609).toFixed(1)} MI`], ['DROVE', `${(save.drove / 1609).toFixed(1)} MI`],
-      ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['RIDES LIST', `${save.driven.filter((d) => COLLECTIBLE.some((c) => c.id === d)).length}/${COLLECTIBLE.length}`], ['VINYL RECORDS', `${explore?.vinylCount ?? 0}/${VINYL.length}`], ['AQUIFER CARDS', `${explore?.cardCount ?? 0}/50`], ['KNOWLEDGE', `${Math.round(((explore?.cardCount ?? 0) / 50) * 100)}%`], ['HISTORICAL MARKERS', `${explore?.markerCount ?? 0}/${explore?.markers.length ?? 0}`], ...((REAL ? [['UNIQUE STUNT JUMPS', `${explore?.jumpCount ?? 0}/${RAMPS.length}`], ['STUNT TRIES / MISSES', `${explore?.jumpStats.tries ?? 0} / ${explore?.jumpStats.fails ?? 0}`], ['STUNT BESTS', `${explore?.jumpStats.bestDist ?? 0} M · ${explore?.jumpStats.bestHeight ?? 0} M UP · ${explore?.jumpStats.bestAir ?? 0} S`], ['STUNT MONEY', `$${(explore?.ex.money.jumps ?? 0).toLocaleString()}`]] : [['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`]]) as [string, string][]), ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)], ['TIPS PICKED UP', `$${save.tips}`], ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`],
+      ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['RIDES LIST', `${save.driven.filter((d) => COLLECTIBLE.some((c) => c.id === d)).length}/${COLLECTIBLE.length}`], ['VINYL RECORDS', `${explore?.vinylCount ?? 0}/${VINYL.length}`], ['AQUIFER CARDS', `${explore?.cardCount ?? 0}/50`], ['KNOWLEDGE', `${Math.round(((explore?.cardCount ?? 0) / 50) * 100)}%`], ['HISTORICAL MARKERS', `${explore?.markerCount ?? 0}/${explore?.markers.length ?? 0}`], ['MAYHEM', `${explore?.mayhemCount ?? 0}/20 (${explore?.mayhemLive ?? 0} PLAYABLE NOW)`], ...((REAL ? [['UNIQUE STUNT JUMPS', `${explore?.jumpCount ?? 0}/${RAMPS.length}`], ['STUNT TRIES / MISSES', `${explore?.jumpStats.tries ?? 0} / ${explore?.jumpStats.fails ?? 0}`], ['STUNT BESTS', `${explore?.jumpStats.bestDist ?? 0} M · ${explore?.jumpStats.bestHeight ?? 0} M UP · ${explore?.jumpStats.bestAir ?? 0} S`], ['STUNT MONEY', `$${(explore?.ex.money.jumps ?? 0).toLocaleString()}`]] : [['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`]]) as [string, string][]), ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)], ['TIPS PICKED UP', `$${save.tips}`], ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`],
       ['RIB RUNS', String(save.runs)], ['BEST RIB RUN', `$${save.bestRun}`], ['BEST SKATE JAM', save.bestJam.toLocaleString()], ['BEST COMBO', save.bestCombo.toLocaleString()],
       ['HIGHEST HEAT', String(save.maxHeat)], ['TIMES WRITTEN UP', String(save.writeups)], ['CAR WASHES', String(save.washes)],
       ['PLACES OWNED', `${homes.filter((h) => save.owned.includes(h.id)).length}/${homes.length}`], ['CASH EARNED', `$${save.earned}`], ['CASH ON HAND', `$${save.cash}`],
@@ -3438,6 +3473,7 @@ async function boot() {
     }
   }
   function slapHit() {
+    if (explore?.mayhemMelee(P.x, P.z, P.yaw, 1.9)) { feelHit(0.3); return; }
     if (crews.slap(P.x, P.z, P.yaw)) { feelHit(0.3); return; }
     // an officer right in front of you: a slap puts them on the ground (and that's heat)
     for (const o of heat.officers) {
@@ -3623,6 +3659,7 @@ async function boot() {
   }
   function batHitNow() {
     const { fx, fz } = camForward(), mx = Math.sin(P.yaw), mz = Math.cos(P.yaw);
+    if (explore?.mayhemMelee(P.x, P.z, P.yaw, 2.6)) { feelHit(0.36); Sound.sfx('tonk', 0.8, 0.55); return; }
     if (crews.slap(P.x, P.z, P.yaw, true)) { feelHit(0.36); Sound.sfx('tonk', 0.8, 0.55); return; }
     for (const o of heat.officers) {
       if (o.down > 0) continue;
@@ -3869,6 +3906,7 @@ async function boot() {
     const burst = h.power >= 4;
     let struck = false;
     if (services.wet(h.x, h.z, h.y)) return true;
+    if (explore?.mayhemWet(h)) { if (!quietHits) hitConfirm(h.x, h.y, h.z, burst); return true; }
     const mark = (x: number, z: number) => { if (!quietHits) hitConfirm(x, h.y, z, burst); };
     if (crews.wet(h.x, h.y, h.z, burst, h.r)) { mark(h.x, h.z); return true; }
     for (const k of locals) if (Math.hypot(k.rig.root.position.x - h.x, k.rig.root.position.z - h.z) < (burst ? h.r : 0.55) && h.y < 2.1) {
@@ -4008,6 +4046,7 @@ async function boot() {
   const drench = new WeakMap<Ped, number>(), tipped = new WeakMap<Ped, number>();
   const TIP = ['OK OK! HERE, TAKE IT! I GIVE UP!', 'HA! YOU WIN, MANE. HERE GO A FEW DOLLARS.', 'THAT\'S THE BEST I FELT ALL DAY. KEEP THE CHANGE!', 'MY POCKETS SOAKED! IT\'S ALL FALLING OUT!'];
   function soak(p: Ped, burst = false) {
+    explore?.mayhemSoak(p);
     wetLook.soak(p.rig); // dark, shiny clothes and drips, drying off over the next 16 seconds or so
     // down already: the stream keeps them there (and jolts them), a splash keeps them there longer
     if (p.down > 0) {
