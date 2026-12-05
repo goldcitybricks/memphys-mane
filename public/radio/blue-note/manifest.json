@@ -2,6 +2,21 @@
  "station": "blue-note",
  "songs": [
   {
+   "file": "https://files.leadconnectorhq.com/file/6b134a6667c8f34256756dbe/ghost-town-blues-band-tied-my-worries-to-a-stone-hard-road-to-hoe.mp3",
+   "artist": "GHOST TOWN BLUES BAND",
+   "title": "Tied My Worries To A Stone"
+  },
+  {
+   "file": "https://files.leadconnectorhq.com/file/6b134be19fa76ddc920308ec/01-tears-in-my-pockets.mp3",
+   "artist": "JULIAN DOSSETT",
+   "title": "Tears In My Pockets"
+  },
+  {
+   "file": "https://files.leadconnectorhq.com/file/6b134be79fa76ddc9203099e/06-key-to-the-highway.mp3",
+   "artist": "JULIAN DOSSETT",
+   "title": "Key to the Highway"
+  },
+  {
    "file": "../../assets/audio/music_beale.mp3",
    "artist": "GAME SCORE",
    "title": "Beale After Hours",

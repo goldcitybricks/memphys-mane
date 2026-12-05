@@ -2,6 +2,11 @@
  "station": "river-after-dark",
  "songs": [
   {
+   "file": "https://files.leadconnectorhq.com/file/6b134d5d4ca3028c03c44f41/lightajo2012-04-29d1t02.mp3",
+   "artist": "LIGHTAJO",
+   "title": "we cruised the Galapaghost…"
+  },
+  {
    "file": "../../assets/audio/music_crowe.mp3",
    "artist": "GAME SCORE",
    "title": "Crowe Live",

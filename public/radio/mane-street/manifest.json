@@ -2,6 +2,16 @@
  "station": "mane-street",
  "songs": [
   {
+   "file": "https://files.leadconnectorhq.com/file/6b1349c321e862f958e04cfe/preauxx-rumplestilskin-a-copy.mp3",
+   "artist": "PREAUXX",
+   "title": "RumpleStilskin"
+  },
+  {
+   "file": "https://files.leadconnectorhq.com/file/6b1349c34ca3028c03c40738/preauxx-forever-in-a-daze-prod-by-alexander-o-dell-1.mp3",
+   "artist": "PREAUXX",
+   "title": "Forever in a Daze"
+  },
+  {
    "file": "../../assets/audio/music_convoy.mp3",
    "artist": "GAME SCORE",
    "title": "Convoy Crunk",

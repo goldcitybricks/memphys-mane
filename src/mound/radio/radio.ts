@@ -4,6 +4,8 @@
 // the talk stations talk segments. Anything with text but no recording yet is read by the browser's voice
 // (RADIO.placeholderVoice). AUX plays the player's own files straight from their device (never uploaded). WEVL live is
 // behind RADIO.wevl (off until WEVL says yes). How to add content: docs/radio.md.
+// A song's file can also be a full https:// link (Jack's CDN). Those load with CORS so they go through the master
+// volume like the rest; if the host doesn't allow that, the song plays on a plain second element instead (`bare`).
 import { Sound } from '../sound';
 import { BIBLE } from '../brands';
 import { RADIO, dial, hostName, type Mood, type Station } from './stations';
@@ -12,7 +14,7 @@ declare const __BUILD__: string;
 
 // one thing the station can play
 export interface Item {
-  file?: string; // relative to the station's folder (or ../../assets/... for a game track)
+  file?: string; // relative to the station's folder (or ../../assets/... for a game track), or a full https:// link
   text?: string; // what it says: read aloud while there's no recording (and shown for talk)
   artist?: string; title?: string;
   tags?: string[]; // only plays when these hold: night, day, morning, rain, wanted, chase, sunday, afterheat, zone:BEALE STREET
@@ -20,7 +22,7 @@ export interface Item {
 }
 export interface Manifest { songs?: Item[]; ids?: Item[]; drops?: Item[]; ads?: Item[]; talk?: Item[] }
 type Kind = 'song' | 'id' | 'drop' | 'ad' | 'talk';
-interface Seg { kind: Kind; item: Item; url: string }
+interface Seg { kind: Kind; item: Item; url: string; bare?: boolean }
 
 // what the world is doing, for tags and the "feels right" suggestion (main.ts fills it each frame)
 export interface RadioWorld { zone: string; hour: number; rain: boolean; heat: number; afterHeat: boolean }
@@ -28,6 +30,10 @@ export interface RadioWorld { zone: string; hour: number; rain: boolean; heat: n
 const shuffle = <T>(a: T[]) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const inHours = (h: number, [a, b]: [number, number]) => (a <= b ? h >= a && h < b : h >= a || h < b);
 const isSunday = () => new Date().getDay() === 0;
+const crossOrigin = (u: string) => { try { return new URL(u, location.href).origin !== location.origin && !u.startsWith('blob:'); } catch { return false; } };
+// hosts that answered without CORS this session: their songs go straight to the plain element
+const noCors = new Set<string>();
+const hostOf = (u: string) => { try { return new URL(u).host; } catch { return ''; } };
 
 function holds(tags: string[] | undefined, w: RadioWorld) {
   for (const t of tags ?? []) {
@@ -57,6 +63,7 @@ export class Radio {
   private chans = new Map<string, Chan>();
   private shared: Promise<Manifest> | null = null;
   private el = new Audio();
+  private bare = new Audio(); // a remote song whose host doesn't send CORS: plays here, outside Web Audio
   private live: HTMLAudioElement | null = null;
   private gain: GainNode | null = null;
   private routed = false;
@@ -79,7 +86,11 @@ export class Radio {
     this.el.preload = 'none';
     this.el.setAttribute('playsinline', '');
     this.el.addEventListener('ended', () => this.advance());
-    this.el.addEventListener('error', () => this.failed());
+    this.el.addEventListener('error', () => this.failed(false));
+    this.bare.preload = 'none';
+    this.bare.setAttribute('playsinline', '');
+    this.bare.addEventListener('ended', () => this.advance());
+    this.bare.addEventListener('error', () => this.failed(true));
     this.card = card;
     card.innerHTML = '<div class="rf"></div><div class="rn"></div><div class="rh"></div><div class="rt"></div><div class="rx"></div><button class="rpick">PICK SONGS FROM THIS DEVICE</button>';
     this.picker = document.createElement('input');
@@ -96,6 +107,8 @@ export class Radio {
     this.idx = Math.max(0, start);
   }
 
+  // the element the current song is on
+  private get out() { return this.cur?.bare ? this.bare : this.el; }
   get station() { return dial()[this.idx] ?? dial()[0]; }
 
   // ---------- the dial
@@ -113,7 +126,7 @@ export class Radio {
   enter() {
     this.on = true; this.held = false;
     const k = this.station.kind;
-    if (this.cur?.kind === 'song' && this.cur.url && (k === 'music' || k === 'aux') && !this.el.ended) { this.route(); void this.el.play().catch(() => this.advance()); }
+    if (this.cur?.kind === 'song' && this.cur.url && (k === 'music' || k === 'aux') && !this.out.ended) { this.route(); void this.out.play().catch(() => this.advance()); }
     else this.startStation();
     this.show(3200);
   }
@@ -121,10 +134,10 @@ export class Radio {
   pause(p: boolean) {
     if (!this.on || p === this.held) return;
     this.held = p;
-    if (p) { this.el.pause(); this.live?.pause(); if (this.speaking) { speechSynthesis.cancel(); this.speaking = false; } }
+    if (p) { this.el.pause(); this.bare.pause(); this.live?.pause(); if (this.speaking) { speechSynthesis.cancel(); this.speaking = false; } }
     else if (this.station.kind === 'live') this.playLive();
     else if (this.station.kind === 'off') return;
-    else if (this.cur && this.el.src && !this.el.ended && this.cur.url) void this.el.play().catch(() => this.advance());
+    else if (this.cur && this.out.src && !this.out.ended && this.cur.url) void this.out.play().catch(() => this.advance());
     else this.advance();
   }
 
@@ -146,6 +159,7 @@ export class Radio {
   step(dt: number, w: RadioWorld) {
     this.world = w;
     if (this.live) this.live.muted = Sound.muted;
+    this.bare.muted = Sound.muted;
     if (this.speaking && Sound.muted) { speechSynthesis.cancel(); }
     if (!this.on || this.held) return;
     this.nudgeT -= dt;
@@ -184,7 +198,10 @@ export class Radio {
       c.man = fetch(base).then((r) => (r.ok ? r.json() : {})).catch(() => ({})).then((m: Manifest) => {
         // file paths are relative to the station's folder
         const fix = (l?: Item[]) => (l ?? []).filter((x) => x && (x.file || x.text)).map((x) => ({ ...x, file: x.file ? new URL(x.file, base).href : undefined }));
-        const out: Manifest = { songs: fix(m.songs), ids: fix(m.ids), drops: fix(m.drops), ads: fix(m.ads), talk: fix(m.talk) };
+        // placeholder songs bow out once the station has 3 real ones
+        let songs = fix(m.songs);
+        if (songs.filter((x) => !x.placeholder).length >= 3) songs = songs.filter((x) => !x.placeholder);
+        const out: Manifest = { songs, ids: fix(m.ids), drops: fix(m.drops), ads: fix(m.ads), talk: fix(m.talk) };
         c.order = shuffle(out.songs!.map((_, i) => i));
         return out;
       });
@@ -200,7 +217,7 @@ export class Radio {
   }
   private silence(keep = false) {
     this.token++;
-    if (!keep) { this.el.pause(); }
+    if (!keep) { this.el.pause(); this.bare.pause(); }
     this.live?.pause();
     if (this.speaking) { speechSynthesis.cancel(); this.speaking = false; }
   }
@@ -209,6 +226,7 @@ export class Radio {
     this.cur = null; this.fails = 0;
     const st = this.station;
     this.el.removeAttribute('src'); this.el.load();
+    this.bare.removeAttribute('src'); this.bare.load();
     if (st.kind === 'off') { this.render(); return; }
     if (st.kind === 'live') { this.playLive(); return; }
     if (st.kind === 'aux') { this.advance(); return; }
@@ -269,18 +287,29 @@ export class Radio {
     this.render();
     if (seg.kind === 'song' || seg.kind === 'id' || seg.kind === 'drop' || seg.kind === 'ad' || seg.kind === 'talk') this.reveal(seg.kind === 'song' || seg.kind === 'talk' ? 3400 : 0);
     if (seg.url) {
-      this.route();
-      if (!this.routed) this.el.volume = Sound.muted ? 0 : RADIO.volume;
-      this.el.src = seg.url;
+      if (!seg.bare && crossOrigin(seg.url) && noCors.has(hostOf(seg.url))) seg.bare = true;
+      const onBare = !!seg.bare, el = onBare ? this.bare : this.el;
+      (seg.bare ? this.el : this.bare).pause();
+      if (seg.bare) { el.volume = RADIO.volume; el.muted = Sound.muted; }
+      else {
+        this.route();
+        if (!this.routed) this.el.volume = Sound.muted ? 0 : RADIO.volume;
+        // a remote file has to come with CORS to go through Web Audio (or it plays as silence)
+        if (crossOrigin(seg.url)) this.el.crossOrigin = 'anonymous'; else this.el.removeAttribute('crossorigin');
+      }
+      el.src = seg.url;
       // tuning in lands mid-song, like a real station
-      if (joinMid) this.el.addEventListener('loadedmetadata', () => { if (tok === this.token && isFinite(this.el.duration) && this.el.duration > 40) this.el.currentTime = this.el.duration * Math.random() * 0.55; }, { once: true });
-      void this.el.play().then(() => { this.fails = 0; }).catch(() => { if (tok === this.token) this.failed(); });
+      if (joinMid) el.addEventListener('loadedmetadata', () => { if (tok === this.token && isFinite(el.duration) && el.duration > 40) el.currentTime = el.duration * Math.random() * 0.55; }, { once: true });
+      void el.play().then(() => { this.fails = 0; }).catch(() => { if (tok === this.token) this.failed(onBare); });
     } else this.say(seg.item.text ?? '', tok);
   }
-  private failed() {
+  private failed(bare: boolean) {
     if (!this.on || this.held) return;
     const seg = this.cur;
     if (!seg?.url) return; // the element was just emptied for a new station
+    if (!!seg.bare !== bare) return; // a late error from the element this song already left
+    // a remote song refused with CORS: play it on the plain element (outside Web Audio)
+    if (!bare && crossOrigin(seg.url) && !seg.url.startsWith('blob:')) { noCors.add(hostOf(seg.url)); seg.bare = true; this.play(seg, this.token, false); return; }
     // a file that isn't there yet but has words: read them
     if (seg?.url && seg.item.text && RADIO.placeholderVoice) { seg.url = ''; this.say(seg.item.text, this.token); return; }
     if (++this.fails > 6) { this.q('.rt').textContent = 'NO SIGNAL'; this.reveal(2400); return; }
