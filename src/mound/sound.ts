@@ -22,6 +22,7 @@ let squealN: { osc: OscillatorNode; lfo: OscillatorNode; noise: AudioBufferSourc
 let siren: { osc: OscillatorNode; lfo: OscillatorNode; gain: GainNode } | null = null;
 let rainN: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
 let stepBuf: AudioBuffer | null = null;
+let tapDest: MediaStreamAudioDestinationNode | null = null; // everything you hear, for CLIP IT (clips.ts)
 let muted = (() => { try { return localStorage.getItem(KEY) === '1'; } catch { return false; } })();
 
 function url(name: string) { return `assets/audio/${name}.mp3?v=${__BUILD__}`; }
@@ -86,6 +87,15 @@ export const Sound = {
     return g;
   },
   get now() { return ctx?.currentTime ?? 0; },
+  // CLIP IT: everything the game plays (effects, music, the radio), as a stream to record; null before the first tap
+  tap(): MediaStream | null {
+    if (!ctx) return null;
+    if (!tapDest) { try { tapDest = ctx.createMediaStreamDestination(); master.connect(tapDest); } catch { return null; } }
+    return tapDest.stream;
+  },
+  get context() { return ctx; },
+  // where a clip's preview plays: through the master volume (SOUND OFF covers it)
+  get out(): AudioNode | null { return ctx ? master : null; },
   musicVolume(v: number) { if (ctx) musicGain.gain.setTargetAtTime(v, ctx.currentTime, 0.3); },
   // a short synthesized jingle for each kind of discovery, so you know what you found by ear:
   // vinyl: a needle-drop scratch and a bluesy arpeggio; card: a bright shimmer; marker: a soft bell; gate: a watery

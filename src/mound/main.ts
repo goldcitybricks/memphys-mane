@@ -25,6 +25,8 @@ import { PAD_HELP, Pads } from './pads';
 import { Sound } from './sound';
 import { dressMane, FACE, ITEMS, NO_WEAR, SHOP_LINE, SHOP_NAME, ShopUI, type Wear } from './wardrobe';
 import { soundMenu } from './soundmenu';
+import { Baker, ClipRecorder, loadPrefs, savePrefs, type ClipPrefs } from './clips';
+import { ClipUI } from './clipui';
 import { jostle, Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { signTex as signTexture } from './textures';
 import { useCars2 } from './models';
@@ -550,6 +552,8 @@ async function boot() {
   const lineupObjs: THREE.Object3D[] = [], lineupRigs: Rig[] = [];
   if (new URLSearchParams(location.search).has('dev')) (window as unknown as { __dev: unknown }).__dev = {
     P, mane, moves, guns, handL, handR, zones: REAL_ZONES,
+    // CLIP IT: keep a clip now (why = an auto clip's reason), open the review screen
+    clip: (why = '') => clipIt(why), review: () => clipUI.review(), clipUI: () => clipUI, clipRec: () => clipRec,
     // a spot out in a street's lanes (lanes.ts), for the drive-around sweep
     inLanes: (x: number, z: number, inset = 0.4, maxK = 5) => !!realData && inLanes(realData, x, z, inset, maxK),
     freeze: (on: boolean) => { devFreeze = on; },
@@ -697,7 +701,7 @@ async function boot() {
   }
   // ---------- Memphis Radio (radio/: Jack's stations, songs/drops/ads/talk from public/radio/<id>/manifest.json)
   const radio = new Radio($('radio'));
-  let heatWas = 0, heatGoneAt = -1e9; // for "heading home after a chaotic night"
+  let heatWas = 0, heatGoneAt = -1e9, heatCooling = false; // for "heading home after a chaotic night"
   function stats() {
     const bits = explore ? [`VINYL ${explore.vinylCount}/${VINYL.length}`, `CARDS ${explore.cardCount}/50`] : [];
     if (save.bestRun) bits.push(`BEST RUN $${save.bestRun}`);
@@ -834,6 +838,48 @@ async function boot() {
   $('mapwrap').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (!paused) openMenu(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && !paused) openMenu(); });
 
+  // ---------- CLIP IT (clips.ts + clipui.ts): the last few seconds are always being recorded; keep them, trim, share
+  const clipPrefs: ClipPrefs = loadPrefs(lowSpec);
+  const clipRec = new ClipRecorder(renderer.domElement, () => Sound.tap(), lowSpec, clipPrefs.hq);
+  let clipBusy = false, clipCd = 0, autoAt = 0, autoWhy = '', autoCd = 0;
+  const clipUI = new ClipUI({
+    baker: new Baker(() => Sound.context, () => Sound.out), prefs: clipPrefs, type: clipRec.type, phone: lowSpec,
+    bps: () => clipRec.settings.bps * 1.3, keep: () => clipRec.settings.keep,
+    setPrefs: (p) => { savePrefs(p); clipRec.quality(p.hq); },
+    onOpen: () => { paused = true; Input.resetStick(); $('menu').style.display = 'none'; Sound.engine(false); Sound.siren(0); Sound.rain(0); Sound.squeal(0); radio.pause(true); },
+    onClose: () => { paused = false; Input.clearPressed(); radio.pause(false); },
+    toast: (big, small = '', ms = 2000) => toast(big, small, ms),
+  });
+  if (clipRec.ok) {
+    $('bClip').classList.add('on');
+    Input.bindButton($('bClip'), 'clip');
+  }
+  $('mClips').addEventListener('click', () => clipUI.review());
+  // keep the last few seconds: why = what happened (an auto clip), '' = the player asked
+  async function clipIt(why = '') {
+    if (!clipRec.ok || clipBusy) return;
+    if (clipRec.have < 2) { if (!why) toast('NOTHING TO CLIP YET', 'PLAY A FEW SECONDS FIRST', 1200); return; }
+    clipBusy = true;
+    const c = await clipRec.take(why).catch(() => null);
+    clipBusy = false;
+    if (c) { clipUI.kept(c); Sound.sfx('blip', 0.4, 1.4); }
+    else if (!why) toast('COULD NOT CLIP THAT', '', 1200);
+  }
+  // a big moment clips itself a couple of seconds later (so the landing, the wreck, the getaway is in it)
+  function autoClip(why: string) {
+    const now = performance.now();
+    if (!clipRec.ok || !clipPrefs.auto || clipUI.open || now < autoCd || autoAt) return;
+    autoAt = now + 2200; autoWhy = why;
+  }
+  function clipStep(now: number) {
+    clipRec.tick(paused || document.hidden || clipUI.open);
+    if (Input.consume('clip') && now > clipCd) {
+      clipCd = now + 1200;
+      if (clipUI.noteUp) clipUI.review(); else { autoAt = 0; void clipIt(); }
+    }
+    if (autoAt && now >= autoAt && !paused) { autoAt = 0; autoCd = now + 25000; void clipIt(autoWhy); }
+  }
+
   // ---------- camera
   let camYaw = P.yaw + Math.PI, camPitch = 0.28;
   const CAM_VIEWS = [{ name: 'CAMERA: NORMAL', d: 1 }, { name: 'CAMERA: FAR', d: 1.45 }, { name: 'CAMERA: CLOSE', d: 0.72 }];
@@ -884,9 +930,11 @@ async function boot() {
     if (paused || mode !== 'car') Sound.squeal(0);
     if (!paused) step(devFreeze ? 0 : dt * timeScale, now);
     if (!paused) faceStep(devFreeze ? 0 : dt * timeScale);
+    clipStep(now);
     peopleDt = paused ? 0 : dt * timeScale;
     realWorld?.stream(camera.position.x, camera.position.z);
-    render(now);
+    // the clip review covers the screen: no need to draw the city behind it (and it frees the phone to make the video)
+    if (!clipUI.open) render(now);
     // on a struggling phone, drop the resolution a notch once
     // a desktop that can't keep up on High steps down to Normal first
     if (gfx.high && !keepHigh && now > 12000 && fps < 30 && !paused) { gfx.set(false, false); gfxLabel(); fps = 45; toast('GRAPHICS: NORMAL', 'HIGH WAS TOO HEAVY HERE. YOU CAN TURN IT BACK ON IN THE MENU', 2600); }
@@ -2372,7 +2420,8 @@ async function boot() {
   }
   const hosed = { k: 0, said: 0 };
   function radioStep(dt: number, now: number) {
-    if (heatWas > 0 && heat.level === 0) heatGoneAt = now;
+    if (heatWas > 0 && heat.level === 0) { heatGoneAt = now; if (heatWas >= 2 && heatCooling && !bust.on && !dry.on) autoClip('LOST THE PATROL'); }
+    heatCooling = heat.cooling;
     heatWas = heat.level;
     const x = mode === 'car' ? cur.x : P.x, z = mode === 'car' ? cur.z : P.z;
     radio.step(dt, { zone: zoneHere(x, z), hour: streetClock.hour, rain: weather === 'rain', heat: heat.level, afterHeat: now - heatGoneAt < 60000 });
@@ -2828,6 +2877,7 @@ async function boot() {
     car.roll = tr * 0.15; car.rv = 0; car.pv = (car.pv ?? 0) + tp * 2;
     if (tilt > 2.1) {
       Sound.sfx('crash', 0.7); feelHit(1); damage(car, 30 / tough); car.v *= 0.15; car.lat *= 0.2;
+      if (car === cur) autoClip('BIG CRASH');
       toast('ON THE ROOF!', 'LAND IT WHEELS DOWN. IT ROCKS BACK ONTO ITS TIRES, BARELY.', 1800);
       return { rough: true, trick: '', pay: 0 };
     }
@@ -2868,6 +2918,7 @@ async function boot() {
     save.cash += bonus; save.earned += bonus; writeSave(save);
     toast(!REAL && save.stunts.length === RAMPS.length && first ? 'EVERY STUNT SPOT CLEARED!' : how?.trick ? `BIG AIR · ${how.trick}!` : clean ? 'BIG AIR, CLEAN LANDING!' : how?.rough ? 'BIG AIR, ROUGH LANDING' : 'BIG AIR!', `${air.toFixed(1)} S IN THE AIR · ${Math.round(dist)} M · +$${bonus}${first}`, first ? 3600 : 2400);
     Sound.sfx(first ? 'ding' : 'pickup', 0.6);
+    if (car === cur && (unique || air >= 1.2 || how?.trick)) autoClip('STUNT JUMP');
   }
 
   // ---------- living streets: siren trucks on call, Engine 9, shop clerks and street vendors, the litterbug,
@@ -5976,6 +6027,7 @@ async function boot() {
       for (const c of contacts) { const vn = (wvx - (c.vx ?? 0)) * c.nx + (wvz - (c.vz ?? 0)) * c.nz; if (vn < bvn) { bvn = vn; best = c; } }
       const impact = best ? -bvn + 0.2 * Math.max(0, Math.hypot(car.v, car.lat) + bvn) : Math.hypot(car.v, car.lat);
       if (impact > 7) { Sound.sfx('crash', Math.min(0.7, impact / 30)); feelHit(Math.min(1, impact / 22), best ? best.nx : -fx, best ? best.nz : -fz); if (run.on) run.fresh = Math.max(0, run.fresh - Math.min(15, impact / 2)); }
+      if (impact > 24 && car === cur) autoClip('BIG CRASH');
       if (impact > 12) { hurt((impact - 12) * 0.8); react(car.x, car.z, null, WHOA); }
       if (impact > 6) damage(car, (impact - 6) * 2.4 / H.tough);
       if (impact > 13 && side > 0.5 && car.flat < 0 && !two && !boat && Math.random() < 0.3) flatTire(car, -1);

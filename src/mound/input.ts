@@ -5,7 +5,9 @@ export type Btn = 'action' | 'jump' | 'brake' | 'radio' | 'radioPrev' | 'horn' |
   // controller only: centre the camera, look behind, cycle the camera distance, previous/next blaster, a ride's job
   | 'center' | 'behind' | 'camView' | 'prevW' | 'nextW' | 'job'
   // aim mode: hold to aim (right mouse, L1), the phone's AIM button toggles it; swap shoulders; lock on/off; next target
-  | 'aim' | 'aimTog' | 'shoulder' | 'lockTog' | 'cycleL' | 'cycleR';
+  | 'aim' | 'aimTog' | 'shoulder' | 'lockTog' | 'cycleL' | 'cycleR'
+  // CLIP IT: keep the last few seconds of play (V, the CLIP IT button, hold SELECT on a controller)
+  | 'clip';
 
 class InputImpl {
   x = 0; // -1..1 right
@@ -33,7 +35,7 @@ class InputImpl {
   knobEl!: HTMLElement;
 
   attach(surface: HTMLElement) {
-    const map: Record<string, Btn> = { KeyE: 'action', Enter: 'action', KeyF: 'fire', KeyQ: 'swap', KeyB: 'board', Space: 'jump', KeyR: 'radio', KeyT: 'radioPrev', BracketRight: 'radio', BracketLeft: 'radioPrev', KeyH: 'horn', ShiftLeft: 'sprint', ShiftRight: 'sprint', Escape: 'menu', KeyP: 'menu', KeyM: 'map', KeyZ: 'lookL', KeyC: 'lookR', KeyX: 'shoulder', Tab: 'lockTog' };
+    const map: Record<string, Btn> = { KeyE: 'action', Enter: 'action', KeyF: 'fire', KeyQ: 'swap', KeyB: 'board', Space: 'jump', KeyR: 'radio', KeyT: 'radioPrev', BracketRight: 'radio', BracketLeft: 'radioPrev', KeyH: 'horn', ShiftLeft: 'sprint', ShiftRight: 'sprint', Escape: 'menu', KeyP: 'menu', KeyM: 'map', KeyZ: 'lookL', KeyC: 'lookR', KeyX: 'shoulder', Tab: 'lockTog', KeyV: 'clip' };
     window.addEventListener('keydown', (e) => {
       // typing a map note: the keys are letters, not controls
       if ((e.target as HTMLElement | null)?.tagName === 'INPUT') return;
@@ -72,7 +74,7 @@ class InputImpl {
     // Touches are heard on the whole page (capture phase), not just the game canvas: on iPhones, after a turn of the
     // screen or a toolbar sliding in, a touch could land on the page around the canvas and the stick never heard it,
     // so it sat still. Touches on buttons, the minimap, menus and other screens are theirs, not the stick's.
-    const ui = (t: Touch) => { const el = t.target as Element | null; return !!el?.closest?.('button, a, input, .btn, #mapwrap, .overlay, #wheel, #menu, #rotate'); };
+    const ui = (t: Touch) => { const el = t.target as Element | null; return !!el?.closest?.('button, a, input, .btn, #mapwrap, .overlay, #wheel, #menu, #rotate, #clipNote'); };
     // a finger iOS never told us lifted (a system swipe, the toolbar, a turn of the screen) would block it for good
     const prune = (e: TouchEvent) => {
       const live = (id: number) => Array.from(e.touches).some((t) => t.identifier === id);
