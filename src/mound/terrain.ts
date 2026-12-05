@@ -77,11 +77,11 @@ function fineSv(I: number, J: number): number {
   const ti = Math.min(TW - 1, Math.floor(I / TN)), tj = Math.min(TH - 1, Math.floor(J / TN)), t = ti >= 0 && tj >= 0 ? tileAt(ti, tj, false) : null;
   return t ? t.sv[(J - tj * TN) * (TN + 1) + (I - ti * TN)] : coarse(G, M!.x0 + I * FS, M!.z0 + J * FS);
 }
-function setFine(I: number, J: number, y: number) {
+function setFine(I: number, J: number, y: number, fill = false) {
   for (const ti of I % TN === 0 ? [I / TN - 1, I / TN] : [Math.floor(I / TN)]) for (const tj of J % TN === 0 ? [J / TN - 1, J / TN] : [Math.floor(J / TN)]) {
     const t = tileAt(ti, tj, true); if (!t) continue;
     const q = (J - tj * TN) * (TN + 1) + (I - ti * TN);
-    if (t.g[q] <= y) continue;
+    if (t.g[q] <= y && !fill) continue; // digs only lower the ground; a level pad (levelPad) may fill it too
     const wet = t.s[q] - t.g[q] > 0.5; t.g[q] = y; t.s[q] = wet ? Math.min(t.s[q], y + BED) : y;
   }
 }
@@ -958,6 +958,27 @@ export function digPit(p: number[], depth: number) {
     const x = M.x0 + I * FS, z = M.z0 + J * FS;
     let c = false; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if ((p[i + 1] > z) !== (p[j + 1] > z) && x < p[j] + ((z - p[j + 1]) * (p[i] - p[j])) / (p[i + 1] - p[j + 1])) c = !c;
     if (c) setFine(I, J, fineSv(I, J) - depth);
+  }
+}
+// a level pad for a landmark built on a flat slab over ground the survey has sloping (Al Town's old foundation): every
+// fine point inside the outline goes to height y, and the ground eases back to the survey over `feather` meters around
+// it. Call after setupDecks, before the ground is drawn
+export function levelPad(p: number[], y: number, feather: number) {
+  if (!M) return;
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let k = 0; k < p.length; k += 2) { x0 = Math.min(x0, p[k]); x1 = Math.max(x1, p[k]); z0 = Math.min(z0, p[k + 1]); z1 = Math.max(z1, p[k + 1]); }
+  x0 -= feather; x1 += feather; z0 -= feather; z1 += feather;
+  const I0 = Math.max(0, Math.ceil((x0 - M.x0) / FS)), I1 = Math.floor((x1 - M.x0) / FS), J0 = Math.max(0, Math.ceil((z0 - M.z0) / FS)), J1 = Math.floor((z1 - M.z0) / FS);
+  for (let J = J0; J <= J1; J++) for (let I = I0; I <= I1; I++) {
+    const x = M.x0 + I * FS, z = M.z0 + J * FS;
+    let c = false, d = Infinity;
+    for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+      if ((p[i + 1] > z) !== (p[j + 1] > z) && x < p[j] + ((z - p[j + 1]) * (p[i] - p[j])) / (p[i + 1] - p[j + 1])) c = !c;
+      const ex = p[i] - p[j], ez = p[i + 1] - p[j + 1], l2 = ex * ex + ez * ez || 1, u = Math.max(0, Math.min(1, ((x - p[j]) * ex + (z - p[j + 1]) * ez) / l2));
+      d = Math.min(d, Math.hypot(x - p[j] - ex * u, z - p[j + 1] - ez * u));
+    }
+    const w = c ? 1 : d >= feather ? 0 : (() => { const v = 1 - d / feather; return v * v * (3 - 2 * v); })();
+    if (w > 0) { const sv = fineSv(I, J); setFine(I, J, sv + (y - sv) * w, true); }
   }
 }
 export const railGround = (x: number, z: number) => (M ? sample(G0 ?? G, x, z) : 0);

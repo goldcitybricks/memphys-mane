@@ -10,6 +10,7 @@ import { Colliders, type Poly } from './collide';
 import { buildDowntown } from './downtown';
 import { buildFairgrounds } from './fairgrounds';
 import { buildTobey, tobeyDig } from './tobey';
+import { alTownPad, buildAlTown } from './altown';
 import { buildOrangeMound } from './orangemound';
 import { buildCourtSquare, courtSquareIds } from './courtsquare';
 import { buildBallpark, ballparkIds } from './ballpark';
@@ -613,6 +614,8 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   setupDecks(D);
   // Tobey Skate Park's bowls are below grade: the pit under its concrete, dug before the ground is drawn
   tobeyDig(D);
+  // Al Town's old slab is level with Roland St: the lot under it leveled to match
+  alTownPad(D);
   // is this spot near an underpass dig (on one of terrain.ts's fine tiles)
   const digNear = (x: number, z: number) => Math.abs(railDug(x, z)) > 0.05 || Math.abs(railDug(x + 6, z)) > 0.05 || Math.abs(railDug(x - 6, z)) > 0.05 || Math.abs(railDug(x, z + 6)) > 0.05 || Math.abs(railDug(x, z - 6)) > 0.05;
   const wallsIn = new Map<number, number[][]>();
@@ -639,6 +642,9 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // Tobey Skate Park on Avery: bowls, the street section, the steel wave (its surfaces are built at their own heights)
   const tobey = buildTobey(D, C, lowSpec, A);
   if (tobey) { root.add(tobey.root); settle(tobey.root); }
+  // Al Town DIY Skatepark on Roland St: the old slab, its hand-poured ramps and rails, graffiti walls, the house across the street
+  const alTown = buildAlTown(D, C, lowSpec, A);
+  if (alTown) root.add(alTown.root);
   // Court Square downtown, from Jack's aerials: the towers around the square, the square itself
   const court = buildCourtSquare(D, C, lowSpec, A, downtown.dressed);
   root.add(court.root);
@@ -679,11 +685,11 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   root.add(southUptown.root);
   // the surveyed ordinary blocks, rebuilt from the exterior kit (kit.ts, kitblocks.ts) on their real footprints: Dallas
   // St in Orange Mound, Cooper & Young, South Main at G.E. Patterson. Hero landmarks and dressed facades are left alone.
-  const kitBlocks = buildKitBlocks(D, C, lowSpec, A, new Set([...moon.replaced, ...mound.skip, ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...downtown.dressed, ...noCollide]));
+  const kitBlocks = buildKitBlocks(D, C, lowSpec, A, new Set([...moon.replaced, ...mound.skip, ...(alTown?.skip ?? []), ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...downtown.dressed, ...noCollide]));
   root.add(kitBlocks.root);
   // the rest of the city's ordinary houses and shops from the same kit, by district and area (kitcity.ts); only the
   // chunks around the player get them, the rest keep the plain boxes
-  const kitTaken = new Set([...moon.replaced, ...mound.skip, ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...noCollide, ...kitBlocks.skip]);
+  const kitTaken = new Set([...moon.replaced, ...mound.skip, ...(alTown?.skip ?? []), ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...noCollide, ...kitBlocks.skip]);
   const kitCity = makeKitCity(D, lowSpec, A, REAL_ZONES, (bi) => kitTaken.has(bi), downtown.dressed, (x, z, r) => C.free(x - r, z - r, x + r, z + r));
   root.userData.kitCity = kitCity.stats;
   // the second layer: what each building is for (the OSM registry) picks a site kit that dresses its lot (sitekits.ts)
@@ -1099,7 +1105,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       // buildings
       for (const bi of b.bld) {
         if (moon.replaced.has(bi)) continue;
-        if (mound.skip.has(bi) || court.skip.has(bi) || ballpark.skip.has(bi) || sterick.skip.has(bi) || peabody.skip.has(bi) || handy.skip.has(bi) || forum.skip.has(bi) || pyramid.skip.has(bi) || civil.skip.has(bi) || kitBlocks.skip.has(bi)) continue; // remodeled by orangemound.ts / courtsquare.ts
+        if (mound.skip.has(bi) || alTown?.skip.has(bi) || court.skip.has(bi) || ballpark.skip.has(bi) || sterick.skip.has(bi) || peabody.skip.has(bi) || handy.skip.has(bi) || forum.skip.has(bi) || pyramid.skip.has(bi) || civil.skip.has(bi) || kitBlocks.skip.has(bi)) continue; // remodeled by orangemound.ts / courtsquare.ts
         if (sites.canopies.has(bi)) { if (KT) sites.drawCanopy(KT, bi); else sites.farCanopy((x, y, z, w, h, d, yaw, k) => G.clutter.box(x, y, z, w, h, d, yaw, k, true), bi); continue; }
         if (KT) sites.dress(KT, bi); // the site kit's pieces around it (sitekits.ts)
         if (KT && kitCity.take(KT, bi)) continue; // a kit house or shop (kitcity.ts)
