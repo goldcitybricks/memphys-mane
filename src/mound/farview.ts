@@ -1,6 +1,6 @@
 // The view downtown. The Pyramid, the I-40 bridge and 100 North Main are how you know where you are on the riverfront, so from
 // Riverside, Front Street and the downtown grid they show through the haze a long way past where the rest of the
-// city fades out (Jack, 4 Dec 2026; 100 North Main added 5 Dec). Only those get the long view: their own materials read their own fog
+// city fades out (Jack, 4 Dec 2026; 100 North Main and One Commerce Square added 5 Dec). Only those get the long view: their own materials read their own fog
 // distance (LM_FOG) instead of the scene's, and main.ts pushes the camera's far plane out to reach them while you're
 // in the area. Nothing new is built and nothing streams in, so it costs no memory (phones crashed on memory before);
 // the city around you still hides them wherever a building stands in the way, the way a real one would.
