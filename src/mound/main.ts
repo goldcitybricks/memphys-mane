@@ -24,6 +24,7 @@ import { Input } from './input';
 import { PAD_HELP, Pads } from './pads';
 import { Sound } from './sound';
 import { dressMane, FACE, ITEMS, NO_WEAR, SHOP_LINE, SHOP_NAME, ShopUI, type Wear } from './wardrobe';
+import { applyMods, CUSTOM_SPOTS, CustomsUI, modCount, paintOf, SHOP as MOD_SHOP, SHOP_LINE as MOD_LINE, type ModTab, type Mods } from './customs';
 import { soundMenu } from './soundmenu';
 import { Baker, ClipRecorder, loadPrefs, savePrefs, type ClipPrefs } from './clips';
 import { ClipUI } from './clipui';
@@ -76,7 +77,7 @@ const MOUND_SAVE = 'memphys-mane:v1:mound';
 
 interface MoundSave {
   cans: number[]; bestRun: number; runs: number; bestJam: number; bestCombo: number; soaked: number; cash: number; carried: number[]; fit: string; maxHeat: number;
-  owned: string[]; home: string; clock: number; garage: Record<string, { kind: string; body: string; dmg: number; id?: string } | null>; driven: string[]; fares?: number; meterKing?: boolean;
+  owned: string[]; home: string; clock: number; garage: Record<string, { kind: string; body: string; dmg: number; id?: string; mods?: Mods } | null>; driven: string[]; fares?: number; meterKing?: boolean;
   played: number; walked: number; drove: number; rides: number; writeups: number; washes: number; earned: number;
   stunts: number[]; bestAir: number; bestJump: number; jumps: number; notes: { x: number; z: number; text: string }[]; mapHide?: string[]; goldBlue: boolean; helped: number; litter: number; tips: number;
   wear?: Wear; closet?: string[]; // what Mane has on, and the clothes he owns (wardrobe.ts)
@@ -139,6 +140,8 @@ interface Veh {
   ap?: number; apv?: number; arv?: number; airYaw?: number; airFlip?: number; airRoll?: number;
   // body panels shaken loose by crashes: the hood, the trunk lid, the driver's door (ajar and rattling, then gone)
   panels?: (Panel | null)[]; sideHits?: number;
+  // what the custom shop put on it (customs.ts): paint, finish, rims, stance, tint, neon, hydraulics
+  mods?: Mods;
 }
 // a hood or trunk lid sprung open on its hinge (or the driver's door hanging open), swinging with the ride
 interface Panel { g: THREE.Object3D; plate: THREE.Object3D; end: 0 | 1 | 2; a: number; av: number; gone: boolean; bay?: THREE.Mesh; home?: { parent: THREE.Object3D; pos: THREE.Vector3; rot: THREE.Euler } }
@@ -922,7 +925,7 @@ async function boot() {
     fps = fps * 0.95 + (1 / Math.max(dt, 0.001)) * 0.05;
     Pads.update(dt);
     Input.poll();
-    if (shopOpen) { Input.consume('menu'); Input.consume('map'); }
+    if (shopOpen || modOpen) { Input.consume('menu'); Input.consume('map'); }
     if (Input.consume('menu')) { if (paused && $('menu').style.display === 'flex') closeMenu(); else if (!paused) openMenu(); }
     if (Input.consume('map')) { if (paused && $('menu').style.display === 'flex') closeMenu(); else if (!paused) openMenu(); }
     timeScale = wheelOpen ? 0.2 : 1;
@@ -996,7 +999,7 @@ async function boot() {
     streetClock.hour = gameMin / 60;
     skyStep(dt); crowdStep(dt);
     updatePicks(dt, now); gearStep(dt);
-    heatStep(dt, now); radioStep(dt, now); washStep(dt, now); smokeStep(dt); gateStep(dt); wreckStep(dt); homeStep(); autosave(dt); fitStep(dt, now); waypointStep(dt);
+    heatStep(dt, now); radioStep(dt, now); washStep(dt, now); modStep(); smokeStep(dt); gateStep(dt); wreckStep(dt); homeStep(); autosave(dt); fitStep(dt, now); waypointStep(dt);
     if (hyd <= 0 && !dry.on) startDry();
     hud();
 
@@ -1313,7 +1316,7 @@ async function boot() {
     if (mode !== 'board') { $('trick').innerHTML = ''; $('bal').style.display = 'none'; }
     stage3cStep(dt);
     // cars sit where they were left
-    for (const v of vehicles) { const hy_ = v.model.root.userData.hopY ?? 0; v.model.root.position.set(v.x, v.y + hy_, v.z); v.model.root.rotation.set(v.pitch, v.yaw, v.roll + hy_ * 0.12, 'YXZ'); if (v.hy) liftBody(v, dt); }
+    for (const v of vehicles) { const hy_ = v.model.root.userData.hopY ?? 0; v.model.root.position.set(v.x, v.y + hy_ - (v.model.root.userData.low ?? 0), v.z); v.model.root.rotation.set(v.pitch, v.yaw, v.roll + hy_ * 0.12, 'YXZ'); if (v.hy) liftBody(v, dt); }
     if (mode === 'car') plantWheels(cur);
     slideStep(dt);
     bumperStep(dt); panelStep(dt); backStep(dt, performance.now());
@@ -2512,8 +2515,7 @@ async function boot() {
     return { ...ws, fx, fz, nx, nz, brushes, inside: false };
   });
   const PAINTS = ['#d43a3a', '#2a8a4a', '#f5c542', '#7a3ab8', '#e07030', '#1a1a22', '#e8e8ee', '#2a8ad4', '#b8b8c0', '#8e2430'];
-  function repaint(v: Veh) {
-    const c = PAINTS[Math.floor(Math.random() * PAINTS.length)];
+  function repaint(v: Veh, c = PAINTS[Math.floor(Math.random() * PAINTS.length)]) {
     const old = new THREE.Color(v.model.style.body);
     if (v.paint) v.paint.color.set(c);
     else v.model.root.traverse((o) => {
@@ -2544,7 +2546,7 @@ async function boot() {
         else if (save.cash < WASH_COST) toast(`NEED $${WASH_COST} FOR THE DELUXE`, 'RUN RIBS FOR UNCLE T OR WIN A SKATE JAM', 1800);
         else {
           save.cash -= WASH_COST; save.washes++; writeSave(save);
-          repaint(cur); repair(cur); heat.drop(heat.level);
+          repaint(cur); repair(cur); heat.drop(heat.level); if (cur.mods) { cur.mods.paint = ''; cur.mods.factory = cur.model.style.body; }
           toast('FRESH PAINT, NO HEAT', `MANE ST SUDS DELUXE · -$${WASH_COST} · THE PATROL IS LOOKING FOR A DIFFERENT CAR NOW`, 2600);
           Sound.sfx('ding', 0.6);
         }
@@ -2652,6 +2654,124 @@ async function boot() {
   window.addEventListener('pointermove', (e) => { if (shopOpen && shopDrag >= 0) { shopTurn += (e.clientX - shopDrag) * 0.012; shopDrag = e.clientX; } });
   window.addEventListener('pointerup', () => { shopDrag = -1; });
 
+  // ---------- KANDY & CHROME (customs.ts): the custom car shop. A purple bay in the curb lane with the shop's sign on
+  // the sidewalk behind it; stop the car you're in inside the bay and the menu opens: paint, finish, rims, stance,
+  // tint, neon, hydraulics, with the camera walking round the car. The work stays on the car (and in your garages).
+  const MOD_KINDS = new Set(['sedan', 'coupe', 'aether', 'boxy', 'suv', 'van', 'pickup']);
+  const moddable = (v: Veh) => MOD_KINDS.has(v.model.style.kind) && !v.home && !v.cannon && v.model.length < 6.4 && v !== bus && v !== trolley;
+  const modSign = (() => {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#140820'; g.fillRect(0, 0, 512, 128);
+    g.strokeStyle = '#b040ff'; g.lineWidth = 6; g.strokeRect(6, 6, 500, 116);
+    g.font = 'italic 900 58px ui-monospace, Menlo, monospace'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.shadowColor = '#d070ff'; g.shadowBlur = 18; g.fillStyle = '#f0d0ff'; g.fillText(MOD_SHOP, 256, 54);
+    g.shadowBlur = 0; g.font = '800 18px ui-monospace, Menlo, monospace'; g.fillStyle = '#ffc030'; g.fillText('CUSTOMS · PAINT · RIMS · NEON · HYDRAULICS', 256, 104);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+  })();
+  const modBays = (REAL && realData ? CUSTOM_SPOTS : []).flatMap((d) => {
+    const s = roadSpot(realData!, d.road, d.at[0], d.at[1]); if (!s) return [];
+    const n = sideToward(s, d.toward[0], d.toward[1]), yaw = Math.atan2(s.dx, s.dz), curb = s.w / 2 - 1.6;
+    const x = s.x + n.nx * curb, z = s.z + n.nz * curb;
+    // nobody parks in the bay
+    for (let i = vehicles.length - 1; i >= 0; i--) { const v = vehicles[i]; if (v.name === 'PARKED' && Math.hypot(v.x - x, v.z - z) < 10) { scene.remove(v.model.root); vehicles.splice(i, 1); } }
+    const bay = new THREE.Group();
+    const lineM = new THREE.MeshBasicMaterial({ color: '#c060ff' });
+    const [bw, bl] = [3.0, 6.8];
+    for (const [w, l, lx, lz] of [[bw, 0.16, 0, -bl / 2], [bw, 0.16, 0, bl / 2], [0.16, bl, -bw / 2, 0], [0.16, bl, bw / 2, 0]] as const) { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), lineM); m.rotation.x = -Math.PI / 2; m.position.set(lx, 0.07, lz); bay.add(m); }
+    const word = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.8), new THREE.MeshBasicMaterial({ map: signTexture('CUSTOMS', '#00000000', '#e0a8ff'), transparent: true, depthWrite: false }));
+    word.rotation.x = -Math.PI / 2; word.rotation.z = Math.PI / 2; word.position.y = 0.075; bay.add(word);
+    bay.position.set(x, 0, z); bay.rotation.y = yaw; scene.add(bay);
+    const ring = makeBeam('#b040ff'); ring.scale.set(0.55, 0.06, 0.55); ring.position.set(x, 0, z); scene.add(ring);
+    // the sign on two posts at the back of the sidewalk, facing the street
+    const sx = s.x + n.nx * (s.w / 2 + 1.3), sz = s.z + n.nz * (s.w / 2 + 1.3);
+    const sign = new THREE.Group();
+    const postM = new THREE.MeshStandardMaterial({ color: '#2a1840', roughness: 0.5, metalness: 0.5 });
+    for (const a of [-2.6, 2.6]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.22, 4.4, 0.22), postM); p.position.set(a, 2.2, 0); p.castShadow = true; sign.add(p); C.addCircle(sx + Math.sin(yaw) * a, sz + Math.cos(yaw) * a, 0.2); }
+    const face = new THREE.MeshStandardMaterial({ map: modSign, emissive: '#ffffff', emissiveMap: modSign, emissiveIntensity: 0.55 });
+    const board = new THREE.Mesh(new THREE.BoxGeometry(6.2, 1.55, 0.14), [postM, postM, postM, postM, face, face]); board.position.y = 4.9; board.castShadow = true; sign.add(board);
+    const tube = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.06, 0.06), new THREE.MeshBasicMaterial({ color: '#d070ff', toneMapped: false })); tube.position.set(0, 4.05, 0.1); sign.add(tube);
+    sign.position.set(sx, 0, sz); scene.add(sign);
+    sign.rotation.y = Math.atan2(-n.nx, -n.nz);
+    const tag = makeTag(`${MOD_SHOP} · STOP IN THE BAY`, '#e0a8ff'); tag.position.set(x, 2.6, z); scene.add(tag);
+    return [{ x, z, yaw, street: Math.atan2(-n.nx, -n.nz), marks: [ring, tag] as THREE.Object3D[], block: false, told: false, name: d.road }];
+  });
+  let modOpen = false, modTurn = 0, modDrag = -1, modBay: (typeof modBays)[number] | null = null;
+  // a set of mods on a car: the color through repaint (so damage still dulls it), the rest in customs.ts
+  function modCar(v: Veh, m: Mods) {
+    const c = paintOf(m);
+    if (c && c !== v.model.style.body) repaint(v, c);
+    if (v.paint) v.paint.color.copy(v.paintBase).lerp(new THREE.Color('#5a5650'), v.dmg / 260);
+    applyMods(v.model, v.paint, m, v.flat);
+    if (v.model.root.userData.hydraulics) hyOf(v); else v.hy = undefined;
+  }
+  const withFactory = (m: Mods): Mods => ({ ...m, factory: cur.mods?.factory ?? cur.model.style.body });
+  const modUI = new CustomsUI({
+    cash: () => save.cash, spend: (n) => { save.cash -= n; writeSave(save); },
+    mods: () => cur.mods ?? {},
+    setMods: (m) => { cur.mods = withFactory(m); modCar(cur, cur.mods); writeSave(save); },
+    preview: (m) => modCar(cur, withFactory(m)),
+    car: () => `ON THE LIFT: ${(cur.model.style.name ?? (cur.name === 'PARKED' || cur.name === 'YOURS' ? '' : cur.name) ?? '') || 'YOUR RIDE'}`,
+    tab: (t: ModTab) => { if (t === 'hyd' && cur.hy) { cur.hy.fv = cur.hy.rv = 0; } },
+    sfx: (n, v) => Sound.sfx(n as Parameters<typeof Sound.sfx>[0], v ?? 0.5),
+    close: () => closeMods(),
+  });
+  $('modTitle').textContent = MOD_SHOP; $('modLine').textContent = MOD_LINE;
+  function openMods(b: (typeof modBays)[number] | undefined) {
+    if (!b || modOpen || mode !== 'car') return;
+    if (heat.level) { b.block = true; toast('NOT WITH THE PATROL ON YOU', `${MOD_SHOP} WON'T OPEN THE DOOR. LOSE THE HEAT FIRST`, 1800); Sound.sfx('whiff', 0.4); return; }
+    if (wheelOpen) closeWheel(false);
+    cur.mods ??= {}; cur.mods.factory ??= cur.model.style.body; // its own color, for FACTORY
+    modOpen = true; modBay = b; paused = true; Input.resetStick(); Sound.engine(false); Sound.siren(0);
+    // up on the lift: square in the bay, facing whichever way it came in
+    const back = Math.cos(cur.yaw - b.yaw) < 0;
+    cur.x = b.x; cur.z = b.z; cur.yaw = b.yaw + (back ? Math.PI : 0); cur.v = 0; cur.lat = 0; cur.roll = cur.pitch = 0;
+    modTurn = Math.asin(Math.max(-1, Math.min(1, Math.atan2(Math.sin(cur.yaw + 0.8 - b.street), Math.cos(cur.yaw + 0.8 - b.street)) / 1.25)));
+    $('hud').style.visibility = 'hidden'; b.marks.forEach((o) => (o.visible = false));
+    modUI.show();
+  }
+  function closeMods() {
+    if (!modOpen) return;
+    modOpen = false; paused = false; camera.clearViewOffset();
+    $('hud').style.visibility = ''; modBay?.marks.forEach((o) => (o.visible = true)); if (modBay) modBay.block = true;
+    camYaw = cur.yaw + Math.PI; camPitch = 0.28; Input.clearPressed(); Input.resetStick();
+    const n = modCount(cur.mods);
+    toast(n ? 'FRESH OFF THE LIFT' : MOD_SHOP, n ? 'PARK IT IN A GARAGE BAY AT HOME TO KEEP IT' : 'COME BACK WHEN YOU WANT A NEW LOOK', 2000);
+  }
+  function modStep() {
+    if (modOpen || paused) return;
+    for (const b of modBays) {
+      const d = mode === 'car' ? Math.hypot(cur.x - b.x, cur.z - b.z) : 99;
+      if (d > 6) { b.block = false; b.told = false; continue; }
+      if (d > 3.2 || b.block) continue;
+      if (!moddable(cur)) { if (!b.told) { b.told = true; toast(MOD_SHOP, 'CARS AND TRUCKS ONLY. BRING ONE BY.', 1800); } continue; }
+      if (Math.abs(cur.v) > 1.2) { if (!b.told) { b.told = true; toast(MOD_SHOP, 'STOP IN THE BAY TO PULL IN', 1400); } continue; }
+      openMods(b);
+    }
+  }
+  // the camera walks slowly round the car, which sits on the right of the screen (under the menu on a phone)
+  function modCam() {
+    const v = cur, root = v.model.root, low = root.userData.low ?? 0;
+    if (modDrag < 0) modTurn += 0.006;
+    root.position.set(v.x, v.y - low, v.z); root.rotation.set(0, v.yaw, 0, 'YXZ');
+    if (v.hy) {
+      // the hydraulics tab: it works the pumps for you, nose then tail
+      const t = performance.now() / 1000, on = modUI.tab === 'hyd';
+      v.hy.f = on ? Math.max(0, Math.sin(t * 2.6)) * 0.5 : 0; v.hy.r = on ? Math.max(0, Math.sin(t * 2.6 - 1.4)) * 0.5 : 0; v.hy.fv = v.hy.rv = 0;
+      liftBody(v, 0);
+    }
+    const w = innerWidth, h = innerHeight, portrait = w < 700 && h > w;
+    // from the street side only (the shop's sign stands on the sidewalk): it swings from one corner to the other
+    const a = (modBay?.street ?? v.yaw) + Math.sin(modTurn) * 1.25, d = Math.max(5.4, v.model.length * 1.2) * (portrait ? 1.45 : 1);
+    const lowShot = modUI.tab === 'rim' || modUI.tab === 'low' || modUI.tab === 'neon';
+    camera.position.set(v.x + Math.sin(a) * d, v.y + (lowShot ? 0.75 : 1.8), v.z + Math.cos(a) * d);
+    camera.lookAt(v.x, v.y + (lowShot ? 0.45 : 0.7), v.z);
+    if (portrait) camera.setViewOffset(w, h, 0, h * 0.2, w, h); else camera.setViewOffset(w, h, -Math.min(0.25 * w, 330), 0, w, h);
+  }
+  renderer.domElement.addEventListener('pointerdown', (e) => { if (modOpen) modDrag = e.clientX; });
+  window.addEventListener('pointermove', (e) => { if (modOpen && modDrag >= 0) { modTurn += (e.clientX - modDrag) * 0.006; modDrag = e.clientX; } });
+  window.addEventListener('pointerup', () => { modDrag = -1; });
+
   // ---------- the full-city map (pause menu) and the waypoint
   let waypoint: { x: number; z: number } | null = null;
   const wpBeam = makeBeam('#fff1a8'); wpBeam.visible = false; scene.add(wpBeam);
@@ -2675,7 +2795,7 @@ async function boot() {
   $('zIn').addEventListener('click', () => bigmap.setZoom(bigmap.zoom * 1.5));
   $('zOut').addEventListener('click', () => bigmap.setZoom(bigmap.zoom / 1.5));
   $('zMe').addEventListener('click', () => { const a = actorPos(); if (bigmap.zoom < 2) bigmap.zoom = 2.5; bigmap.center(a.x, a.z); bigmap.draw(); });
-  const LEGEND: [string, string, string][] = [['#fff1a8', '', 'YOU'], ['#d43a3a', 'T', "UNCLE T'S PIT"], ['#b07cff', 'S', 'SKATE JAM'], ['#5ca0ff', 'B', 'BIG BLUE'], ['#5ce1ff', 'M', 'MEMPHYS MACHINE'], ['#ffffff', '+', 'BLASTER'], ['#3a7ae0', 'W', 'CAR WASH'], ['#ff8ad8', 'F', 'FRESH FIT'], ['#3ae07a', 'H', 'HOME'], ['#9fe0ff', '$', 'FOR SALE'], ['#ff7a1a', '^', 'STUNT SPOT'], ['#ff5a1a', '!', 'CALL FOR HELP'], ['#b8e05a', '!', 'LITTERBUG'], ['#c8202a', '9', 'ENGINE 9'], ['#1c9f98', 'L', 'CITY LOOP BUS'], ['#2a6a3a', '~', 'MUD ISLAND LAUNCH'], ['#ff2a2a', '', 'PATROL'], ['#7fe6ff', 'G', 'SPLASHGATE · LOSES THE HEAT'], ['#ff3a2a', '!', 'MAYHEM'], ['#3ae0a0', 'C', 'GAMESOVER CARDS'], ['#e8c070', '', 'HISTORICAL MARKER'], ...(MURALS_ON ? [['#ff6ad5', '', 'MURAL'] as [string, string, string]] : []), ['#6a6a72', '', 'FOUND']];
+  const LEGEND: [string, string, string][] = [['#fff1a8', '', 'YOU'], ['#d43a3a', 'T', "UNCLE T'S PIT"], ['#b07cff', 'S', 'SKATE JAM'], ['#5ca0ff', 'B', 'BIG BLUE'], ['#5ce1ff', 'M', 'MEMPHYS MACHINE'], ['#ffffff', '+', 'BLASTER'], ['#3a7ae0', 'W', 'CAR WASH'], ['#b040ff', 'K', MOD_SHOP], ['#ff8ad8', 'F', 'FRESH FIT'], ['#3ae07a', 'H', 'HOME'], ['#9fe0ff', '$', 'FOR SALE'], ['#ff7a1a', '^', 'STUNT SPOT'], ['#ff5a1a', '!', 'CALL FOR HELP'], ['#b8e05a', '!', 'LITTERBUG'], ['#c8202a', '9', 'ENGINE 9'], ['#1c9f98', 'L', 'CITY LOOP BUS'], ['#2a6a3a', '~', 'MUD ISLAND LAUNCH'], ['#ff2a2a', '', 'PATROL'], ['#7fe6ff', 'G', 'SPLASHGATE · LOSES THE HEAT'], ['#ff3a2a', '!', 'MAYHEM'], ['#3ae0a0', 'C', 'GAMESOVER CARDS'], ['#e8c070', '', 'HISTORICAL MARKER'], ...(MURALS_ON ? [['#ff6ad5', '', 'MURAL'] as [string, string, string]] : []), ['#6a6a72', '', 'FOUND']];
   // category toggles on the big map, saved
   function mapCats() {
     const hide = save.mapHide ?? [];
@@ -2693,6 +2813,7 @@ async function boot() {
     if (places) out.push({ x: world.pitCounter.x, z: world.pitCounter.z, color: '#d43a3a', letter: 'T', r: 8 });
     if (places) out.push({ x: JAM_SPOT.x, z: JAM_SPOT.z, color: '#b07cff', letter: 'S', r: 8 });
     if (places) for (const w of washes) out.push({ x: w.x, z: w.z, color: '#3a7ae0', letter: 'W', r: 7 });
+    if (places) for (const b of modBays) out.push({ x: b.x, z: b.z, color: '#b040ff', letter: 'K', r: 7 });
     if (places) for (const h of homes) out.push({ x: h.door.x, z: h.door.z, color: save.owned.includes(h.id) ? '#3ae07a' : '#9fe0ff', letter: save.owned.includes(h.id) ? 'H' : '$', r: 8 });
     if (places) for (const f of fits) out.push({ x: f.x, z: f.z, color: '#ff8ad8', letter: 'F', r: 6 });
     if (places && shop) out.push({ x: shop.x, z: shop.z, color: '#f5c542', letter: 'C', r: 7 });
@@ -4317,6 +4438,7 @@ async function boot() {
     const kind = (['sedan', 'coupe', 'aether', 'van', 'boxy', 'suv', 'pickup'] as const).includes(g.kind as never) ? g.kind as CarStyle['kind'] : 'sedan';
     const gs = g.id ? ROSTER.find((r) => r.id === g.id && r.built && r.make) : undefined;
     const v = addVeh(gs ? makeVehicle({ ...styleOf(gs), body: g.body }) : optimizeCar(makeCar({ body: g.body, kind })), h.bay.x, h.bay.z, bayYaw(h.bay), 'YOURS');
+    if (g.mods) { v.mods = { ...g.mods }; modCar(v, v.mods); } // the custom shop's work comes back with it
     if (g.dmg && v.paint) { v.dmg = Math.min(99, g.dmg); v.paint.color.copy(v.paintBase).lerp(new THREE.Color('#5a5650'), v.dmg / 260); }
     h.stored = v;
   }
@@ -4329,7 +4451,7 @@ async function boot() {
       const inBay = vehicles.find((v) => !v.home && !(mode === 'car' && v === cur) && Math.abs(v.v) < 0.5 && Math.abs((v.x - h.bay.x) * bfx + (v.z - h.bay.z) * bfz) < 3.4 && Math.abs((v.x - h.bay.x) * bfz - (v.z - h.bay.z) * bfx) < 1.8) ?? null;
       if (inBay !== h.stored) {
         h.stored = inBay;
-        save.garage[h.id] = inBay ? { kind: inBay.model.style.kind, body: inBay.model.style.body, dmg: Math.round(inBay.dmg), id: inBay.model.style.id } : null;
+        save.garage[h.id] = inBay ? { kind: inBay.model.style.kind, body: inBay.model.style.body, dmg: Math.round(inBay.dmg), id: inBay.model.style.id, ...(modCount(inBay.mods) ? { mods: inBay.mods } : {}) } : null;
         writeSave(save);
         if (inBay) { inBay.taken = 0; inBay.name = 'YOURS'; toast('STORED IN THE GARAGE', `IT'LL BE HERE NEXT TIME · ${h.name}`, 1800); Sound.sfx('clang', 0.4, 0.7); }
       }
@@ -6831,7 +6953,7 @@ async function boot() {
     v.model.wheels.forEach((w, i) => {
       const flatK = i === v.flat ? 0.72 : 1;
       const by = (w.userData.by as number | undefined) ?? (w.userData.by = w.position.y / flatK);
-      w.position.y = by * flatK - w.position.x * sr + w.position.z * sp;
+      w.position.y = by * flatK - w.position.x * sr + w.position.z * sp - (v.hy ? (w.position.z > 0 ? v.hy.f : v.hy.r) : 0); // (the hydraulics lift the body, not the wheels)
     });
   }
 
@@ -7177,6 +7299,7 @@ async function boot() {
   function render(now: number) {
     // ?dev: a fixed camera around Mane (yaw from his facing, distance, height, look-at height)
     if (shopOpen) shopCam();
+    else if (modOpen) modCam();
     else if (devCam) { const [yo, d, h, ly] = devCam, a2 = P.yaw + yo; camera.position.set(P.x + Math.sin(a2) * d, P.y + h, P.z + Math.cos(a2) * d); camera.lookAt(P.x, P.y + ly, P.z); }
     const a = actorPos();
     // the sun's shadow box follows the action (snapped to texels so shadows don't shimmer)
@@ -7270,7 +7393,7 @@ async function boot() {
     get thrown() { return thrown.length; }, get dropped() { return dropped.length; }, get scope() { return scope; }, get lock() { return lockOn; },
     enterCar: () => enterCar(blue), radio, enterVeh: (v: Veh) => enterCar(v), exitCar, startRun, startJam, boardOn, boardOff, takeRide, camera, renderer, scene,
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },
-    heat, addHeat, washes, fits, shop, openShop, closeShop, putOn, get shopOpen() { return shopOpen; }, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; }, get timeScale() { return timeScale; }, get stuntSlow() { return stuntSlow(); },
+    heat, addHeat, washes, fits, shop, openShop, closeShop, modBays, openMods: (b = 0) => openMods(modBays[b]), closeMods: () => modUI.close(), get modOpen() { return modOpen; }, modCar: (v: Veh, m: Mods) => { v.mods = { ...m }; modCar(v, v.mods); }, modUI: () => modUI, rosterVeh: (id: string, x: number, z: number, yaw: number) => rosterVeh(id, x, z, yaw), putOn, get shopOpen() { return shopOpen; }, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; }, get timeScale() { return timeScale; }, get stuntSlow() { return stuntSlow(); },
     get idleT() { return idleT; }, set idleT(v: number) { idleT = v; },
     mane, takeBridge, runOver, get downT() { return downT; }, liftOf, get jack() { return jack; }, backOdds: (k: number) => { dev_.backOdds = k; }, get back() { return back; }, get cur() { return mode === 'car' ? cur : null; },
     get trains() { return trains; }, startBust, takeCruiser: (u: Unit) => takeCruiser(u), get bust() { return bust; }, get swimming() { return swimming; },

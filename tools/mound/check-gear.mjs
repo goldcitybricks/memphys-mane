@@ -17,7 +17,7 @@ async function run(tag, ctxOpts) {
   await page.waitForFunction(() => window.__mound && window.__dev, null, { timeout: 240000 });
   await page.evaluate(() => document.getElementById('go')?.click());
   await page.waitForTimeout(2500);
-  const shot = async (name) => { await page.waitForTimeout(300); await page.screenshot({ path: `${dir}/${tag}-${name}.png` }); };
+  const shot = async (name) => { await page.waitForTimeout(300); await page.screenshot({ path: `${dir}/${tag}-${name}.png`, timeout: 120000 }); };
   await page.evaluate(() => { window.__dev.clock(13); window.__dev.freeze(true); window.__mound.save.cash = 5000; });
 
   // the wheel: everything carried, the HEAVY slot cycled to the FLOOD STAGE

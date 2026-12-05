@@ -245,6 +245,35 @@
     #shopKeys { color: #8aa; font-size: 10px; } body.touch #shopKeys { display: none; }
     @media (max-height: 500px) { #shopHead h2 { font-size: 18px; } #shopHead small { display: none; } #shopGrid { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 5px; } #shopBox .shopItem span { font-size: 11px; } #shopBox .shopTab { padding: 4px 8px; font-size: 11px; } #shopBtns button { padding: 5px 10px; font-size: 12px; } #shopName { font-size: 15px; } #shopKeys { display: none; } }
     @media (max-width: 700px) and (orientation: portrait) { #shopBox { width: 100vw; top: 42vh; background: rgba(7,10,28,0.95); padding-right: 14px; } }
+    /* KANDY & CHROME (customs.ts): the same slide-in panel as the clothier, purple trim, swatch tiles */
+    #modBox { position: fixed; left: 0; top: 0; bottom: 0; width: min(54vw, 660px); display: none; flex-direction: column; gap: 8px; box-sizing: border-box; padding: max(12px, env(safe-area-inset-top)) 40px max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left)); background: linear-gradient(90deg, rgba(14,6,30,0.96) 70%, rgba(14,6,30,0.0)); color: #fff; font: var(--font); text-transform: uppercase; z-index: 19; }
+    #modHead { display: flex; align-items: baseline; gap: 10px; }
+    #modHead h2 { margin: 0; color: #e0a8ff; font-size: 24px; font-style: italic; letter-spacing: 1px; text-shadow: 2px 2px 0 #000, 0 0 12px #b040ff; }
+    #modHead small { color: var(--cream); font-size: 10px; flex: 1; opacity: 0.8; }
+    #modCash { color: var(--goldHi); font-size: 20px; text-shadow: 2px 2px 0 #000; }
+    #modCar { color: #cde; font-size: 11px; }
+    #modTabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    #modBox button { font: 800 13px ui-monospace, Menlo, monospace; text-transform: uppercase; cursor: pointer; pointer-events: auto; }
+    #modBox .modTab { color: #dcd; background: rgba(36,16,62,0.9); border: 2px solid #6a3a9a; border-radius: 8px; padding: 6px 11px; }
+    #modBox .modTab.has { border-color: #e0a8ff; }
+    #modBox .modTab.on { background: #b040ff; color: #fff; border-color: #e0a8ff; }
+    #modGrid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; align-content: start; padding: 4px; touch-action: pan-y; }
+    #modBox .modItem { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 4px 0; border: 3px solid #3a2a54; border-radius: 6px; background: radial-gradient(circle at 50% 35%, #3a2a5a, #120a20); color: #fff; overflow: hidden; }
+    #modBox .modItem i { flex-shrink: 0; width: 46px; height: 46px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.5); box-shadow: inset -6px -8px 14px rgba(0,0,0,0.45), inset 5px 6px 10px rgba(255,255,255,0.35); }
+    #modBox .modItem b { font-size: 11px; line-height: 1.1; min-height: 24px; display: flex; align-items: center; text-align: center; }
+    #modBox .modItem span { align-self: stretch; background: rgba(0,0,0,0.72); color: #7dff8a; font-size: 12px; padding: 2px 0; }
+    #modBox .modItem span.own { color: #cde; } #modBox .modItem span.poor { color: #ff8a7a; }
+    #modBox .modItem.on span { color: #fff; background: #b040ff; }
+    #modBox .modItem.sel { border-color: #fff; box-shadow: 0 0 0 2px #b040ff; }
+    #modName { color: #e0a8ff; font-size: 18px; font-style: italic; text-shadow: 2px 2px 0 #000; }
+    #modBlurb { color: var(--cream); font-size: 11px; min-height: 14px; }
+    #modBtns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    #modBtns button { color: #e0a8ff; background: rgba(14,6,30,0.8); border: 3px solid #b040ff; padding: 8px 14px; }
+    #modBox #modAct { background: #b040ff; color: #fff; min-width: 140px; } #modBox #modAct.poor { background: #5a4a3a; border-color: #8a6a4a; color: #ffd0c0; }
+    #modMsg { color: #7dff8a; font-size: 12px; opacity: 0; transition: opacity 0.3s; text-shadow: 1px 1px 0 #000; }
+    #modKeys { color: #a9a; font-size: 10px; } body.touch #modKeys { display: none; }
+    @media (max-height: 500px) { #modHead h2 { font-size: 18px; } #modHead small, #modCar { display: none; } #modGrid { grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 5px; } #modBox .modItem { padding-top: 5px; } #modBox .modItem i { width: 30px; height: 30px; } #modBox .modItem b { font-size: 10px; min-height: 22px; } #modBox .modItem span { font-size: 11px; } #modBox .modTab { padding: 4px 7px; font-size: 11px; } #modBtns button { padding: 5px 10px; font-size: 12px; } #modName { font-size: 15px; } #modKeys { display: none; } }
+    @media (max-width: 700px) and (orientation: portrait) { #modBox { width: 100vw; top: 46vh; background: rgba(14,6,30,0.95); padding-right: 14px; } }
     .overlay { position: fixed; inset: 0; background: rgba(7,10,28,0.92); color: #fff; font: var(--font); display: none; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 20px; text-transform: uppercase; z-index: 20; }
     .overlay h1 { color: var(--goldHi); font-size: 28px; margin: 0; font-style: italic; }
     .overlay p { color: var(--cream); max-width: 560px; margin: 0; font-size: 12px; line-height: 1.6; }
@@ -449,6 +478,15 @@
     <div id="shopName"></div><div id="shopBlurb"></div>
     <div id="shopBtns"><button id="shopAct"></button><button id="shopOff"></button><button id="shopLeave">LEAVE</button><span id="shopMsg"></span></div>
     <div id="shopKeys">ARROWS PICK · ENTER BUY / WEAR · Q / C CHANGE AISLE · X TAKE OFF · ESC LEAVE · DRAG TO TURN MANE</div>
+  </div>
+  <div id="modBox">
+    <div id="modHead"><h2 id="modTitle"></h2><small id="modLine"></small><span id="modCash"></span></div>
+    <div id="modCar"></div>
+    <div id="modTabs"></div>
+    <div id="modGrid"></div>
+    <div id="modName"></div><div id="modBlurb"></div>
+    <div id="modBtns"><button id="modAct"></button><button id="modLeave">DRIVE OUT</button><span id="modMsg"></span></div>
+    <div id="modKeys">ARROWS PICK · ENTER BUY · Q / C CHANGE TAB · ESC DRIVE OUT · DRAG TO WALK ROUND THE CAR</div>
   </div>
   <div id="fade"></div>
   <div id="rotate"><div class="phone"></div><div>TURN YOUR PHONE SIDEWAYS<br />YOU THIRSTY MANE?</div></div>
