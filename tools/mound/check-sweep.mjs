@@ -235,6 +235,44 @@ const bentRoofs = await page.evaluate(() => {
   }
   return { tried, bent: out };
 });
+// facades keep their own scale on a slope: on the rigid building meshes near the sloped blocks (and the Front St bluff
+// over Riverside), how fast a wall's picture climbs per meter up (dv/dy) is one of that mesh's few facade scales on
+// every upright triangle. Wall feet stretched down to the low ground pulled the bottom windows tall and the rows wavy
+// (Jack, 5 Dec 2026: 24% of the wall pieces were off; level walls are all on a scale)
+const facades = await page.evaluate(() => {
+  const d = window.__dev, m = window.__mound, out = []; let tried = 0, bad = 0;
+  for (const [x, z] of [[-3575, -1280], [-4852, -983], [-3808, -1234], [-2920, 1478], [-5072, -1433], [-5068, -1573]]) {
+    d.tp(x, z); for (let i = 0; i < 40; i++) d.stream(x, z);
+    m.scene.traverse((o) => {
+      if (!o.isMesh || !o.userData.rigid) return;
+      const P = o.geometry.attributes.position?.array, U = o.geometry.attributes.uv?.array; if (!P || !U) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      if (!mats.some((mt) => mt.map && mt.map.wrapT === 1000)) return; // repeating facades only (not atlas cells)
+      const ix = o.geometry.index?.array, n = ix ? ix.length : P.length / 3, g = [];
+      for (let t = 0; t + 2 < n; t += 3) {
+        const a = ix ? ix[t] : t, b = ix ? ix[t + 1] : t + 1, c = ix ? ix[t + 2] : t + 2;
+        if (Math.hypot(P[a * 3] - x, P[a * 3 + 2] - z) > 150) continue;
+        const ux = P[b * 3] - P[a * 3], uy = P[b * 3 + 1] - P[a * 3 + 1], uz = P[b * 3 + 2] - P[a * 3 + 2];
+        const wx = P[c * 3] - P[a * 3], wy = P[c * 3 + 1] - P[a * 3 + 1], wz = P[c * 3 + 2] - P[a * 3 + 2];
+        const ny = uz * wx - ux * wz, nl = Math.hypot(uy * wz - uz * wy, ny, ux * wy - uy * wx);
+        if (nl < 1e-4 || Math.abs(ny / nl) > 0.05) continue; // upright only
+        // v = v0 + s*h + k*y over the triangle (h = meters along the wall): k is the facade's scale up the wall
+        const hx = Math.abs(ux) + Math.abs(uz) > Math.abs(wx) + Math.abs(wz) ? [ux, uz] : [wx, wz], hl = Math.hypot(hx[0], hx[1]) || 1;
+        const hu = (ux * hx[0] + uz * hx[1]) / hl, hw = (wx * hx[0] + wz * hx[1]) / hl, det = hu * wy - hw * uy;
+        if (Math.abs(det) < 0.05) continue;
+        const k = (hu * (U[c * 2 + 1] - U[a * 2 + 1]) - hw * (U[b * 2 + 1] - U[a * 2 + 1])) / det;
+        if (Math.abs(k) > 1e-6) g.push(Math.abs(k));
+      }
+      if (g.length < 6) return;
+      // the mesh's scales: any value shared by 5% of its pieces (one mesh can carry a few facades)
+      const hist = new Map(); for (const k of g) { const r = +k.toPrecision(3); hist.set(r, (hist.get(r) || 0) + 1); }
+      const sc = [...hist].filter(([, c]) => c >= g.length * 0.05).map(([v]) => v);
+      let nb = 0; for (const k of g) { tried++; if (!sc.some((v) => Math.abs(k - v) < v * 0.03)) { bad++; nb++; } }
+      if (nb > g.length * 0.05 && out.length < 8) { const c = o.geometry.boundingSphere?.center; out.push(`${Math.round(c?.x)},${Math.round(c?.z)} (${nb}/${g.length})`); }
+    });
+  }
+  return { tried, bad, out };
+});
 // what's drawn faces the way it's going: police units (set by `rotation.y` alone) at headings all the way round, held
 // still, and the angle each one is drawn at, read at the draw itself, every frame for a few frames. The ground tilt
 // handed their rotation back flipped and every other frame drew a unit facing 180 - yaw (the cruisers flicking around
@@ -341,6 +379,8 @@ console.log(`trolley tracks checked from above: ${buriedTrack.tried} spots, ${bu
 if (buriedTrack.buried.length) fails.push(['track', buriedTrack.buried]);
 console.log(`roofs on sloped blocks: ${bentRoofs.tried} checked, ${bentRoofs.bent.length ? `bent with the ground at ${bentRoofs.bent.join(' ')}` : 'all level'}`);
 if (!bentRoofs.tried || bentRoofs.bent.length > Math.max(2, bentRoofs.tried * 0.1)) fails.push(['roofs', bentRoofs.bent.length ? bentRoofs.bent : ['no building meshes marked rigid']]);
+console.log(`facades on sloped blocks: ${facades.bad} of ${facades.tried} wall pieces off their facade's scale${facades.out.length ? ` (${facades.out.join(' ')})` : ''}`);
+if (!facades.tried || facades.bad > facades.tried * 0.01) fails.push(['facades', facades.out.length ? facades.out : [`${facades.bad} of ${facades.tried} stretched`]]);
 console.log(`police units drawn facing their heading: ${drawnYaw.units} units x 8 headings over ${drawnYaw.frames} frames, worst ${drawnYaw.worst} rad off${drawnYaw.bad.length ? ` (${drawnYaw.bad.join(', ')})` : ''}`);
 if (!drawnYaw.units || drawnYaw.frames < 2 || drawnYaw.worst > 0.05) fails.push(['drawn', drawnYaw.bad.length ? drawnYaw.bad : [`units ${drawnYaw.units} frames ${drawnYaw.frames}`]]);
 console.log(`freight trains: ${trainClash.spawned} spawned, ${trainClash.pairs} close car pairs, ${trainClash.overlap} running through each other${trainClash.ex.length ? ` at ${trainClash.ex.map((e) => e.join(',')).join(' ')}` : ''}`);
