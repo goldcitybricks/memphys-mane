@@ -2536,6 +2536,7 @@ async function boot() {
           else { save.cash -= WASH_COST; writeSave(save); repair(cur); toast('GOOD AS NEW', `MANE ST SUDS DELUXE · DENTS OUT, TIRES AIRED UP · -$${WASH_COST}`, 2200); Sound.sfx('ding', 0.6); }
         }
         else if (heat.units.some((u) => !u.leave && Math.hypot(u.x - a.x, u.z - a.z) < 30)) toast('THEY SAW YOU PULL IN!', 'LOSE THE PATROL FIRST, THEN COME BACK', 1800);
+        else if (heat.spotted) toast('METRO AIR SAW YOU PULL IN!', 'GET OUT OF THE HELICOPTER\'S LIGHT FIRST, THEN COME BACK', 1800);
         else if (save.cash < WASH_COST) toast(`NEED $${WASH_COST} FOR THE DELUXE`, 'RUN RIBS FOR UNCLE T OR WIN A SKATE JAM', 1800);
         else {
           save.cash -= WASH_COST; save.washes++; writeSave(save);
@@ -3142,7 +3143,7 @@ async function boot() {
   const sky = {
     jet: null as THREE.Group | null, jetT: 25 + Math.random() * 30, jv: { x: 0, z: 0 }, jetPassed: false,
     news: makeHeli('news'), newsA: 0, newsC: { x: 0, z: 0 },
-    air: makeHeli('police'), airA: 0, airOn: 0,
+    air: makeHeli('police'), airA: 0, airOn: 0, airLost: 0,
     beam: null as THREE.Mesh | null,
   };
   {
@@ -3156,6 +3157,8 @@ async function boot() {
   type SkyHeli = { g: THREE.Group; name: string; hp: number; down: boolean; vy: number; wreckT: number; back: number; px: number; py: number; pz: number; vx: number; vyy: number; vz: number; smokeT: number; bump: number; heatAt: number; said: number; dead?: boolean };
   const skyHeli = (g: THREE.Group, name: string): SkyHeli => ({ g, name, hp: 100, down: false, vy: 0, wreckT: 0, back: 0, px: g.position.x, py: g.position.y, pz: g.position.z, vx: 0, vyy: 0, vz: 0, smokeT: 0, bump: 0, heatAt: -1e9, said: -1e9 });
   const SKY_H = [skyHeli(sky.news, 'CHANNEL SEVEN'), skyHeli(sky.air, 'METRO AIR')];
+  // how fast Metro Air can follow you (m/s) at each heat level: a fast car on a long street gets out of its light
+  const AIR_TOP = [0, 0, 0, 0, 24, 28, 33];
   const skyPuff = (x: number, y: number, z: number, dark: boolean) => {
     const p = puffs[puffI++ % puffs.length]; p.s.position.set(x, y, z);
     (p.s.material as THREE.SpriteMaterial).color.set(dark ? '#3a3632' : '#e4e0da');
@@ -3277,19 +3280,28 @@ async function boot() {
       sky.news.rotation.y = sky.newsA + Math.PI / 2; sky.news.rotation.z = -0.12;
       spinHeli(sky.news, dt, now);
     }
-    // Metro Air: heat 4 and up. It flies in from out of town and keeps its light on you
+    // Metro Air: heat 4 and up. It flies in from out of town and keeps its light on you. While the light's on you
+    // (it's over you, within 40 m) you're seen: the stars don't cool off and the car wash won't take you. It flies no
+    // faster than AIR_TOP for the heat level, so a fast car down a long street can outrun it, and soaking its engine
+    // (skyWet) takes it out of the sky for a while
     const want = heat.level >= 4 && !airS.down && !airS.dead;
+    const had = heat.spotted;
+    heat.spotted = false;
     if (airS.down || airS.dead) return;
-    if (want && !sky.air.visible) { sky.air.visible = true; sky.air.position.set(a.x + 400, 60, a.z + 400); toast('METRO AIR', 'THE PATROL HELICOPTER IS UP', 1600); }
+    if (want && !sky.air.visible) { sky.air.visible = true; sky.air.position.set(a.x + 400, 60, a.z + 400); toast('METRO AIR', 'THE PATROL HELICOPTER IS UP · OUTRUN ITS LIGHT OR SOAK IT DOWN', 2000); }
     if (sky.air.visible) {
       sky.airA += dt * 0.35;
       const tx = want ? a.x + Math.sin(sky.airA) * 22 : a.x + 900, tz = want ? a.z + Math.cos(sky.airA) * 22 : a.z + 900;
       const q = sky.air.position, kk = Math.min(1, dt * (want ? 0.7 : 0.25));
-      q.x += (tx - q.x) * kk; q.z += (tz - q.z) * kk; q.y += ((alt > 8 ? Math.max(30, alt + 10) : 48) - q.y) * kk;
-      sky.air.rotation.y = Math.atan2(a.x - q.x, a.z - q.z); sky.air.rotation.x = 0.1;
+      const top = want ? AIR_TOP[Math.min(6, heat.level)] : 60, mx = (tx - q.x) * kk, mz = (tz - q.z) * kk, m = Math.hypot(mx, mz), cap = top * dt;
+      q.x += m > cap ? (mx / m) * cap : mx; q.z += m > cap ? (mz / m) * cap : mz; q.y += ((alt > 8 ? Math.max(30, alt + 10) : 48) - q.y) * kk;
+      sky.air.rotation.y = Math.atan2(a.x - q.x, a.z - q.z); sky.air.rotation.x = 0.1 + Math.min(0.25, m / Math.max(dt, 1e-3) / 120);
       spinHeli(sky.air, dt, now);
-      const b = sky.beam!, close = Math.hypot(q.x - a.x, q.z - a.z) < 80;
+      const b = sky.beam!, close = Math.hypot(q.x - a.x, q.z - a.z) < 40;
       b.visible = want && close;
+      heat.spotted = b.visible;
+      if (heat.spotted && !had && now > sky.airOn) { sky.airOn = now + 15000; toast('EYES IN THE SKY', 'METRO AIR HAS ITS LIGHT ON YOU', 1300); }
+      else if (had && !heat.spotted && want && now > sky.airLost) { sky.airLost = now + 8000; toast('OUT OF THE LIGHT', 'METRO AIR LOST YOU. KEEP GOING', 1300); }
       if (b.visible) {
         // the searchlight: from the helicopter's belly down onto you
         const top = new THREE.Vector3(q.x, q.y - 1.4, q.z), bot = new THREE.Vector3(a.x, 0, a.z), len = top.distanceTo(bot);
@@ -6353,7 +6365,7 @@ async function boot() {
       }
     }
     // spike strips at the roadblocks
-    for (const st of heat.strips) if (car.flat < 0 && Math.abs(car.x - st.x) < st.hx + 1 && Math.abs(car.z - st.z) < st.hz + 1) flatTire(car, 0);
+    if (car.flat < 0 && heat.strips.length && heat.onStrip(car.x, car.z, 1)) flatTire(car, 0);
     // tire squeal: sliding sideways, locking up under hard braking, or lighting them up off the line
     const slip = car.air || boat ? 0 : Math.max(
       (Math.abs(car.lat) - 2.2) / 9,

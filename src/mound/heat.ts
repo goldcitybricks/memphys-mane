@@ -146,8 +146,9 @@ export class Heat {
   units: Unit[] = [];
   // officers on foot with no car to go back to (theirs got taken): they chase until they lose you
   strays: Officer[] = [];
-  strips: { x: number; z: number; hx: number; hz: number; mesh: THREE.Object3D; born: number }[] = [];
+  strips: { x: number; z: number; hx: number; hz: number; yaw: number; mesh: THREE.Object3D; born: number }[] = [];
   unseen = 0; // seconds since a unit last had eyes on you
+  spotted = false; // Metro Air has its light on you (set from main.ts each frame): seen, whatever's on the ground
   seen = false;
   caught = 0;
   private spawnT = 0;
@@ -166,7 +167,7 @@ export class Heat {
     let lv = this.level;
     while (lv < HEAT_MAX && this.pts >= NEED[lv + 1]) lv++;
     const up = lv > this.level;
-    if (up) { this.level = lv; this.unseen = 0; this.spawnT = Math.min(this.spawnT, 1.5); }
+    if (up) { this.level = lv; this.unseen = 0; this.spawnT = Math.min(this.spawnT, 1.5); if (lv >= 4) this.blockT = Math.min(this.blockT, 4); }
     return up ? lv : 0;
   }
   drop(n: number) {
@@ -259,32 +260,63 @@ export class Heat {
     }
   }
 
-  // two patrol cars parked across the street you're driving down, a block or so ahead
+  // a roadblock across the street you're driving down, a block or so ahead: patrol cars parked nose to tail across it
+  // (a Shield Van in the middle from heat 5, a Hydro Guard tanker at 6: they hose you as you come up) and a spike strip
+  // across the lanes just before it. On the real map the spot is found down the street you're on, straight on through
+  // the junctions (realtraffic.ts blockAhead); on the old map along the grid street
   private roadblock(s: Suspect) {
-    if (this.nav) return; // the real streets run every which way: no roadblocks there yet
-    const { road, d } = nearestRoad(s.x, s.z);
-    if (d > road.w / 2 + 2) return;
-    const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
-    const dir = road.axis === 'x' ? Math.sign(fx) : Math.sign(fz);
-    if (Math.abs(road.axis === 'x' ? fx : fz) < 0.8 || !dir) return;
-    const t = along(road, s.x, s.z) + dir * 85;
-    if (t < road.a + 10 || t > road.b - 10) return;
-    for (const off of [-road.w / 4, road.w / 4]) {
+    let spot: { x: number; z: number; dx: number; dz: number; w: number } | null = null;
+    if (this.nav) {
+      if (!this.nav.blockAhead) return;
+      spot = this.nav.blockAhead(s.x, s.z, s.yaw, 95);
+      // a winding street can bring it round to right beside you: only one well up the road ahead
+      if (spot && (Math.hypot(spot.x - s.x, spot.z - s.z) < 55 || (spot.x - s.x) * Math.sin(s.yaw) + (spot.z - s.z) * Math.cos(s.yaw) < 40)) spot = null;
+    } else {
+      const { road, d } = nearestRoad(s.x, s.z);
+      if (d > road.w / 2 + 2) return;
+      const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
+      const dir = road.axis === 'x' ? Math.sign(fx) : Math.sign(fz);
+      if (Math.abs(road.axis === 'x' ? fx : fz) < 0.8 || !dir) return;
+      const t = along(road, s.x, s.z) + dir * 85;
+      if (t < road.a + 10 || t > road.b - 10) return;
       const p = onRoad(road, t);
-      const x = road.axis === 'x' ? p.x : p.x + off, z = road.axis === 'x' ? p.z + off : p.z;
-      const yaw = (road.axis === 'x' ? 0 : Math.PI / 2) + off * 0.06;
-      this.makeUnit('patrol', x, z, yaw, road, true);
+      spot = { x: p.x, z: p.z, dx: road.axis === 'x' ? dir : 0, dz: road.axis === 'x' ? 0 : dir, w: road.w };
     }
-    // and a spike strip across the street just before it
-    const sp = onRoad(road, t - dir * 9);
-    const hx = road.axis === 'x' ? 0.3 : road.w / 2 - 0.5, hz = road.axis === 'x' ? road.w / 2 - 0.5 : 0.3;
+    if (!spot) return;
+    if (this.units.some((u) => u.parked && Math.hypot(u.x - spot!.x, u.z - spot!.z) < 30)) return;
+    const road = nearestRoad(spot.x, spot.z).road;
+    // across the street: (nx, nz). A car parked across it faces that way
+    const nx = spot.dz, nz = -spot.dx, cross = Math.atan2(nx, nz);
+    const n = spot.w > 13 ? 3 : 2;
+    for (let i = 0; i < n; i++) {
+      const off = (i - (n - 1) / 2) * (spot.w / n);
+      const mid = n === 3 ? i === 1 : i === 0;
+      const kind: Kind = mid && this.level >= 6 ? 'guard' : mid && this.level >= 5 ? 'squad' : 'patrol';
+      this.makeUnit(kind, spot.x + nx * off, spot.z + nz * off, cross + (i % 2 ? 0.12 : -0.12), road, true);
+    }
+    // the spike strip, 10 m before the cars (cartoon: it lets the air out, nothing worse)
+    const sx = spot.x - spot.dx * 10, sz = spot.z - spot.dz * 10, yaw = Math.atan2(spot.dx, spot.dz);
+    const hx = spot.w / 2 - 0.5, hz = 0.4;
     const strip = new THREE.Group();
-    const base = new THREE.Mesh(new THREE.BoxGeometry(hx * 2, 0.05, hz * 2), new THREE.MeshStandardMaterial({ color: '#2a2a30', roughness: 0.6 })); base.position.y = 0.03; strip.add(base);
+    // (it sits up off the ground a little: the real streets are draped over the slopes, and a strip flat at the
+    // street's middle height sank under the asphalt toward one side)
+    const base = new THREE.Mesh(new THREE.BoxGeometry(hx * 2, 0.1, hz * 2), new THREE.MeshStandardMaterial({ color: '#f5c542', roughness: 0.6 })); base.position.y = 0.07; strip.add(base);
+    // yellow and black bands, so it reads from a car coming at it
+    const band = new THREE.MeshStandardMaterial({ color: '#1a1a20', roughness: 0.6 });
+    for (let f = -hx + 0.5; f < hx; f += 1.2) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.11, hz * 2 + 0.02), band); b.position.set(f, 0.075, 0); strip.add(b); }
     const spikeM = new THREE.MeshStandardMaterial({ color: '#d8d8e0', metalness: 0.9, roughness: 0.3 });
-    const n = Math.round(road.w / 0.6);
-    for (let i = 0; i < n; i++) { const k = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 4), spikeM); const f = (i / (n - 1) - 0.5) * (road.w - 1.2); k.position.set(road.axis === 'x' ? 0 : f, 0.12, road.axis === 'x' ? f : 0); strip.add(k); }
-    strip.position.set(sp.x, 0, sp.z); this.scene.add(strip);
-    this.strips.push({ x: sp.x, z: sp.z, hx, hz, mesh: strip, born: performance.now() });
+    const k = Math.round(spot.w / 0.6);
+    for (let i = 0; i < k; i++) { const c = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 4), spikeM); c.position.set((i / (k - 1) - 0.5) * (spot.w - 1.2), 0.18, 0); strip.add(c); }
+    strip.position.set(sx, 0, sz); strip.rotation.y = yaw; this.scene.add(strip);
+    this.strips.push({ x: sx, z: sz, hx, hz, yaw, mesh: strip, born: performance.now() });
+  }
+  // is (x, z) on a spike strip (pad = how far round it counts)
+  onStrip(x: number, z: number, pad: number) {
+    for (const st of this.strips) {
+      const dx = x - st.x, dz = z - st.z, c = Math.cos(st.yaw), sn = Math.sin(st.yaw);
+      if (Math.abs(dx * c - dz * sn) < st.hx + pad && Math.abs(dx * sn + dz * c) < st.hz + pad) return true;
+    }
+    return false;
   }
 
   private wantUnits() { return Math.min(this.low ? 4 : 6, this.level); }
@@ -300,6 +332,7 @@ export class Heat {
       if (!u.officer && d < (u.parked ? 45 : 60)) this.seen = true; // an empty car sees nobody
       if (u.officer && u.officer.down <= 0 && Math.hypot(u.officer.x - s.x, u.officer.z - s.z) < 30) this.seen = true;
     }
+    if (this.spotted && this.level >= 4) this.seen = true;
     if (this.level > 0) {
       this.unseen = this.seen ? 0 : this.unseen + dt;
       if (this.unseen > this.coolTime) { this.drop(1); hooks.sfx('blip', 0.4, 0.8); }
@@ -309,7 +342,7 @@ export class Heat {
       if (chasing < this.wantUnits() && this.spawnT <= 0) { this.spawn(s); this.spawnT = 3.5 - this.level * 0.3; }
       if (this.level >= 4 && s.inCar && Math.abs(s.v) > 9) {
         this.blockT -= dt;
-        if (this.blockT <= 0 && this.units.filter((u) => u.parked).length < 4) { this.roadblock(s); this.blockT = this.level >= 5 ? 14 : 19; }
+        if (this.blockT <= 0 && this.units.filter((u) => u.parked).length < 4) { this.roadblock(s); this.blockT = this.level >= 6 ? 11 : this.level >= 5 ? 14 : 19; }
       }
       this.sayT -= dt;
       if (this.sayT <= 0 && this.units.length) { this.sayT = 9 + this.R() * 6; const u = this.units[0]; hooks.say('RADIO', RADIO[Math.floor(this.R() * RADIO.length)], u.x, u.z, 2000); }
