@@ -1,0 +1,225 @@
+# Every artwork tagged "Mural" on the Memphis Art Project (https://www.memphisart.org/tag/mural/), as listed there
+# in December 2026: title|artwork page slug. murals.py marks the ones already in murals.txt; the rest are still to
+# place (their pages don't give an address in plain text).
+Edge Motor Museum Mural|edge-motor-museum-mural
+Sabor Caribe Mural|sabor-caribe-mural
+Paint Memphis Presents: Artist Esh '23|paint-memphis-presents-artist-esh-23
+From Memphis With Love|from-memphis-with-love
+Paint Memphis Presents: Shira Mae '23|paint-memphis-presents-shira-mae-23
+Grow Where U Can Go|grow-where-u-can-go
+Paint Memphis: MontyWelt '23|paint-memphis-montywelt-23
+Paint Memphis Presents: PreacherArt '23|paint-memphis-presents-preacherart-23
+Paint Memphis Presents: Calicho Art '23|paint-memphis-presents-calicho-art-23
+Paint Memphis Presents: Knok '23|paint-memphis-presents-knok-23
+Paint Memphis Presents: Alexandria Hall '23|paint-memphis-presents-alexandria-hall-23
+Paint Memphis Presents: Chilly Rodriguez '23|paint-memphis-presents-chilly-rodriguez-23
+Paint Memphis Presents: Kosmik One '23|paint-memphis-presents-artist-esh-23-part-1
+Devona Stimpson Presents Paint Memphis '23|devona-stimpson-presents-paint-memphis-23
+Ja Morant Mural|ja-morant-mural
+The Mail Center: We Do It All|the-mail-center-we-do-it-all
+Nosey42 Downtown Mural|5703-2
+Cooper Young Mural|cooper-young-mural
+Basin Potraits|basin-potraits
+Christ Community Health Services Mural|christ-community-health-services-mural
+Art and Environment Frayser Mural|art-and-environment-frayser-mural
+K.R.I.T. Iz Here|k-r-i-t-iz-here
+High Cotton|high-cotton
+She Spoke Her Mind|she-spoke-her-mind
+Hotel Indigo Blues Mural|hotel-indigo-blues-mural
+Corky's Mural|corkys-mural
+LoveWall|lovewall
+Zooloo Boy|zooloo-boy
+You Are Not A Stranger Here|you-are-not-a-stranger-here
+Trust Your Process|trust-your-process
+Pay Gap|pay-gap
+Red and Green Tree|red-and-green-tree
+Eye|eye
+#URPROJECT|urproject
+Masked Man|masked-man
+NELS|nels
+Dream Big|dream-big
+Quasi|quasi
+Geometric LOVE|geometric-love
+Lions and Waves|lions-and-waves
+Tropical Mural|tropical-mural
+Tree with a Head|tree-with-a-head
+Hooded Woman|hooded-woman
+Whims|whims
+Flower Girl|flower-girl
+Dripping Kids|dripping-kids
+Cycloptopus|cycloptopus
+Yin Yang Eye|yin-yang-eye
+Night Sky|night-sky
+Colored River|colored-river
+Blues Bear|blues-bear
+UH Panda|uh-panda
+Breakdancer|breakdancer
+Circuit|circuit
+Khara Woods ServiceMaster Mural|khara-woods-servicemaster-mural
+American Flag Mural|american-flag-mural
+Grind N Shine|grind-n-shine
+CLTV Students Mural 2|cltv-students-mural-2
+CLTV Students Mural 1|cltv-students-mural-1
+I am Free|i-am-free
+TSUKi|tsuki
+Niyankor|niyankor
+Dreadgod Moonpie Project|dreadgod-moonpie-project
+Spray Art Crosstown|spray-art-crosstown
+Snap On!|snap-on
+Rebirth of a Warrior|5092-2
+Rox Climbing|rox-climbing
+BulletProof|bulletproof
+Isaac Hayes Mural|isaac-hayes-mural
+West Memorials Mural|west-memorials-mural
+Colorful Eyes Mural- Edge District|colorful-eyes-mural-edge-district
+Edge Garage Murals- Blue Car|edge-garage-murals-blue-car
+Edge Garage Murals- Marshall Arts|edge-garage-murals-marshall-arts
+Edge Garage Murals- Yellow Car|edge-garage-murals-yellow-car
+Edge Garage Murals- High Cotton Brewery|edge-garage-murals-high-cotton-brewery
+Edge Garage Murals- Screw|edge-garage-murals-screw
+Edge Garage Murals- Guitar|edge-garage-murals-guitar
+Central Exchange Parking Lot Mural|central-exchange-parking-lot-mural
+Hope Will Lead Us There|hope-will-lead-us-there
+Purple Graffiti|purple-graffiti
+The Edge|the-edge
+Edge District Electrical Box|edge-district-electrical-box
+Moonpie Project- Just Smile|moonpie-project-just-smile
+Pinch District Mural|pinch-district-mural
+North Parkway Underpass|north-parkway-underpass
+I am the Cosmos|i-am-the-cosmos
+Growlers Mural|growlers-mural
+Moonpie Project- Protect Her|moonpie-project-protect-her
+The Sound of Memphis|the-sound-of-memphis
+Moonpie Project- BETOR|moonpie-project-betor
+It's Beautiful Where You Are|its-beautiful-where-you-are
+LBOE Mural|lboe-mural
+Awkward Midtown Makeout|awkward-midtown-makeout
+Soul Color|soul-color
+Psychedelic Americana|psychedelic-americana
+Tiger Mural|tiger-mural
+Civil Rights Mural|civil-rights-mural
+U Rock Memphis|u-rock-memphis
+Upstanders|upstanders
+Wiseacre Brewery Mural 3|wiseacre-brewery-mural-3
+Star Kids Mural|star-kids-mural
+Molly's La Casita Mural|mollys-la-casita-mural
+South Main and Pontotoc Mural|south-main-and-pontotoc-mural
+I Love Memphis- Crosstown|i-love-memphis-crosstown
+Grit Grind Stairs|grit-grind-stairs
+Kill Your TV|kill-your-tv
+Pavo Mural|pavo-mural
+Second Hand Rose Mural|second-hand-rose-mural
+Midtown Music Mural|midtown-music-mural
+Central Farm Mural|central-farm-mural
+Choose 901 Mural|choose-901-mural
+Memphis Laminating Company Mural|memphis-laminating-company-mural
+Falling Into Place Mural|falling-into-place-mural
+Broad Avenue Water Tower|broad-avenue-water-tower
+Paint Memphis 2015|paint-memphis-2015
+Whitney's Style Shop|whitneys-style-shop
+South Memphis Farmer's Market mural|4122-2
+Hit & Run Memphis Mural|hit-run-memphis-mural
+Project Backboard- Gooch Park|project-backboard-gooch-park
+Project Backboard- Pierotti Park|project-backboard-pierotti-park
+Project Backboard- Davis Park|project-backboard-davis-park
+Project Backboard- Southside Park|project-backboard-southside-park
+Project Backboard- Chickasaw Heritage Park|project-backboard-chickasaw-heritage-park
+Peace|peace
+Ink Stainz|ink-stainz
+Walker Avenue Mural|walker-avenue-mural
+I Love Soulsville|i-love-soulsville
+Cut & Paste|cut-paste
+Memphis Black Arts Alliance|memphis-black-arts-alliance
+Soulsville Gateway|soulsville-gateway
+Fun Is All Around|fun-is-all-around
+District 3 Mural|district-3-mural
+Uptown Mural|uptown-mural
+Red Fish|red-fish
+Courage|courage
+Bait|birdcap-underwater
+That's How Strong My Love Is|thats-how-strong-my-love-is-2
+Famous Memphis Hair Phone Box|famous-memphis-hair-phone-box
+Watkins and Overton Park Mural|watkins-and-overton-park-mural
+Birdcap Phone Box|birdcap-phone-box
+Third Tire Shop|third-tire-shop
+Cooper-Young Businesses Mural|cooper-young-businesses-mural
+Happy Mexican mural|happy-mexican-mural
+Inside Out Gym mural|inside-out-gym-mural
+Elvis and B.B. King mural|elvis-and-b-b-king-mural
+Raines Road/Westwood Mural|raines-roadwestwood-mural
+Overton Square Market Mural|overton-square-market-mural
+Yay Coffee!|yay-coffee
+Toad Hall Antiques|toad-hall-antiques
+Marc Gasol Matador|marc-gasol-matador
+Tillman Student Murals|tillman-student-murals
+Things We See|lester-community-center-mural
+Wiseacre Brewery Mural 2|wiseacre-brewery-mural-2
+Work Hard, D-Up|work-hard-d-up
+Sterick Mural|sterick-mural
+"M" Bridge Mural|m-bridge-mural
+P & H Cafe|p-h-cafe
+I Love Memphis Mural- Greenline|i-love-memphis-mural
+Lucky Heart|lucky-heart
+Marshall Arts Entrance|marshall-arts-entrance
+Colorful Community|colorful-community
+Coke ad / Go Tigers mural|coke-ad-go-tigers-mural
+Club Memphis mural|club-memphis-mural
+"O Mound" Mural|airways-barber-n-style-shop-mural
+Airways Flea Market/Marc Gasol mural|airways-mini-flea-market-mural
+Dreams Matter We Matter|dreams-matter-we-matter-mural
+Working Hard|working-hard
+Vegetables|vegetables
+La Belle Community Center|la-belle-community-center
+Uter From Out West|uter-from-out-west
+Make it Reign|make-it-reign
+Man with Tiger|man-with-tiger
+The Streets Have Eyes|the-streets-have-eyes
+Lobster Mural|lobster-mural
+We Dig South Memphis|we-dig-south-memphis
+Rattus|rattus
+Nosecap Mural|untitled-nosecap-mural
+MIFA Paint Day Murals|mifa-paint-day-murals
+Memphis is Tennessee Mural|memphis-is-tennessee-mural
+Mine Eyes Have Seen the Glory|mineeyeshaveseentheglory
+District 1 Gateway: James Road|district-1-gateway-james-road
+I Love Memphis Mural – Vance and Allen|i-love-memphis-mural-vance-and-allen
+The Jetsons Mural|untitled-the-jetsons
+Urban LIFT mural|untitled-people-swinging
+Rise|rise-mural
+Club 10 Mural|club-10-mural
+Risk Sever Mural|risk-severe-mural
+These Arms of Mine Mural|these-arms-of-mine-mural
+Wiseacre Brewery Mural 1|2975-2
+I Love Memphis Mural, "St. Blues"|i-love-memphis-mural-st-blues
+A Day Downtown-Madison Avenue Trolley- Third Street Station|madison-avenue-trolley-third-and-madison
+Garden Path Studio|garden-path-studio
+Grind 'Til You Shine|grind-til-you-shine
+A Note for Hope|a-note-for-hope
+Train Mural|train-mural
+Jay|jay
+Beignet Cafe Mural|beignet-cafe-mural
+I Am A Man|i-am-a-man
+Modern Hieroglyphs|modern-hieroglyphs
+Egypt mural|untitled-egypt-mural
+Squirrel and Raccoon|squirrel-and-raccoon
+Buffalo Mural|buffalo-mural
+Invest in Good Times|invest-in-good-times
+Cooper-Central Midtown Mural|untitled-cooper-central-midtown-mural
+Multi-Cultural Collectivity|untitled-train-trestle-community-mural
+De Neuville Mural Partnership Project|de-neuville-mural-partnership-project
+The Holt Tire Wall|untitled-mendenhall-commons-graffiti
+Whatever Wall|whatever-graffiti
+You are the Universe|you-are-the-universe
+Bird mural|untitled-2
+Overton Square Mural|overton-square-mural
+Midtown is Our Memphis Mural|midtown-is-our-memphis-mural
+Natural Gathering|natural-gathering-2
+Central Ave and S McLean Blvd Mural|central-ave-and-s-mclean-blvd-mural
+I Love Memphis Mural – Broad Avenue|i-love-memphis-mural-broad-avenue
+Midtown Market Mural|midtown-market-mural
+Panorama City|panorama-city
+I Love Memphis Mural – "Abstract Love"|i-love-memphis-mural-abstract-love
+Overton Square Security Building|overton-square-security-building
+I Love Memphis Mural, Cooper-Young|i-love-memphis-mural-cooper-young
+Man and Woman Facing Each Other|man-and-woman-facing-each-other
+HiTone Mural|hitone-mural

@@ -1,8 +1,8 @@
 // The shared registry for everything you find or finish out in the open world: Vinyl Records, Aquifer Cards,
-// historical markers, Splashgates, stunt jumps, MAYHEM. Entries are plain data (no state; state is in the save,
+// historical markers, murals, Splashgates, stunt jumps, MAYHEM. Entries are plain data (no state; state is in the save,
 // see state.ts). A Grid buckets them in 200 m cells so a frame only looks at the few cells around Mane.
 
-export type Category = 'vinyl' | 'card' | 'marker' | 'gate' | 'jump' | 'mayhem' | 'merchant';
+export type Category = 'vinyl' | 'card' | 'marker' | 'mural' | 'gate' | 'jump' | 'mayhem' | 'merchant';
 export interface Source { org: string; url: string; date?: string; status: 'verified' | 'needs-check' }
 export interface Entry {
   id: string; // unique and permanent (saved): V001, C017, H012, G04, J05, MY03

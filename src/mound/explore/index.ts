@@ -1,7 +1,7 @@
 // The open world's exploration layer: one object, one step() a frame, for every collectible and challenge system.
 // main.ts builds it with a few hooks (where Mane is, how to pay him, what a milestone does) and calls step().
 // Systems: Vinyl Records (vinyl.ts), Aquifer Cards + Knowledge + GamesOver (cards.ts, cardfacts.ts, ui.ts),
-// historical markers + MEMPHIS HISTORY JOURNAL (markers.ts), 36 Unique Stunt Jumps (jumps.ts; the ramps and the
+// historical markers + MEMPHIS HISTORY JOURNAL (markers.ts), the MEMPHIS MURAL MAP (murals.ts, muralart.ts), 36 Unique Stunt Jumps (jumps.ts; the ramps and the
 // flight are main.ts's driving code, which calls jumpTry/jumpLand), MAYHEM (mayhem.ts data + icons, mayhemrun.ts
 // one run; main.ts passes punches, water and soaks in through mayhemMelee/mayhemWet/mayhemSoak), 8 Splashgates
 // (splashgates.ts sites + destination menu; main.ts draws the portals and moves you, calling gateFound/openGates).
@@ -16,6 +16,7 @@ import { CARDS, CARD_ECON, CARD_ENTRIES, CardField, KNOW_TIERS, MERCHANTS, RARIT
 import { RARITY } from './cardfacts';
 import { CardUI } from './ui';
 import { HERO_MARKERS, JournalUI, MARKERS, MARKER_CASH, MarkerField } from './markers';
+import { MURALS, MURAL_ALL, MURAL_CASH, MuralField, MuralUI } from './murals';
 import { BoltField, LIVE, MAYHEM, MAYHEM_ALL, MAYHEM_ENTRIES, MAYHEM_STEP, emptyMayhemStats, type MayhemStats } from './mayhem';
 import { MayhemRun } from './mayhemrun';
 import { GATE_SITES, gateMenu } from './splashgates';
@@ -54,8 +55,8 @@ export interface ExHost {
 
 type Spot = Entry & { i: number; y: number };
 
-export type MapCat = 'PLACES' | 'VINYL' | 'CARDS' | 'MARKERS' | 'JUMPS' | 'MAYHEM' | 'GATES';
-export const MAP_CATS: [MapCat, string][] = [['PLACES', 'PLACES'], ['MAYHEM', 'MAYHEM'], ['JUMPS', 'STUNT JUMPS'], ['GATES', 'SPLASHGATES'], ['MARKERS', 'MARKERS'], ['CARDS', 'CARDS'], ['VINYL', 'VINYL FOUND']];
+export type MapCat = 'PLACES' | 'VINYL' | 'CARDS' | 'MARKERS' | 'MURALS' | 'JUMPS' | 'MAYHEM' | 'GATES';
+export const MAP_CATS: [MapCat, string][] = [['PLACES', 'PLACES'], ['MAYHEM', 'MAYHEM'], ['JUMPS', 'STUNT JUMPS'], ['GATES', 'SPLASHGATES'], ['MARKERS', 'MARKERS'], ['MURALS', 'MURALS'], ['CARDS', 'CARDS'], ['VINYL', 'VINYL FOUND']];
 
 export class Explore {
   readonly ex: ExSave;
@@ -64,6 +65,8 @@ export class Explore {
   readonly markers: (Spot & { yaw: number })[];
   private mGrid: Grid<Spot>; private journal: JournalUI | null = null;
   readonly curbed = new Set<string>(); // markers whose map point was in a street, moved to the sidewalk
+  readonly murals: (Spot & { yaw: number })[];
+  private muGrid: Grid<Spot & { yaw: number }>; private muField: MuralField; private muUI: MuralUI | null = null; private muT = 0;
   readonly mayhemSpots: { a: { x: number; z: number }; b: { x: number; z: number } }[];
   private bolts: BoltField; run: MayhemRun | null = null; private mayCool = 0; private maySaid = 0; private mayHere = -1;
   readonly merchants: (Merchant & { mx: number; mz: number })[];
@@ -118,29 +121,9 @@ export class Explore {
       // one a landmark models itself (the Dr. King slab at the Lorraine) stands where the landmark put it
       const hero = HERO_MARKERS[e.meta!.db as number];
       if (hero) return { ...e, x: hero.x, z: hero.z, i, y: 0, yaw: hero.yaw };
-      let p = { x: e.x, z: e.z };
-      if (host.water?.(p.x, p.z)) p = host.sidewalk(p.x, p.z);
-      host.resolve(p, 0.4);
-      const q = { ...p }; host.resolve(q, 0.3);
-      if (host.water?.(p.x, p.z) || Math.hypot(q.x - p.x, q.z - p.z) > 0.01) { p = host.sidewalk(e.x, e.z); host.resolve(p, 0.4); }
-      // the river's edge on the game map sits a little east of the real bank: walk inland to dry ground
-      if (host.water?.(p.x, p.z)) { for (let k = 0; k < 200 && host.water(p.x, p.z); k++) p.x += 2; p.x += 3; host.resolve(p, 0.4); }
-      const w = host.sidewalk(p.x, p.z);
-      let yaw = (w.x - p.x) ** 2 + (w.z - p.z) ** 2 > 0.04 ? Math.atan2(w.x - p.x, w.z - p.z) : 0;
-      // never in the street: one whose map point is on the pavement goes to the nearest sidewalk, facing the street
-      const o = host.offRoad?.(p.x, p.z);
-      if (o) {
-        this.curbed.add(e.id); yaw = o.yaw;
-        // clear of a wall at the back of the walk too; if a building sits right on the walk there and pushes it back
-        // out into the street, try further along the walk, a few meters at a time each way
-        const ax = Math.cos(o.yaw), az = -Math.sin(o.yaw);
-        for (const d of [0, 3, -3, 6, -6, 9, -9, 12, -12, 16, -16, 20, -20]) {
-          const c = host.offRoad!(o.x + ax * d, o.z + az * d) ?? { x: o.x + ax * d, z: o.z + az * d, yaw: o.yaw };
-          const q = { x: c.x, z: c.z }; host.resolve(q, 0.4);
-          if (!host.offRoad!(q.x, q.z) && !host.water?.(q.x, q.z)) { p = q; yaw = c.yaw; break; }
-        }
-      }
-      return { ...e, x: p.x, z: p.z, i, y: 0, yaw };
+      const w = this.onWalk(e.x, e.z);
+      if (w.curbed) this.curbed.add(e.id);
+      return { ...e, x: w.x, z: w.z, i, y: 0, yaw: w.yaw };
     });
     // two markers on one spot (the map has a few pairs half a meter apart) stand side by side along the walk
     for (let a = 0; a < this.markers.length; a++) for (let b = 0; b < a; b++) {
@@ -154,14 +137,86 @@ export class Explore {
     host.scene.add(new MarkerField(drawn.map((m) => ({ x: m.x, z: m.z, tpl: m.meta!.tpl as string, yaw: m.yaw }))).root);
     // solid: Mane walks round a marker's post, he doesn't walk through it
     for (const m of drawn) host.solid?.(m.x, m.z, m.meta!.tpl === 'riverwalk' ? 0.4 : 0.22);
+    // murals: on the walk by their real spot, facing the street, backed up to the building line; two on one corner
+    // stand side by side along the walk
+    this.murals = MURALS.map((e, i) => {
+      const w = this.onWalk(e.x, e.z), nx = Math.sin(w.yaw), nz = Math.cos(w.yaw);
+      let p = { x: w.x, z: w.z };
+      if (e.meta!.kind === 'wall') for (const d of [1.6, 1.2, 0.8, 0.4]) {
+        const q = { x: w.x - nx * d, z: w.z - nz * d }, r = { ...q }; host.resolve(r, 0.3);
+        if (Math.hypot(r.x - q.x, r.z - q.z) < 0.01 && !host.water?.(q.x, q.z)) { p = q; break; }
+      }
+      // its face needs room to stand in front: if a building is there it was facing the wrong way, and if it's tight
+      // both ways it moves along the walk
+      const free = (x: number, z: number, yaw: number) => { const q = { x: x + Math.sin(yaw) * 0.9, z: z + Math.cos(yaw) * 0.9 }, r = { ...q }; host.resolve(r, 0.3); return Math.hypot(r.x - q.x, r.z - q.z) < 0.05 && !host.water?.(q.x, q.z); };
+      let yaw = w.yaw;
+      if (!free(p.x, p.z, yaw)) {
+        if (free(p.x, p.z, yaw + Math.PI)) yaw += Math.PI;
+        else for (const k of [3, -3, 6, -6, 9, -9]) {
+          const q = { x: p.x + Math.cos(yaw) * k, z: p.z - Math.sin(yaw) * k }; host.resolve(q, 0.3);
+          if (!host.offRoad?.(q.x, q.z) && free(q.x, q.z, yaw)) { p = q; break; }
+        }
+      }
+      return { ...e, x: p.x, z: p.z, i, y: 0, yaw };
+    });
+    const wide = (m: Entry) => (m.meta!.kind === 'wall' ? 5.6 : 1.4);
+    for (let a = 0; a < this.murals.length; a++) for (let b = 0; b < a; b++) {
+      const m = this.murals[a], o = this.murals[b], need = (wide(m) + wide(o)) / 2 + 0.4;
+      if ((m.x - o.x) ** 2 + (m.z - o.z) ** 2 >= need ** 2) continue;
+      const ax = Math.cos(o.yaw), az = -Math.sin(o.yaw);
+      for (const k of [need, -need, need * 2, -need * 2, need * 3, -need * 3]) {
+        const q = { x: o.x + ax * k, z: o.z + az * k }; host.resolve(q, 0.3);
+        if (!host.offRoad?.(q.x, q.z) && this.murals.every((n, c) => c === a || (n.x - q.x) ** 2 + (n.z - q.z) ** 2 >= ((wide(m) + wide(n)) / 2 + 0.4) ** 2)) { m.x = q.x; m.z = q.z; m.yaw = o.yaw; break; }
+      }
+    }
+    this.muGrid = new Grid(this.murals);
+    this.muField = new MuralField(this.murals.map((m) => ({ e: m, x: m.x, z: m.z, yaw: m.yaw })));
+    host.scene.add(this.muField.root);
+    // solid: a wall is a row of posts Mane can't walk through, a box or a sign one
+    for (const m of this.murals) {
+      const ax = Math.cos(m.yaw), az = -Math.sin(m.yaw);
+      if (m.meta!.kind === 'wall') for (let k = -2.4; k <= 2.41; k += 0.8) host.solid?.(m.x + ax * k, m.z + az * k, 0.3);
+      else host.solid?.(m.x, m.z, m.meta!.kind === 'box' ? 0.45 : 0.12);
+    }
     // Knowledge milestones re-apply their unlocks every load (cash only the first time, through claim)
     for (const k of KNOW_TIERS) if (knowledge(this.ex.found.C.length) >= k.at) { claim(this.ex, `know:${k.at}`); host.knowTier(k.unlock, false); }
     host.write();
   }
 
+  // a spot on the walk by the street: one the map puts in the river goes to the nearest walk, one in a roadway to the
+  // nearest sidewalk facing the street, clear of walls (markers and murals)
+  private onWalk(x0: number, z0: number) {
+    const host = this.host;
+    let curbed = false;
+    let p = { x: x0, z: z0 };
+    if (host.water?.(p.x, p.z)) p = host.sidewalk(p.x, p.z);
+    host.resolve(p, 0.4);
+    const q = { ...p }; host.resolve(q, 0.3);
+    if (host.water?.(p.x, p.z) || Math.hypot(q.x - p.x, q.z - p.z) > 0.01) { p = host.sidewalk(x0, z0); host.resolve(p, 0.4); }
+    // the river's edge on the game map sits a little east of the real bank: walk inland to dry ground
+    if (host.water?.(p.x, p.z)) { for (let k = 0; k < 200 && host.water(p.x, p.z); k++) p.x += 2; p.x += 3; host.resolve(p, 0.4); }
+    const w = host.sidewalk(p.x, p.z);
+    let yaw = (w.x - p.x) ** 2 + (w.z - p.z) ** 2 > 0.04 ? Math.atan2(w.x - p.x, w.z - p.z) : 0;
+    // never in the street: one whose map point is on the pavement goes to the nearest sidewalk, facing the street
+    const o = host.offRoad?.(p.x, p.z);
+    if (o) {
+      curbed = true; yaw = o.yaw;
+      // clear of a wall at the back of the walk too; if a building sits right on the walk there and pushes it back
+      // out into the street, try further along the walk, a few meters at a time each way
+      const ax = Math.cos(o.yaw), az = -Math.sin(o.yaw);
+      for (const d of [0, 3, -3, 6, -6, 9, -9, 12, -12, 16, -16, 20, -20]) {
+        const c = host.offRoad!(o.x + ax * d, o.z + az * d) ?? { x: o.x + ax * d, z: o.z + az * d, yaw: o.yaw };
+        const q = { x: c.x, z: c.z }; host.resolve(q, 0.4);
+        if (!host.offRoad!(q.x, q.z) && !host.water?.(q.x, q.z)) { p = q; yaw = c.yaw; break; }
+      }
+    }
+    return { x: p.x, z: p.z, yaw, curbed };
+  }
+
   get vinylCount() { return this.ex.found.V.length; }
   get cardCount() { return this.ex.found.C.length; }
   get markerCount() { return this.ex.found.H.length; }
+  get muralCount() { return this.ex.found.MU.filter((id) => this.murals.some((m) => m.id === id)).length; }
   get mayhemStats() { return this.ex.mayhem as MayhemStats; }
   get mayhemCount() { return this.ex.found.MY.length; }
   get mayhemOn() { return !!this.run; }
@@ -328,6 +383,7 @@ export class Explore {
     near = this.cGrid.near(a.x, a.z, 160, this.near);
     this.cField.update(this.t, near.map((s) => s.i), (i) => this.cGot.has(this.cards[i].id));
     for (const s of near) if (!this.cGot.has(s.id) && Math.abs(a.h - s.y) < 2.6 && (s.x - a.x) ** 2 + (s.z - a.z) ** 2 < r * r) this.addCard(s.i, 'found');
+    if ((this.muT -= dt) <= 0) { this.muT = 0.5; this.muField.update(a.x, a.z); } // real mural photos near Mane
     this.mayhemStep(dt, a);
     this.noteStep(dt);
     if ((this.roamT -= dt) <= 0) { this.roamT = 2; this.roamCheck(); }
@@ -337,7 +393,7 @@ export class Explore {
   private roamT = 2;
   roamParts(): [string, number, number][] {
     const live = new Set(LIVE.map((m) => m.id));
-    return [['VINYL RECORDS', this.ex.found.V.length, VINYL.length], ['AQUIFER CARDS', this.ex.found.C.length, CARDS.length], ['HISTORICAL MARKERS', this.ex.found.H.length, this.markers.length],
+    return [['VINYL RECORDS', this.ex.found.V.length, VINYL.length], ['AQUIFER CARDS', this.ex.found.C.length, CARDS.length], ['HISTORICAL MARKERS', this.ex.found.H.length, this.markers.length], ['MURALS', this.muralCount, this.murals.length],
       ['UNIQUE STUNT JUMPS', this.ex.found.J.length, JUMPS.length], ['MAYHEM', this.ex.found.MY.filter((id) => live.has(id)).length, LIVE.length], ['SPLASHGATES', this.ex.found.G.length, GATE_SITES.length]];
   }
   get freeRoam() { const p = this.roamParts(); return Math.floor((p.reduce((a, [, n, of]) => a + Math.min(1, n / of), 0) / p.length) * 1000) / 10; }
@@ -358,6 +414,7 @@ export class Explore {
       for (const m of this.merchants) out.push({ x: m.mx, z: m.mz, color: '#3ae0a0', letter: 'C', r: 8 });
     }
     if (show('MARKERS')) for (const h of this.markers) out.push({ x: h.x, z: h.z, color: this.ex.found.H.includes(h.id) ? '#7a7a80' : '#e8c070', letter: '', r: 3.2 });
+    if (show('MURALS')) for (const m of this.murals) out.push({ x: m.x, z: m.z, color: this.ex.found.MU.includes(m.id) ? '#7a7a80' : '#ff6ad5', letter: '', r: 3.6 });
     if (show('MAYHEM')) MAYHEM.forEach((m, i) => { if (m.status === 'live' && !(this.run && this.run.ch === m)) { const p = this.boltAt(i); out.push({ x: p.x, z: p.z, color: this.ex.found.MY.includes(m.id) ? '#8a8a90' : '#ff3a2a', letter: '!', r: 7, ring: '#ffd84a' }); } });
     return out;
   }
@@ -449,6 +506,14 @@ export class Explore {
     if (m) return { label: `${m.name}: BUY, SELL, TRADE CARDS`, run: () => this.openShop(m) };
     let best: Spot | null = null, bd = 2.4 ** 2;
     for (const s of this.mGrid.near(x, z, 4, this.near)) { const d = (s.x - x) ** 2 + (s.z - z) ** 2; if (d < bd) { bd = d; best = s; } }
+    // a mural: anywhere along its wall (a marker right by you wins)
+    let mu: (Spot & { yaw: number }) | null = null, md = 3.6 ** 2;
+    for (const s of this.muGrid.near(x, z, 6, []) as (Spot & { yaw: number })[]) {
+      const ax = Math.cos(s.yaw), az = -Math.sin(s.yaw), half = s.meta!.kind === 'wall' ? 2.6 : 0.4;
+      const along = Math.max(-half, Math.min(half, (x - s.x) * ax + (z - s.z) * az)), d = (s.x + ax * along - x) ** 2 + (s.z + az * along - z) ** 2;
+      if (d < md && (!best || d < bd)) { md = d; mu = s; }
+    }
+    if (mu) { const m = mu, seen = this.ex.found.MU.includes(m.id); return { label: `VIEW MURAL${seen ? '' : ` (+$${MURAL_CASH})`}: ${m.name.toUpperCase()}`, run: () => this.viewMural(m) }; }
     if (!best) return null;
     const h = best, seen = this.ex.found.H.includes(h.id);
     return { label: `READ HISTORICAL MARKER${seen ? '' : ` (+$${MARKER_CASH})`}: ${h.name.toUpperCase()}`, run: () => this.readMarker(h) };
@@ -467,6 +532,32 @@ export class Explore {
     return this.journal ??= new JournalUI(box, { read: () => new Set(this.ex.found.H), open: (id) => { const m = this.markers.find((q) => q.id === id); if (m) this.journal!.marker(m, false); } });
   }
   openJournal() { this.journalUI().journal(this.markers); }
+
+  // ---------- the MEMPHIS MURAL MAP
+  viewMural(s: Spot) {
+    const fresh = mark(this.ex, 'MU', s.id);
+    let paid = 0;
+    if (fresh && claim(this.ex, `mural:${s.id}`)) { paid = MURAL_CASH; this.host.pay(paid); addMoney(this.ex, 'murals', paid); }
+    Sound.jingle('marker', fresh ? 0.6 : 0.25);
+    const n = this.muralCount;
+    if (fresh) this.notify('MURAL FOUND', `${s.name} · ${n}/${this.murals.length}${paid ? ` · +$${paid}` : ''}`, '#ff6ad5');
+    if (fresh && n >= this.murals.length && claim(this.ex, 'mural:all')) {
+      this.host.pay(MURAL_ALL); addMoney(this.ex, 'murals', MURAL_ALL); achieve(this.ex, 'EVERY WALL IN MEMPHIS');
+      Sound.jingle('milestone', 0.6);
+      this.notify('EVERY WALL IN MEMPHIS', `ALL ${this.murals.length} MURALS · +$${MURAL_ALL.toLocaleString()}`, '#ffd84a', 4200);
+    }
+    this.muralUI().mural(s, fresh);
+    this.host.write(); this.host.changed();
+  }
+  private muralUI() {
+    const box = this.host.openPanel();
+    return this.muUI ??= new MuralUI(box, {
+      seen: () => new Set(this.ex.found.MU),
+      open: (id) => { const m = this.murals.find((q) => q.id === id); if (m) this.muUI!.mural(m, false); },
+      tile: (id) => this.muField.tile(this.murals.findIndex((q) => q.id === id)),
+    });
+  }
+  openMurals() { this.muralUI().album(this.murals); }
   private cardUI() {
     const box = this.host.openPanel();
     return this.ui ??= new CardUI(box, {
@@ -480,16 +571,17 @@ export class Explore {
 
   // ---------- ?dev: window.__dev.ex
   dev() {
-    const all = (): Spot[] => [...this.vinyl, ...this.cards, ...this.markers, ...JUMPS.map((e, i) => ({ ...e, i, y: 0 })), ...MAYHEM_ENTRIES.filter((e) => e.status === 'live').map((e, i) => ({ ...e, ...this.boltAt(MAYHEM.findIndex((m) => m.id === e.id)), i, y: 0 }))];
-    const got = (e: Entry) => this.vGot.has(e.id) || this.cGot.has(e.id) || this.ex.found.H.includes(e.id) || this.ex.found.J.includes(e.id) || this.ex.found.MY.includes(e.id);
+    const all = (): Spot[] => [...this.vinyl, ...this.cards, ...this.markers, ...this.murals, ...JUMPS.map((e, i) => ({ ...e, i, y: 0 })), ...MAYHEM_ENTRIES.filter((e) => e.status === 'live').map((e, i) => ({ ...e, ...this.boltAt(MAYHEM.findIndex((m) => m.id === e.id)), i, y: 0 }))];
+    const got = (e: Entry) => this.vGot.has(e.id) || this.cGot.has(e.id) || this.ex.found.H.includes(e.id) || this.ex.found.MU.includes(e.id) || this.ex.found.J.includes(e.id) || this.ex.found.MY.includes(e.id);
     return {
       list: (cat?: string) => all().filter((e) => !cat || e.cat === cat).map((e) => ({ id: e.id, name: e.name, district: e.district, x: Math.round(e.x), z: Math.round(e.z), got: got(e), reward: e.reward, meta: e.meta })),
       tp: (id: string) => { const e = all().find((q) => q.id === id); if (e) this.host.teleport(e.x + 3, e.z); return !!e; },
-      collect: (id: string) => { const s = this.vinyl.find((q) => q.id === id); if (s) this.takeVinyl(s); const c = this.cards.find((q) => q.id === id); if (c) this.addCard(c.i, 'found'); const h = this.markers.find((q) => q.id === id); if (h) this.readMarker(h); return this.ex.found.V.length + this.ex.found.C.length + this.ex.found.H.length; },
+      collect: (id: string) => { const s = this.vinyl.find((q) => q.id === id); if (s) this.takeVinyl(s); const c = this.cards.find((q) => q.id === id); if (c) this.addCard(c.i, 'found'); const h = this.markers.find((q) => q.id === id); if (h) this.readMarker(h); const mu = this.murals.find((q) => q.id === id); if (mu) this.viewMural(mu); return this.ex.found.V.length + this.ex.found.C.length + this.ex.found.H.length; },
       dupes: () => duplicates(all()),
       // markers moved off the street, and any still standing in one
       curbed: () => [...this.curbed],
       inRoad: () => this.markers.filter((m) => !HERO_MARKERS[m.meta!.db as number] && this.host.offRoad?.(m.x, m.z)).map((m) => m.id),
+      muralsInRoad: () => this.murals.filter((m) => this.host.offRoad?.(m.x, m.z)).map((m) => m.id),
       // spots that are still in the water or inside a wall after the nudge
       validate: (inWall: (x: number, z: number) => boolean) => all().filter((e) => e.meta?.ride === 'boat' ? !this.host.water?.(e.x, e.z) : this.host.water?.(e.x, e.z) || inWall(e.x, e.z)).map((e) => e.id),
       save: () => JSON.parse(JSON.stringify(this.ex)) as ExSave,

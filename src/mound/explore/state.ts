@@ -6,7 +6,7 @@
 
 export const EX_VERSION = 1;
 
-export type Cat = 'V' | 'C' | 'H' | 'G' | 'J' | 'MY';
+export type Cat = 'V' | 'C' | 'H' | 'MU' | 'G' | 'J' | 'MY';
 export interface ExSave {
   v: number;
   found: Record<Cat, string[]>; // unique discoveries / completions, in the order they happened
@@ -23,7 +23,7 @@ export interface ExSave {
 
 export interface HostSave { cans: number[]; cash: number; earned: number; ex?: ExSave }
 
-const blank = (): ExSave => ({ v: EX_VERSION, found: { V: [], C: [], H: [], G: [], J: [], MY: [] }, at: {}, claimed: [], unlocks: [], ach: [], money: {} });
+const blank = (): ExSave => ({ v: EX_VERSION, found: { V: [], C: [], H: [], MU: [], G: [], J: [], MY: [] }, at: {}, claimed: [], unlocks: [], ach: [], money: {} });
 
 export const vinylId = (n: number) => `V${String(n).padStart(3, '0')}`;
 
