@@ -255,7 +255,7 @@ function makeFurnace(style: CarStyle) {
 // SUNLINER: the light open roadster with round lamps; the CLUB one is two-tone with gold wheels and a light bar of chrome
 function makeSunliner(style: CarStyle, _seed: number, club = false) {
   const c = makeCar({ ...style, kind: 'coupe', open: true, prof: { L: 4.0, W: 1.74, base: 0.26, belt: 0.8, hood: [0.76, 0.74], cabin: [-0.95, -0.6, -0.15, 0.45], roof: 1.18, trunk: 0.8 }, wheel: 0.33 });
-  for (const sx of [-1, 1]) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), new THREE.MeshStandardMaterial({ color: '#fff8e0', emissive: '#fff3c8', emissiveIntensity: 0.6 })); l.position.set(sx * 0.6, 0.72, 1.9); c.root.add(l); c.front.push(l); }
+  for (const sx of [-1, 1]) { const l = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), new THREE.MeshStandardMaterial({ color: "#fff8e0", emissive: "#fff3c8", emissiveIntensity: 0.6 })); l.position.set(sx * 0.56, 0.62, 1.84); c.root.add(l); c.front.push(l); }
   if (club) {
     c.root.add(box(c.width + 0.02, 0.24, c.length - 0.5, lam('#141418', { metalness: 0.4, roughness: 0.3 }), 0, 0.42, 0)); // the lower tone
     for (const w of c.wheels) w.add(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.29, 10).rotateZ(Math.PI / 2), lam('#f5c542', { metalness: 0.9, roughness: 0.2 })));
