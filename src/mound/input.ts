@@ -8,6 +8,8 @@ export type Btn = 'action' | 'jump' | 'brake' | 'radio' | 'radioPrev' | 'horn' |
   | 'aim' | 'aimTog' | 'shoulder' | 'lockTog' | 'cycleL' | 'cycleR'
   // CLIP IT: keep the last few seconds of play (V, the CLIP IT button, hold SELECT on a controller)
   | 'clip'
+  // cinema.ts: the cinematic driving camera (G, the CINE button) and the INSTANT REPLAY offer (Y, L1 + up on a controller)
+  | 'cine' | 'replay'
   // the Skymane (helicopter): climb and descend, from a controller's X and Square (the keys are Space and Shift)
   | 'up' | 'down';
 
@@ -37,7 +39,7 @@ class InputImpl {
   knobEl!: HTMLElement;
 
   attach(surface: HTMLElement) {
-    const map: Record<string, Btn> = { KeyE: 'action', Enter: 'action', KeyF: 'fire', KeyQ: 'swap', KeyB: 'board', Space: 'jump', KeyR: 'radio', KeyT: 'radioPrev', BracketRight: 'radio', BracketLeft: 'radioPrev', KeyH: 'horn', ShiftLeft: 'sprint', ShiftRight: 'sprint', Escape: 'menu', KeyP: 'menu', KeyM: 'map', KeyZ: 'lookL', KeyC: 'lookR', KeyX: 'shoulder', Tab: 'lockTog', KeyV: 'clip' };
+    const map: Record<string, Btn> = { KeyE: 'action', Enter: 'action', KeyF: 'fire', KeyQ: 'swap', KeyB: 'board', Space: 'jump', KeyR: 'radio', KeyT: 'radioPrev', BracketRight: 'radio', BracketLeft: 'radioPrev', KeyH: 'horn', ShiftLeft: 'sprint', ShiftRight: 'sprint', Escape: 'menu', KeyP: 'menu', KeyM: 'map', KeyZ: 'lookL', KeyC: 'lookR', KeyX: 'shoulder', Tab: 'lockTog', KeyV: 'clip', KeyG: 'cine', KeyY: 'replay', KeyN: 'job' };
     window.addEventListener('keydown', (e) => {
       // typing a map note: the keys are letters, not controls
       if ((e.target as HTMLElement | null)?.tagName === 'INPUT') return;
