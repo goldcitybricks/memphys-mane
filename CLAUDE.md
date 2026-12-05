@@ -27,7 +27,7 @@ Pointers, not prose. Find the system here, open only those files. Line numbers a
 ## Open world (`src/mound/`)
 `main.ts` (~5150 lines) is one `boot()` closure. Section headers are `// ---------- name`; grep them. Main loop: `frame()` ~775, `step()` ~799 (calls every `*Step`).
 
-**Glitch sweep**: `node tools/mound/check-sweep.mjs [shots-dir] [--zones=A,B] [--secs=40]` drives and walks every district (`?dev` `zones`, `inLanes`) and fails on cars/Mane in walls, under or floating, stuck, NaN, traffic jitter, black frames, props/markers in lanes, streets counted as river, spots in water, trolley track buried under the street, roofs bent over sloped ground, police units drawn off their heading. Run it before any PR touching driving, traffic, collision or placement. `lanes.ts` `inLanes` = keep solid props out of street lanes.
+**Glitch sweep**: `node tools/mound/check-sweep.mjs [shots-dir] [--zones=A,B] [--secs=40]` drives and walks every district (`?dev` `zones`, `inLanes`) and fails on cars/Mane in walls, under or floating, stuck, NaN, traffic jitter, black frames, props/markers in lanes, streets counted as river, spots in water, trolley track buried under the street, roofs bent over sloped ground, police units drawn off their heading, freight trains running through each other. Run it before any PR touching driving, traffic, collision or placement. `lanes.ts` `inLanes` = keep solid props out of street lanes.
 **Phone budget**: `node tools/mound/check-budget.mjs [--zones=A,B] [--slow=4] [--back] [--json]` (phone path `?dev&low`, CPU throttled; GPU texture/buffer MB, JS heap, draw calls, triangles per district against `BUDGET`; `--json` writes `docs/phone-budget.json`).
 
 **Heat / wanted / police**
@@ -44,7 +44,7 @@ Pointers, not prose. Find the system here, open only those files. Line numbers a
 
 **Trucks, trains, trolley, bus, services**
 - I-40 bridge drive: `bridge.ts` (`bridgeKeep` parapets/median, `bridgeClearRoads` cuts map roads that ran under the ramp, `bridgeOver` keeps lamps off it), deck heights terrain.ts `decksAt` (the next piece of a deck wins over a piece's round end); in main.ts car/people/pothole hits only count at the car's level (`level`, `apart`), `exitCar` moves Mane's body to the door. Test: `node tools/mound/check-bridge.mjs [shots-dir]` (drive both ways + 13 exits, uses `?dev` `settle`/`bridge`/`input`).
-- `bridgetraffic.ts` (I-40 bridge semis/box trucks, `SEMI_DOOR_Z`), `trains.ts` (freight on OSM rails), `city.ts` (`Services`: fire/EMS calls, `dispatch`).
+- `bridgetraffic.ts` (I-40 bridge semis/box trucks, `SEMI_DOOR_Z`), `trains.ts` (freight on OSM rails; `clash`: a new train never takes track another train is on), `city.ts` (`Services`: fire/EMS calls, `dispatch`).
 - main.ts: `trainStep` ~2860, `trolleyStep` ~2900 (stops body-to-body for anything ahead; pushes people/crews/police out of its body; always one of `realTraffic.solids`; long vehicles get a row of bump circles in `driveCar`; test `node tools/mound/check-trolley.mjs [sec]`), City Loop bus `startLoop`/`loopStep` ~2828, taxi/shuttle fares `startFare`/`fareStep` ~2500, RC `launchRC` ~2595, `stage3cStep` ~2822 (ride jobs).
 
 **Combat, weapons, Mane animation**
