@@ -90,6 +90,7 @@ Pointers, not prose. Find the system here, open only those files. Line numbers a
 **Controls / mobile**
 - Loading screen: mound.html `#loading` (Jack's key art `public/assets/mound/loading.webp` / `loading_sm.webp`, words + `#loadBar` in the black strip under Mane's foot); main.ts `loadBar` ~193.
 - Open world: `input.ts` (`Input`: keys, mouse, touch stick, `consume`, `takeCam`), `pads.ts` (gamepads + phones via room code), `net/link.ts`, `net/pad.ts`; touch layout CSS + buttons in `mound.html` (`body.touch`). Camera `camera_` ~4973.
+- Pause menu SOUND submenu: `soundmenu.ts` (`soundMenu`: RADIO + GAME SOUND EFFECTS sliders with -/+, SOUND ON/OFF, BACK; levels `Sound.fxVol`/`radioVol` saved in `memphys-mane:v1:volume`, buses `fx`/`radioBus` in sound.ts; `Radio.level` for elements outside Web Audio). Test `node tools/mound/check-soundmenu.mjs [shots-dir]`.
 - Missions: `core/controls.ts`; per-mode touch UIs in `ui/UIScene.ts`, `FightUI.ts`, `DriveUI.ts`, `ShooterUI.ts`.
 
 **Audio**: `mound/sound.ts` (open world), `core/audio.ts` (missions), generators `tools/audio/`.

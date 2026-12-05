@@ -77,6 +77,20 @@
     #statsBox h4 { grid-column: 1 / -1; margin: 10px 0 0; color: #7fe6ff; font-size: 13px; letter-spacing: 2px; } #statsBox h4:first-of-type { margin-top: 2px; }
     #statsBox .sRoam { grid-column: 1 / -1; margin: 0 0 4px; padding: 8px 10px; border-radius: 8px; background: rgba(245,197,66,0.12); color: var(--cream); font-size: 15px; } #statsBox .sRoam b { font-size: 20px; margin-left: 8px; } #statsBox .sRoam small { display: block; font-size: 10px; opacity: 0.8; margin-top: 3px; }
     #fade { position: fixed; inset: 0; background: #000; color: var(--goldHi); font: italic 800 26px ui-monospace, Menlo, monospace; display: flex; align-items: center; justify-content: center; opacity: 0; pointer-events: none; transition: opacity 0.5s; z-index: 25; }
+    /* the SOUND submenu: replaces the pause buttons in the same column */
+    #sndPanel { display: none; flex-direction: column; gap: 12px; align-items: stretch; width: 280px; max-width: 100%; }
+    #mSide.snd > :not(h1):not(#sndPanel) { display: none !important; }
+    #mSide.snd #sndPanel { display: flex; }
+    .sndRow label { display: block; color: var(--goldHi); font: 800 13px ui-monospace, Menlo, monospace; margin-bottom: 4px; letter-spacing: 1px; }
+    .sndCtl { display: flex; align-items: center; gap: 8px; }
+    #sndPanel .sndStep { min-width: 0; width: 40px; height: 40px; padding: 0; font-size: 20px; flex: none; }
+    .sndCtl input[type=range] { flex: 1; min-width: 0; height: 40px; margin: 0; accent-color: #f5c542; touch-action: none; pointer-events: auto; cursor: pointer; }
+    #sndPanel > button.off { color: #ff8a8a; border-color: #ff8a8a; }
+    .sndVal { width: 42px; flex: none; text-align: right; color: #fff; font: 700 13px ui-monospace, Menlo, monospace; }
+    #sndPanel > button { min-width: 0; }
+    #sndNote { margin: 0; color: #9ab; font: 11px ui-monospace, Menlo, monospace; text-align: center; }
+    #sndNote:empty { display: none; }
+    @media (max-height: 500px) { #sndPanel { gap: 6px; } #sndPanel .sndStep { width: 34px; height: 34px; } .sndCtl input[type=range] { height: 34px; } #sndNote { display: none; } }
     #mSide { display: flex; flex-direction: column; gap: 10px; align-items: center; max-width: 300px; }
     @media (max-height: 500px) { #mapLegend { gap: 1px 7px; padding: 2px 4px; bottom: 4px; } #menu h1 { font-size: 20px; } #mSide button, #mSide a.button { min-width: 150px; padding: 7px 10px; font-size: 13px; } #mSide #menuHelp { display: none; } #mapLegend { font-size: 8px; } #mapZoom button { width: 30px; height: 30px; } }
     @media (max-width: 700px) and (orientation: portrait) { #menu { flex-direction: column; } #mapBox { max-width: 94vw; height: auto; width: 94vw; } }
@@ -316,7 +330,14 @@
       <button id="mCards">CARD ALBUM</button>
       <button id="mJournal">HISTORY JOURNAL</button>
       <button id="mMurals">MURAL MAP</button>
-      <button id="mSound">SOUND ON</button>
+      <button id="mSound">SOUND: ON</button>
+      <div id="sndPanel">
+        <div class="sndRow"><label for="sndRadio">RADIO</label><div class="sndCtl"><button class="sndStep" id="sndRadioDn" aria-label="Radio quieter">&minus;</button><input type="range" id="sndRadio" min="0" max="100" step="5" /><button class="sndStep" id="sndRadioUp" aria-label="Radio louder">+</button><span class="sndVal" id="sndRadioV"></span></div></div>
+        <div class="sndRow"><label for="sndFx">GAME SOUND EFFECTS</label><div class="sndCtl"><button class="sndStep" id="sndFxDn" aria-label="Effects quieter">&minus;</button><input type="range" id="sndFx" min="0" max="100" step="5" /><button class="sndStep" id="sndFxUp" aria-label="Effects louder">+</button><span class="sndVal" id="sndFxV"></span></div></div>
+        <button id="sndAll">SOUND: ON</button>
+        <p id="sndNote"></p>
+        <button id="sndBack">&larr; BACK</button>
+      </div>
       <button id="mGfx">GRAPHICS: HIGH</button>
       <button id="padOpen2">PHONE CONTROLLER</button>
       <a class="button" href="./">EXIT THE GAME</a>

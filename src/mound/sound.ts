@@ -7,6 +7,13 @@ const KEY = 'memphys-mane:v1:muted';
 let ctx: AudioContext | null = null;
 let master: GainNode;
 let musicGain: GainNode;
+let fx: GainNode; // every game sound (effects, music, engine, siren, rain, jingles): the SOUND menu's GAME SOUNDS slider
+let radioBus: GainNode; // the car radio: the RADIO slider
+// the SOUND menu's two levels, 0..1, kept between sessions
+const VOL_KEY = 'memphys-mane:v1:volume';
+const vols = (() => { try { const v = JSON.parse(localStorage.getItem(VOL_KEY) || '{}'); return { fx: typeof v.fx === 'number' ? v.fx : 1, radio: typeof v.radio === 'number' ? v.radio : 1 }; } catch { return { fx: 1, radio: 1 }; } })();
+let fxVol = Math.min(1, Math.max(0, vols.fx)), radioVol = Math.min(1, Math.max(0, vols.radio));
+const saveVols = () => { try { localStorage.setItem(VOL_KEY, JSON.stringify({ fx: fxVol, radio: radioVol })); } catch { /* fine */ } };
 const buffers = new Map<string, Promise<AudioBuffer | null>>();
 let musicSrc: AudioBufferSourceNode | null = null;
 let musicKey = '';
@@ -32,13 +39,19 @@ function load(name: string) {
 
 export const Sound = {
   get muted() { return muted; },
+  get fxVol() { return fxVol; },
+  get radioVol() { return radioVol; },
+  setFxVol(v: number) { fxVol = Math.min(1, Math.max(0, v)); saveVols(); if (ctx) fx.gain.setTargetAtTime(fxVol, ctx.currentTime, 0.02); },
+  setRadioVol(v: number) { radioVol = Math.min(1, Math.max(0, v)); saveVols(); if (ctx) radioBus.gain.setTargetAtTime(radioVol, ctx.currentTime, 0.02); },
   unlock() {
     if (ctx) { if (ctx.state === 'suspended') void ctx.resume(); return; }
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;
     ctx = new AC();
     master = ctx.createGain(); master.gain.value = muted ? 0 : 1; master.connect(ctx.destination);
-    musicGain = ctx.createGain(); musicGain.gain.value = 0.35; musicGain.connect(master);
+    fx = ctx.createGain(); fx.gain.value = fxVol; fx.connect(master);
+    radioBus = ctx.createGain(); radioBus.gain.value = radioVol; radioBus.connect(master);
+    musicGain = ctx.createGain(); musicGain.gain.value = 0.35; musicGain.connect(fx);
     for (const s of ['blip', 'select', 'sip', 'ding', 'horn', 'crash', 'jump', 'land', 'skid', 'boost', 'maneMode', 'bark', 'radio', 'eat', 'whiff', 'splash', 'spray', 'pour', 'burst', 'recalc', 'throw', 'tonk', 'clang', 'spin', 'ooh', 'hydrate']) void load(s);
   },
   toggleMute() {
@@ -51,7 +64,7 @@ export const Sound = {
     if (!ctx) return;
     const b = await load(name); if (!b || !ctx) return;
     const s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = rate * (0.96 + Math.random() * 0.08);
-    const g = ctx.createGain(); g.gain.value = volume; s.connect(g); g.connect(master); s.start();
+    const g = ctx.createGain(); g.gain.value = volume; s.connect(g); g.connect(fx); s.start();
   },
   async music(name: string, volume = 0.35) {
     if (!ctx || musicKey === name) return;
@@ -69,7 +82,7 @@ export const Sound = {
     if (!ctx) return null;
     const c = ctx, g = c.createGain(); g.gain.value = 0;
     try { c.createMediaElementSource(el).connect(g); } catch { return null; }
-    g.connect(master);
+    g.connect(radioBus);
     return g;
   },
   get now() { return ctx?.currentTime ?? 0; },
@@ -84,13 +97,13 @@ export const Sound = {
       const o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(f, t0 + at);
       if (slide) o.frequency.exponentialRampToValueAtTime(f * slide, t0 + at + dur);
       g.gain.setValueAtTime(0, t0 + at); g.gain.linearRampToValueAtTime(v * vol, t0 + at + 0.012); g.gain.exponentialRampToValueAtTime(0.0008, t0 + at + dur);
-      o.connect(g); g.connect(master); o.start(t0 + at); o.stop(t0 + at + dur + 0.05);
+      o.connect(g); g.connect(fx); o.start(t0 + at); o.stop(t0 + at + dur + 0.05);
     };
     const noise = (at: number, dur: number, f: number, v: number) => {
       const len = Math.floor(c.sampleRate * dur), b = c.createBuffer(1, len, c.sampleRate), d = b.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
       const s = c.createBufferSource(), bp = c.createBiquadFilter(), g = c.createGain(); s.buffer = b; bp.type = 'bandpass'; bp.frequency.setValueAtTime(f, t0 + at); bp.frequency.exponentialRampToValueAtTime(f * 2.5, t0 + at + dur); bp.Q.value = 2;
-      g.gain.value = v * vol; s.connect(bp); bp.connect(g); g.connect(master); s.start(t0 + at);
+      g.gain.value = v * vol; s.connect(bp); bp.connect(g); g.connect(fx); s.start(t0 + at);
     };
     if (kind === 'vinyl') { noise(0, 0.12, 700, 0.5); [392, 466, 523, 587, 698].forEach((f, i) => note(f, 0.1 + i * 0.07, 0.35, 'triangle', 0.22)); note(196, 0.1, 0.6, 'sine', 0.2); }
     else if (kind === 'card') [1047, 1319, 1568, 2093].forEach((f, i) => { note(f, i * 0.05, 0.4, 'sine', 0.16); note(f * 2, i * 0.05 + 0.02, 0.25, 'sine', 0.05); });
@@ -108,7 +121,7 @@ export const Sound = {
     const t = ctx.currentTime, src = ctx.createBufferSource(); src.buffer = stepBuf; src.playbackRate.value = (run ? 0.8 : 1) * (0.9 + Math.random() * 0.2);
     const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = run ? 900 : 1300;
     const g = ctx.createGain(); g.gain.value = 0.03 + k * 0.05;
-    src.connect(f); f.connect(g); g.connect(master); src.start(t);
+    src.connect(f); f.connect(g); g.connect(fx); src.start(t);
   },
   // rain: filtered noise, looped
   rain(vol: number) {
@@ -119,7 +132,7 @@ export const Sound = {
       const src = ctx.createBufferSource(); src.buffer = b; src.loop = true;
       const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2400; f.Q.value = 0.5;
       const gain = ctx.createGain(); gain.gain.value = 0;
-      src.connect(f); f.connect(gain); gain.connect(master); src.start();
+      src.connect(f); f.connect(gain); gain.connect(fx); src.start();
       rainN = { src, gain };
     }
     if (!rainN) return;
@@ -132,7 +145,7 @@ export const Sound = {
     if (vol > 0.001 && !siren) {
       const osc = ctx.createOscillator(), lfo = ctx.createOscillator(), depth = ctx.createGain(), gain = ctx.createGain();
       osc.type = 'triangle'; osc.frequency.value = 820; lfo.type = 'sine'; lfo.frequency.value = 0.35; depth.gain.value = 260; gain.gain.value = 0;
-      lfo.connect(depth); depth.connect(osc.frequency); osc.connect(gain); gain.connect(master);
+      lfo.connect(depth); depth.connect(osc.frequency); osc.connect(gain); gain.connect(fx);
       osc.start(); lfo.start();
       siren = { osc, lfo, gain };
     }
@@ -155,7 +168,7 @@ export const Sound = {
       const lfo = ctx.createOscillator(), depth = ctx.createGain(); lfo.frequency.value = 11; depth.gain.value = 45; lfo.connect(depth); depth.connect(osc.frequency);
       const og = ctx.createGain(); og.gain.value = 0.35;
       const gain = ctx.createGain(); gain.gain.value = 0;
-      noise.connect(bp); bp.connect(gain); osc.connect(og); og.connect(gain); gain.connect(master);
+      noise.connect(bp); bp.connect(gain); osc.connect(og); og.connect(gain); gain.connect(fx);
       noise.start(); osc.start(); lfo.start();
       squealN = { osc, lfo, noise, gain, bp };
     }
@@ -172,7 +185,7 @@ export const Sound = {
     if (on && !engine) {
       const osc = ctx.createOscillator(), osc2 = ctx.createOscillator(), gain = ctx.createGain(), filter = ctx.createBiquadFilter();
       osc.type = 'sawtooth'; osc2.type = 'square'; filter.type = 'lowpass'; filter.frequency.value = 380; gain.gain.value = 0;
-      osc.connect(filter); osc2.connect(filter); filter.connect(gain); gain.connect(master);
+      osc.connect(filter); osc2.connect(filter); filter.connect(gain); gain.connect(fx);
       osc.start(); osc2.start();
       engine = { osc, osc2, gain, filter };
     }
