@@ -52,6 +52,7 @@ The first three blocks were the quality bar (approved). The other 12 districts e
 | Orange Mound, Dallas St across from Historic Melrose, Spottswood to Park | `dallas-melrose` | 38 houses on both sides: observed footprint, setback and street side; narrow lots get the front gable; no two neighbors share a shell; walks, driveways, yard trees, porch lights and house numbers |
 | Cooper & Young | `cooper-young` | The storefronts on the four corners and along both streets, with a corner entrance on the corner vertex and real local names |
 | South Main, Butler to G.E. Patterson | `south-main-ge-patterson` | The warehouse and storefront block: tall stories, deep loft openings, mixed ground floors, service doors on the alleys |
+| South Main, Beale down to G.E. Patterson | `south-main-beale-patterson` | The rest of the South Main strip that the downtown dressing and the landmarks leave plain (about 40 buildings) in the same warehouse and storefront kit; civic names only, so chains and shops get trade words |
 | Fairgrounds, East Parkway approach | `east-parkway-approach` | The houses facing the park, light poles down the park side, a LIBERTY PARK gate with ticket kiosks, a path in and light towers, and a separate fenced service edge with a guard booth and striped parking |
 | Midtown, Union Ave | `union-midtown` | Freestanding shops with curb cuts |
 | Midtown, McLean turnoff (Central Gardens side) | `mclean-central-gardens`, `mclean-apartments` | Houses with deeper setbacks, deep porches and shade, and a row of apartments with stoops |

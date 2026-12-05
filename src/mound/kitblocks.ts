@@ -58,6 +58,14 @@ export const BLOCKS: BlockSpec[] = [
     center: [-5371, -380], radius: 70, zRange: [-440, -306], maxGap: 9, names: 'local',
     ref: 'Guide milestone 3; OSM footprints, heights and business names; downtown-reference.md (South Main)', observed: ['footprint', 'height', 'business names'], estimated: ['bay rhythm', 'ground floor conversions', 'infill', 'loading doors'],
   },
+  // ---- South Main from Beale down to G.E. Patterson (the arts district): the buildings the downtown dressing and the
+  // landmarks leave plain, in the same warehouse-and-storefront kit as the G.E. Patterson corner (Jack, Phase 1:
+  // "test the facade kit on the Main Street strip first")
+  {
+    code: 'south-main-beale-patterson', district: 'southMain', use: 'commercial', streets: [/^South Main Street$/],
+    path: [[-5005, -1110], [-5362, -500]], depth: 45, maxGap: 9, names: 'civic',
+    ref: 'Jack, Phase 1 roadmap; OSM footprints and heights; downtown-reference.md (South Main walk north from G.E. Patterson)', observed: ['footprint', 'height'], estimated: ['bay rhythm', 'ground floor conversions', 'infill', 'loading doors', 'materials'],
+  },
   // ---- Fairgrounds / Liberty Park: East Parkway from Central to Tiger Lane. The houses face the park; on the park
   // side, a public entrance with a named gate, ticket booths and a path in, and a separate fenced service edge
   {
