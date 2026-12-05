@@ -946,6 +946,20 @@ export function setupDecks(D: DeckData, quick = false) {
 }
 let G0: Float32Array | null = null;
 /** the ground under the railroad: as surveyed, not dug out for a street's underpass */
+// a pit dug under a landmark that sits below grade (the bowls at Tobey Skate Park): every fine point inside the outline
+// goes `depth` under the ground as surveyed. Call after setupDecks; the landmark builds its own surface over it from
+// railGround (the ground before this dig) and hands the game its own ground function
+export function digPit(p: number[], depth: number) {
+  if (!M) return;
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (let k = 0; k < p.length; k += 2) { x0 = Math.min(x0, p[k]); x1 = Math.max(x1, p[k]); z0 = Math.min(z0, p[k + 1]); z1 = Math.max(z1, p[k + 1]); }
+  const I0 = Math.max(0, Math.ceil((x0 - M.x0) / FS)), I1 = Math.floor((x1 - M.x0) / FS), J0 = Math.max(0, Math.ceil((z0 - M.z0) / FS)), J1 = Math.floor((z1 - M.z0) / FS);
+  for (let J = J0; J <= J1; J++) for (let I = I0; I <= I1; I++) {
+    const x = M.x0 + I * FS, z = M.z0 + J * FS;
+    let c = false; for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) if ((p[i + 1] > z) !== (p[j + 1] > z) && x < p[j] + ((z - p[j + 1]) * (p[i] - p[j])) / (p[i + 1] - p[j + 1])) c = !c;
+    if (c) setFine(I, J, fineSv(I, J) - depth);
+  }
+}
 export const railGround = (x: number, z: number) => (M ? sample(G0 ?? G, x, z) : 0);
 /** the ground as surveyed, before any underpass was dug (check-decks.mjs measures the digs against it) */
 export const surveyY = (x: number, z: number) => (M ? coarse(G, x, z) : 0);
