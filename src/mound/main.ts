@@ -51,7 +51,7 @@ import { setupGraphics } from './graphics';
 import { GearUI, STASH_BACK, STASH_CASH, SCANNER_R, WATERWORKS, makeStash, makeWaterworks, stashSpots } from './gear';
 import { AMMO, BLASTERS, CARRY, FOREGRIP, WHEEL_GROUPS, Water, blasterIcons, holdInHand, makeAmmoCan, makeBlaster, makePack, type AmmoType, type WetHit } from './blasters';
 import { BAT_DUR, CHOP_DUR, ManeMoves, poseSwim, reach, relaxHand, setFist, swimSurge } from './hands';
-import { JAM_SPOT, Skater, heightAt, makeBoard, setSkateGround } from './skate';
+import { JAM_SPOT, Skater, heightAt, makeBoard, setSkateGround, skateGroundAt } from './skate';
 import { alongPath, giveWay, HEAT_MAX, HEAT_TITLES, Heat, nearestRoad, type Officer, type Unit } from './heat';
 import { BigMap, type MapIcon } from './bigmap';
 import { ROADS, SIDEWALK, type Road } from './layout';
@@ -412,7 +412,7 @@ async function boot() {
     }
     return h;
   };
-  const groundAt = (x: number, z: number) => Math.max(REAL ? 0 : heightAt(x, z), rampY(x, z), floorAt(x, z));
+  const groundAt = (x: number, z: number) => Math.max(REAL ? 0 : heightAt(x, z), rampY(x, z), floorAt(x, z), REAL ? skateGroundAt(x, z) : 0); // + the skateparks' bowls and ledges (Tobey)
   setSkateGround(groundAt); // the board rides the same ground: up the stunt ramps, onto the raised floors
   let maneMode = 0; // seconds of the gold glow (faster on foot and in the car)
 

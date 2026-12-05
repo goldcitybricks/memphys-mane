@@ -59,6 +59,18 @@ export function heightAt(x: number, z: number) {
 let ground: (x: number, z: number) => number = heightAt;
 export function setSkateGround(f: (x: number, z: number) => number) { ground = f; }
 
+// skateparks built into the real map (Tobey Skate Park, Al Town): each hands in its own ground (bowls dug below the
+// street, banks, ledges), measured like groundAt (above the dug ground under it); main.ts groundAt takes the highest
+// of these and the rest of the ground, so Mane walks the same surfaces the board rides. (Their grind edges and
+// session spots go to skatespots.ts.)
+export interface SkateGround { x0: number; z0: number; x1: number; z1: number; at(x: number, z: number): number }
+export const SKATE_GROUNDS: SkateGround[] = [];
+export function skateGroundAt(x: number, z: number) {
+  let h = 0;
+  for (const p of SKATE_GROUNDS) if (x >= p.x0 && x <= p.x1 && z >= p.z0 && z <= p.z1) h = Math.max(h, p.at(x, z));
+  return h;
+}
+
 // ---- the board model
 export interface Board { root: THREE.Group; trick: THREE.Group }
 export function makeBoard(): Board {
@@ -269,6 +281,11 @@ export class Skater {
       const climb = this.groundVy;
       this.groundVy = (h - oy) / Math.max(dt, 1e-3);
       if (h < this.y - 0.08) { this.air = true; this.vy = Math.max(0, climb) * 1.15; this.spin = 0; this.groundVy = 0; }
+      // up a steep transition to its coping (a bowl wall, the wave at Tobey): the wall runs out under you and you go on
+      // up, straight up, into the air over the lip, and come back down the same wall (a stunt ramp is never this steep)
+      else if (climb > 3 && climb / Math.max(0.5, Math.abs(this.v)) > 1.2 && this.groundVy < climb * 0.4) {
+        this.air = true; this.vy = Math.min(9, climb * 0.95); this.v *= 0.06; this.spin = 0; this.groundVy = 0; this.y = Math.max(h, oy);
+      }
       else this.y = h;
     }
   }

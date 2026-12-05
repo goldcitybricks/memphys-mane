@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { Colliders, type Poly } from './collide';
 import { buildDowntown } from './downtown';
 import { buildFairgrounds } from './fairgrounds';
+import { buildTobey, tobeyDig } from './tobey';
 import { buildOrangeMound } from './orangemound';
 import { buildCourtSquare, courtSquareIds } from './courtsquare';
 import { buildBallpark, ballparkIds } from './ballpark';
@@ -610,6 +611,8 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   D.buildings.forEach((b, i) => { if (!noCollide.has(i)) footPolys.set(i, C.addPoly(b.p, b.h)); });
   // the bridges' decks, carried across from end to end over the real ground (terrain.ts)
   setupDecks(D);
+  // Tobey Skate Park's bowls are below grade: the pit under its concrete, dug before the ground is drawn
+  tobeyDig(D);
   // is this spot near an underpass dig (on one of terrain.ts's fine tiles)
   const digNear = (x: number, z: number) => Math.abs(railDug(x, z)) > 0.05 || Math.abs(railDug(x + 6, z)) > 0.05 || Math.abs(railDug(x - 6, z)) > 0.05 || Math.abs(railDug(x, z + 6)) > 0.05 || Math.abs(railDug(x, z - 6)) > 0.05;
   const wallsIn = new Map<number, number[][]>();
@@ -633,6 +636,9 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // Orange Mound's landmarks from Jack's photos: the welcome sign, Melrose stadium, the community center, the Park Ave houses
   const mound = buildOrangeMound(D, C, lowSpec, A);
   root.add(mound.root);
+  // Tobey Skate Park on Avery: bowls, the street section, the steel wave (its surfaces are built at their own heights)
+  const tobey = buildTobey(D, C, lowSpec, A);
+  if (tobey) { root.add(tobey.root); settle(tobey.root); }
   // Court Square downtown, from Jack's aerials: the towers around the square, the square itself
   const court = buildCourtSquare(D, C, lowSpec, A, downtown.dressed);
   root.add(court.root);
@@ -1344,7 +1350,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     const R = T.rng(4242);
     for (const a of D.areas) {
       if (a.t !== 'p') continue;
-      if ((a.n && /Football/i.test(a.n)) || mound.keepClear.includes(a.p)) continue; // no trees on a football field
+      if ((a.n && /Football/i.test(a.n)) || a.s === 'skateboard' || mound.keepClear.includes(a.p)) continue; // no trees on a football field or in a skatepark
       const p = a.p; let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
       for (let k = 0; k < p.length; k += 2) { x0 = Math.min(x0, p[k]); x1 = Math.max(x1, p[k]); z0 = Math.min(z0, p[k + 1]); z1 = Math.max(z1, p[k + 1]); }
       const step = lowSpec ? 22 : 16;

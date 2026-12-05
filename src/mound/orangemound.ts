@@ -208,7 +208,7 @@ function hedgeTex() {
   for (let i = 0; i < 900; i++) { const v = R(); g.fillStyle = v < 0.4 ? '#2c5420' : v < 0.8 ? '#5a8a36' : '#7aa848'; g.beginPath(); g.ellipse(R() * 128, R() * 128, 2 + R() * 3, 1.5 + R() * 2, R() * 3, 0, Math.PI * 2); g.fill(); }
   return tex(c, true);
 }
-function chainTex() {
+export function chainTex() {
   const [c, g] = canvas(64, 64);
   g.strokeStyle = 'rgba(190,196,200,1)'; g.lineWidth = 2.2;
   for (let k = -64; k < 128; k += 16) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + 64, 64); g.stroke(); g.beginPath(); g.moveTo(k + 64, 0); g.lineTo(k, 64); g.stroke(); }
