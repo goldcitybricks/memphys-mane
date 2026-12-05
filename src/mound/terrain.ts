@@ -105,9 +105,15 @@ function cutAll(polys: Vtx[][], f: (v: Vtx) => number): Vtx[][] {
   return out;
 }
 
+// the buildings' own footing: for a point on or close to a building, the height that whole building stands at, so it
+// goes up as one rigid piece (the foot of its walls still meets the ground). Set by real.ts from the map's footprints
+let footing: ((x: number, z: number) => number | undefined) | null = null;
+export function setFooting(fn: typeof footing) { footing = fn; }
 // a copy of the geometry (world coordinates) lying on the ground. Triangles bigger than `fine` meters across are
 // cut along the grid so they follow the ground exactly; smaller ones just have their points raised.
-export function bend(src: THREE.BufferGeometry, fine = 2.5): THREE.BufferGeometry {
+// rigid (buildings): every point near a footprint is raised by that building's footing instead of the ground under
+// the point. Bent point by point, a facade on a slope zigzagged and its windows and storefronts sheared (Jack, 4 Dec 2026)
+export function bend(src: THREE.BufferGeometry, fine = 2.5, rigid = false): THREE.BufferGeometry {
   if (!M) return src;
   const g = src.index ? src.toNonIndexed() : src;
   const names = Object.keys(g.attributes).filter((k) => k === 'position' || !(g.attributes[k] as unknown as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute);
@@ -153,8 +159,10 @@ export function bend(src: THREE.BufferGeometry, fine = 2.5): THREE.BufferGeometr
   const P = out[0];
   for (let i = 0; i < P.length; i += 3) {
     const x = P[i], z = P[i + 2];
-    P[i + 1] += sample(G, x, z);
-    if (ni >= 0) {
+    const f = rigid && footing ? footing(x, z) : undefined;
+    // (the foot of a wall reaches down to the ground where it falls away: no building floats on its low side)
+    P[i + 1] += f === undefined ? sample(G, x, z) : P[i + 1] < 0.05 ? Math.min(f, sample(G, x, z)) : f;
+    if (ni >= 0 && f === undefined) {
       // the normal follows the slope: a flat face tips with the ground, a wall stays upright
       const N = out[ni], [gx, gz] = slopeAt(x, z), ny = N[i + 1];
       const nx = N[i] - gx * ny, nz = N[i + 2] - gz * ny, l = Math.hypot(nx, ny, nz) || 1;
@@ -195,7 +203,7 @@ export function settle(o: THREE.Object3D) {
       n.userData.settled = true; return;
     }
     if (ident && (mesh.isMesh || (n as THREE.LineSegments).isLine || (n as THREE.Points).isPoints) && mesh.geometry) {
-      mesh.geometry = bend(mesh.geometry, mesh.isMesh ? 2.5 : 1e9);
+      mesh.geometry = bend(mesh.geometry, mesh.isMesh ? 2.5 : 1e9, !!n.userData.rigid);
       n.userData.settled = true;
       for (const c of n.children) visit(c);
       return;
@@ -212,7 +220,7 @@ export function settle(o: THREE.Object3D) {
         if ((me as unknown as THREE.InstancedMesh).isInstancedMesh || (c as THREE.Sprite).isSprite) { raise(c); return; }
         if (!(me.isMesh || (c as THREE.Line).isLine) || !me.geometry || c.userData.abs) return;
         const w = me.matrixWorld, g = me.geometry.clone().applyMatrix4(w);
-        const bent = bend(g, me.isMesh ? 2.5 : 1e9); bent.applyMatrix4(new THREE.Matrix4().copy(w).invert());
+        const bent = bend(g, me.isMesh ? 2.5 : 1e9, !!(c.userData.rigid || n.userData.rigid)); bent.applyMatrix4(new THREE.Matrix4().copy(w).invert());
         bent.computeBoundingSphere(); me.geometry = bent;
       });
       n.userData.settled = true; return;
@@ -442,7 +450,10 @@ let curb: (x: number, z: number) => number = () => 0;
 export function setCurb(fn: (x: number, z: number) => number) { curb = fn; }
 // up on a sidewalk: 0.14 m, else 0
 export const curbY = (x: number, z: number) => curb(x, z);
-const saved: { o: THREE.Object3D; y: number; q?: THREE.Quaternion }[] = [];
+// (a tipped one gets its rotation back as the angles it was set with, not as a quaternion: turned back into angles,
+// a car facing more than 90 degrees off +z came back as (180, 180 - yaw, 180), and the next frame's `rotation.y = yaw`
+// on top of that drew it at 180 - yaw. Every other frame a police unit swung between its heading and that mirror)
+const saved: { o: THREE.Object3D; y: number; r?: [number, number, number, THREE.EulerOrder] }[] = [];
 const savedInst: { m: THREE.InstancedMesh; ys: Float32Array }[] = [];
 const tq = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), nrm = new THREE.Vector3();
 function lift(o: THREE.Object3D, skip: Set<THREE.Object3D>) {
@@ -478,7 +489,7 @@ function lift(o: THREE.Object3D, skip: Set<THREE.Object3D>) {
     const sf = (f - b) / (2 * hl), ss = (l - r) / (2 * hw);
     nrm.set(-(fx * sf + fz * ss), 1, -(fz * sf - fx * ss)).normalize();
     tq.setFromUnitVectors(up, nrm);
-    saved.push({ o, y: p.y, q: o.quaternion.clone() });
+    const e = o.rotation; saved.push({ o, y: p.y, r: [e.x, e.y, e.z, e.order] });
     o.quaternion.premultiply(tq);
   } else {
     y = standY(p.x, p.z, prev);
@@ -503,7 +514,7 @@ export function liftFrame(scene: THREE.Scene, camera: THREE.Camera, actor: THREE
   return ay;
 }
 export function dropFrame(camera: THREE.Camera) {
-  for (const s of saved) { s.o.position.y = s.y; if (s.q) s.o.quaternion.copy(s.q); if (!s.o.matrixAutoUpdate) s.o.updateMatrix(); }
+  for (const s of saved) { s.o.position.y = s.y; if (s.r) s.o.rotation.set(s.r[0], s.r[1], s.r[2], s.r[3]); if (!s.o.matrixAutoUpdate) s.o.updateMatrix(); }
   saved.length = 0;
   for (const s of savedInst) { const e = s.m.instanceMatrix.array as Float32Array; for (let i = 0; i < s.ys.length; i++) e[i * 16 + 13] = s.ys[i]; s.m.instanceMatrix.needsUpdate = true; }
   savedInst.length = 0;

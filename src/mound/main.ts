@@ -38,7 +38,7 @@ import { setLean } from './lean';
 import { setPaintScale } from './orangemound';
 import { attachHand, loadPeople, setPose, updatePeople } from './people';
 import { makeClassic, ARCHES, setHumanMaker } from './classic';
-import { loadHumans, makeHuman, playHuman, humanCount } from './humans';
+import { loadHumans, makeHuman, playHuman, humanCount, dropHuman } from './humans';
 import { makeInspector } from './inspector';
 import { CAST, CAST_BY_ID, castLine, districtAt, fits as castFits, pickCast, speedOf, temperArch, type Cast } from './cast';
 import { useClassicPeople } from './models';
@@ -265,7 +265,7 @@ async function boot() {
   };
   const tally = (id: string | undefined, k: number) => { if (id) onStreet.set(id, (onStreet.get(id) ?? 0) + k); };
   const districtHere = (x: number, z: number) => districtAt(nearestZone(REAL_ZONES, x, z), x, z);
-  const dropRig = (r: Rig) => r.root.traverse((o) => {
+  const dropRig = (r: Rig) => dropHuman(r) || r.root.traverse((o) => {
     const m = o as THREE.SkinnedMesh; if (!m.isSkinnedMesh) return;
     m.geometry.dispose(); const mat = m.material as THREE.MeshStandardMaterial; mat.map?.dispose(); mat.dispose();
   });

@@ -504,7 +504,7 @@ export function makeHuman({ s, skin, seed, arch }: HumanLook): Rig | null {
     else if (m.isSkinnedMesh && m.material !== eyeM) body = m;
   });
   // ---- the clothes
-  const mat = bodyMaterial(tpl.sex), u = mat.userData.u;
+  const mat = bodyMaterial(tpl.sex), u = mat.userData.u; mat.userData.own = true;
   body.material = mat;
   u.uSkin.value.set(skin); u.uTopC.value.set(s.topC); u.uArmC.value.set(s.top === 'vest' || s.top === 'gilet' ? s.sleeveC ?? '#e8e2d0' : s.topC);
   const coverall = s.top === 'coverall', scrubs = s.bottom === 'scrubs';
@@ -753,7 +753,7 @@ export function updateHumans(dt: number, cam: THREE.Vector3, far = 90) {
   frameN++;
   const wp = new THREE.Vector3();
   for (const h of live) {
-    if (!inScene(h.rig.root)) { h.gone += dt; if (h.gone > 20) live.delete(h); continue; }
+    if (!inScene(h.rig.root)) { h.gone += dt; if (h.gone > 3) live.delete(h); continue; } // (walkHuman adds them back)
     h.gone = 0;
     h.rig.root.getWorldPosition(wp);
     const d2 = wp.distanceToSquared(cam);
@@ -770,3 +770,18 @@ export function updateHumans(dt: number, cam: THREE.Vector3, far = 90) {
   }
 }
 export const humanCount = () => live.size;
+// someone leaving the street for good: free what is theirs alone (their clothing material, the bones' texture, the
+// animation bindings) and let the rest be. The body's geometry and the skin and hair textures are the template's,
+// shared by everybody: freeing those made every other person upload them again
+export function dropHuman(r: Rig) {
+  const h = (r as Rig & { human?: HumanState }).human;
+  if (!h) return false;
+  live.delete(h);
+  h.mixer.stopAllAction(); h.mixer.uncacheRoot(h.model);
+  h.model.traverse((o) => {
+    const m = o as THREE.SkinnedMesh;
+    if (m.isSkinnedMesh) m.skeleton.dispose();
+    if ((m as THREE.Mesh).isMesh && m.material) for (const mt of Array.isArray(m.material) ? m.material : [m.material]) if (mt.userData.own) mt.dispose();
+  });
+  return true;
+}

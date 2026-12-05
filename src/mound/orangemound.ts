@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { lean } from './lean';
 import { Mesher } from './geo';
+import { inLanes } from './lanes';
 import type { Colliders } from './collide';
 import type { RealData } from './real';
 import type { Assets } from './assets';
@@ -472,6 +473,8 @@ export function buildOrangeMound(D: RealData, C: Colliders, lowSpec: boolean, A:
   const fence = (t: Record<string, G>, p0: P2, p1: P2, h = 1.25, collide = true) => {
     const len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]); if (len < 0.3) return;
     const tx = (p1[0] - p0[0]) / len, tz = (p1[1] - p0[1]) / len, n: P2 = [-tz, tx];
+    // a yard that runs out to the next street over (a lot deeper than the block): no fence across that street's lanes
+    for (let s = 0; s <= len; s += 1) if (inLanes(D, p0[0] + tx * s, p0[1] + tz * s, 0.3)) return;
     geo(t, 'chain').wall(p0, p1, 0.05, h, n, 0, len / 0.5, 0.1, h / 0.5);
     const posts = Math.max(1, Math.round(len / 3));
     for (let k = 0; k <= posts; k++) { const x = p0[0] + tx * (len * k) / posts, z = p0[1] + tz * (len * k) / posts; geo(t, 'metal').cyl(x, 0, z, 0.04, 0.04, h + 0.05, 5, col('#a8acb0')); if (collide) C.addCircle(x, z, 0.2); }
