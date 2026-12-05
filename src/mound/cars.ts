@@ -417,6 +417,27 @@ export function makeCar2(style: CarStyle, P: Prof, base: { top: number; accel: n
       box(0.26, 0.17, 0.1, M.seat, sx * 0.38, cy + 0.88, bz - 0.44);
     }
     if (c[1] < bz - 0.9) { box(P.W - 0.5, 0.5, 0.12, M.seat, 0, cy + 0.42, c[1] + 0.25); }
+  } else {
+    // an open top (the Sunliner): a cockpit cut into the body, two bucket seats, the dash and wheel, a raked
+    // windshield in a frame. Without them it was a flat slab of paint with nothing on top (Jack: "it doesn't look
+    // like a car")
+    const top = P.belt, z0 = c[0] + 0.1, z1 = c[3] - 0.05, zl = z1 - z0;
+    box(P.W - 0.36, 0.05, zl, M.cabin, 0, top + 0.005, (z0 + z1) / 2); // the cockpit floor seen from above
+    box(P.W - 0.3, 0.07, 0.06, M.trim, 0, top + 0.02, z0 - 0.02); // the rim round the cockpit
+    for (const sx of [1, -1]) box(0.05, 0.07, zl, M.trim, sx * (P.W / 2 - 0.16), top + 0.02, (z0 + z1) / 2);
+    const sz = z0 + zl * 0.32;
+    for (const sx of [1, -1]) {
+      // sunk into the body: only the top of the backs and the headrests stand above the doors
+      const back = box(0.44, 0.42, 0.1, M.seat, sx * 0.36, top + 0.02, sz - 0.14); back.rotation.x = -0.22;
+      box(0.22, 0.13, 0.09, M.seat, sx * 0.36, top + 0.28, sz - 0.2);
+    }
+    box(P.W - 0.4, 0.16, 0.3, M.cabin, 0, top + 0.08, z1 - 0.18); // the dash
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.02, 6, 18), M.cabin); wheel.position.set(0.36, top + 0.22, z1 - 0.42); wheel.rotation.x = -0.9; root.add(wheel);
+    // the windshield, leaned back over the dash, in a dark frame
+    const wsH = 0.34, lean = 0.5, wz = z1 - 0.02, ws = new THREE.Group(); ws.position.set(0, top + 0.02, wz); ws.rotation.x = -lean; root.add(ws);
+    box(P.W - 0.42, wsH, 0.012, mats.wind, 0, wsH / 2, 0, ws);
+    box(P.W - 0.36, 0.035, 0.03, M.trim, 0, wsH, 0, ws);
+    for (const sx of [1, -1]) box(0.035, wsH, 0.03, M.trim, sx * (P.W / 2 - 0.19), wsH / 2, 0, ws);
   }
   // wipers and the cowl
   if (!open) for (const sx of [1, -1]) { const wpr = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.012, 0.02), M.trim); wpr.position.set(sx * 0.3 - 0.05, S.yt(c[3]) + 0.025, c[3] - 0.02); wpr.rotation.y = sx * 0.12; root.add(wpr); }
