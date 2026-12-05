@@ -15,6 +15,7 @@ import { bridgeKeep, bridgeOpen, nearBridge, onDeck, toSU, PW, deckY, DX, DZ, ST
 import { LM_FOG, VIEW_FAR, viewK, viewReach } from './farview';
 import { SEMI_DOOR_Z, type BridgeRide } from './bridgetraffic';
 import { Trains } from './trains';
+import { inLanes } from './lanes';
 import { buildRealWorld, loadReal, realMode, realStreetLabels, REAL_MAP_SCALE, REAL_WIDE, REAL_ZONES, type RealData } from './real';
 import { SOUTH_UPTOWN_PLACES } from './southuptown';
 import { BOUNDS, zoneAt, type Zone } from './layout';
@@ -537,7 +538,9 @@ async function boot() {
   let devFreeze = false, devCam: number[] | null = null;
   const lineupObjs: THREE.Object3D[] = [], lineupRigs: Rig[] = [];
   if (new URLSearchParams(location.search).has('dev')) (window as unknown as { __dev: unknown }).__dev = {
-    P, mane, moves, guns, handL, handR,
+    P, mane, moves, guns, handL, handR, zones: REAL_ZONES,
+    // a spot out in a street's lanes (lanes.ts), for the drive-around sweep
+    inLanes: (x: number, z: number, inset = 0.4, maxK = 5) => !!realData && inLanes(realData, x, z, inset, maxK),
     freeze: (on: boolean) => { devFreeze = on; },
     // a row of people (by type) or rides (roster ids) standing in front of Mane, for look checks; [] clears it
     lineup: (items: string[], gap = 1.1, d = 4) => {

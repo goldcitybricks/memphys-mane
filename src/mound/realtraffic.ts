@@ -662,15 +662,36 @@ export class RealTraffic extends Traffic implements StreetNav {
       }
       // the one behind is the one that has the other in front of it (if both or neither, the later one gives way)
       const aSees = (b.x - a.x) * Math.sin(a.yaw) + (b.z - a.z) * Math.cos(a.yaw) > 0, bSees = (a.x - b.x) * Math.sin(b.yaw) + (a.z - b.z) * Math.cos(b.yaw) > 0;
-      const back = aSees && !bSees ? a : bSees && !aSees ? b : this.first(a, b) ? b : a;
-      const other = back === a ? b : a;
-      for (let k = 0; k < 16 && overlap(a, b) > 0; k++) {
-        const fx = Math.sin(back.yaw), fz = Math.cos(back.yaw);
-        back.x -= fx * 0.4; back.z -= fz * 0.4; back.s = Math.max(0, back.s - 0.4);
+      // two cars right on top of each other (a turn into the same spot, a shove): pulling them apart one way and the
+      // lane pulling them back each frame shook them in place. Out of sight, one goes to a street up ahead; in sight,
+      // neither holds, and they drive off each other
+      const [al] = footprint(a.model), [bl] = footprint(b.model);
+      if (Math.hypot(a.x - b.x, a.z - b.z) < (al + bl) * 0.35 && !a.kick && !b.kick) {
+        const far = (c: RCar) => (c.x - this.fx) ** 2 + (c.z - this.fz) ** 2 > 70 * 70;
+        const mv = far(b) ? b : far(a) ? a : null;
+        const l = mv && this.pick(this.grid, this.fx, this.fz, this.carR[1] * 0.42, this.carR[1]);
+        if (mv && l && this.clearAt(l, mv)) { this.place(mv, l); continue; }
+        a.hold = Math.min(a.hold, 0); b.hold = Math.min(b.hold, 0);
+        continue;
       }
-      // still touching (it had nowhere to back into): slide the two apart sideways on the shortest way out
+      let back = aSees && !bSees ? a : bSees && !aSees ? b : this.first(a, b) ? b : a;
+      // a car just round a corner (at the very start of its street) has no street behind it to back into: moved back
+      // anyway, it slid forward to its spot on the street again next frame and shook there. The other one backs off
+      if (back.s < 0.5 && (back === a ? b : a).s >= 0.5) back = back === a ? b : a;
+      const other = back === a ? b : a;
+      // in short steps (a 0.4 m step overshot, and a car shoved back and nosing in again every frame shook in place:
+      // the drive-around sweep counted hundreds of back-and-forths in a jam), then a moment's pause before it creeps on
+      let moved = 0;
+      for (; moved < 64 && overlap(a, b) > 0 && back.s >= 0.1; moved++) {
+        const fx = Math.sin(back.yaw), fz = Math.cos(back.yaw);
+        back.x -= fx * 0.1; back.z -= fz * 0.1; back.s -= 0.1;
+      }
+      if (moved) back.hold = Math.max(back.hold, 0.8);
+      // still touching (it had nowhere to back into): slide the two apart sideways on the shortest way out. Not two
+      // cars both right at the corner with no street behind either: each frame's slide was undone by the lane they
+      // keep to and the pair shook there for good; they nose past each other instead
       const left = overlap(a, b);
-      if (left > 0) {
+      if (left > 0 && (moved || back.s >= 0.1)) {
         const [ux, uz] = sepAxis(a, b), sg = (b.x - a.x) * ux + (b.z - a.z) * uz >= 0 ? 1 : -1;
         a.x -= ux * sg * (left / 2 + 0.05); a.z -= uz * sg * (left / 2 + 0.05); b.x += ux * sg * (left / 2 + 0.05); b.z += uz * sg * (left / 2 + 0.05);
         other.model.root.position.set(other.x, other.model.root.position.y, other.z);

@@ -27,6 +27,8 @@ Pointers, not prose. Find the system here, open only those files. Line numbers a
 ## Open world (`src/mound/`)
 `main.ts` (~5150 lines) is one `boot()` closure. Section headers are `// ---------- name`; grep them. Main loop: `frame()` ~775, `step()` ~799 (calls every `*Step`).
 
+**Glitch sweep**: `node tools/mound/check-sweep.mjs [shots-dir] [--zones=A,B] [--secs=40]` drives and walks every district (`?dev` `zones`, `inLanes`) and fails on cars/Mane in walls, under or floating, stuck, NaN, traffic jitter, black frames, props/markers in lanes, streets counted as river, spots in water. Run it before any PR touching driving, traffic, collision or placement. `lanes.ts` `inLanes` = keep solid props out of street lanes.
+
 **Heat / wanted / police**
 - Siren light bars: `flash` in city.ts (needs each light's `userData.c`); any vehicle with `sirenOn` flashes from main.ts `step()`.
 - `heat.ts`: `Heat` class (`add`, `drop`, `spawn`, `roadblock`, `update`, `stepOfficer`, `drive`), `route`/`nearestRoad` (police routing), `HEAT_MAX`, `HEAT_TITLES`.
