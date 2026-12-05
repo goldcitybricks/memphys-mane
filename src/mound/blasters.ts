@@ -14,7 +14,8 @@ import type { Colliders } from './collide';
 import { heightAt } from './skate';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-export type BlasterKind = 'drizzler' | 'gulp' | 'sprinkler' | 'triple' | 'pack' | 'cannon' | 'slugger' | 'spritzer' | 'storm' | 'balloon' | 'bottle' | 'charge';
+export type BlasterKind = 'drizzler' | 'gulp' | 'sprinkler' | 'triple' | 'pack' | 'cannon' | 'slugger' | 'spritzer' | 'storm' | 'balloon' | 'bottle' | 'charge'
+  | 'hog' | 'flood' | 'hose' | 'slush';
 // three kinds of MEMPHYS Water feed them: STILL cans for the stream blasters, a whole CASE for the pressure ones, ICED for the spray.
 // MEMPHYS makes no sparkling water (Jack, 3 Dec 2026), so the pressure blasters run on a case of cans
 export type AmmoType = 'still' | 'case' | 'iced';
@@ -23,7 +24,13 @@ export const AMMO: Record<AmmoType, { name: string; color: string; label: string
   case: { name: 'CASE OF MEMPHYS WATER', color: '#f5c542', label: 'CASE', grab: 'A CASE OF MEMPHYS WATER', water: 'WATER FROM THE CASE' },
   iced: { name: 'MEMPHYS ICED', color: '#b07cff', label: 'ICED', grab: 'A CAN OF MEMPHYS ICED', water: 'ICED WATER' },
 };
-export const CARRY = 12; // carry one of everything, the classic way
+// The big stuff (Jack, 5 Dec 2026): four water weapons you can't find lying around. They're sold at MEMPHYS
+// WATERWORKS (gear.ts) and each one also sits in one of the hidden gear stashes
+//   HYDRANT HOG: a six-barrel water minigun; hold to spin it up, then a torrent. You walk slow while it runs
+//   FLOOD STAGE: a shoulder launcher; one giant water torpedo that bursts like a broken main
+//   BIG MUDDY: a fire-hose nozzle on a reel; a long hard stream that knocks folks clean off their feet
+//   BRAIN FREEZE: a pump gun that fires a fan of iced slush; every chunk bursts where it lands
+export const CARRY = 16; // carry one of everything, the classic way
 // role: what it plays like. max 0 = never runs dry (the bat)
 export const BLASTERS: { kind: BlasterKind; name: string; role: string; max: number; tip: string; ammo: AmmoType }[] = [
   { kind: 'drizzler', name: 'DRIZZLER', role: 'WATER PISTOL', max: 60, tip: 'ONE SQUIRT PER TAP', ammo: 'still' },
@@ -38,6 +45,22 @@ export const BLASTERS: { kind: BlasterKind; name: string; role: string; max: num
   { kind: 'balloon', name: 'WATER BALLOON', role: 'THROWN', max: 8, tip: 'HOLD TO WIND UP, LET GO TO THROW', ammo: 'iced' },
   { kind: 'bottle', name: 'GLASS BOTTLE', role: 'THROWN', max: 5, tip: 'THROW IT: IT SHATTERS INTO A SOAKING PUDDLE', ammo: 'case' },
   { kind: 'charge', name: 'SPLASH CHARGE', role: 'REMOTE', max: 6, tip: 'TAP TO TOSS A CHARGE, HOLD TO BURST THEM ALL', ammo: 'case' },
+  { kind: 'hog', name: 'HYDRANT HOG', role: 'WATER MINIGUN', max: 600, tip: 'HOLD TO SPIN UP, THEN A TORRENT. YOU WALK SLOW', ammo: 'case' },
+  { kind: 'flood', name: 'FLOOD STAGE', role: 'WATER LAUNCHER', max: 6, tip: 'ONE GIANT WATER TORPEDO. IT BURSTS LIKE A BROKEN MAIN', ammo: 'case' },
+  { kind: 'hose', name: 'BIG MUDDY', role: 'FIRE HOSE', max: 800, tip: 'HOLD FOR A LONG HARD STREAM THAT KNOCKS FOLKS DOWN', ammo: 'still' },
+  { kind: 'slush', name: 'BRAIN FREEZE', role: 'SLUSH SHOTGUN', max: 30, tip: 'A FAN OF ICED SLUSH. EVERY CHUNK BURSTS', ammo: 'iced' },
+];
+// the wheel's eight slots, GTA style: one kind of weapon per slot, ◀ ▶ (or the mouse wheel, L2/R2) to pick inside it.
+// -1 = hands. Order inside a slot: the one you start with first, the big ones last
+export const WHEEL_GROUPS: { name: string; items: number[] }[] = [
+  { name: 'MELEE', items: [-1, 6] },
+  { name: 'PISTOL', items: [0] },
+  { name: 'SMG', items: [7, 3] },
+  { name: 'SHOTGUN', items: [2, 15] },
+  { name: 'RIFLE', items: [8, 5] },
+  { name: 'SPRAY', items: [4, 14] },
+  { name: 'HEAVY', items: [1, 13, 12] },
+  { name: 'THROWN', items: [9, 10, 11] },
 ];
 
 const plastic = (c: string) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.3 });
@@ -119,6 +142,44 @@ export function makeBlaster(kind: BlasterKind) {
     add(tube(0.08, 0.07), plastic(NEON.orange), 0, 0.03, 0.04);
     add(ball(0.025), new THREE.MeshBasicMaterial({ color: '#ff2a2a' }), 0, 0.08, 0.04);
     add(box(0.05, 0.09, 0.03), plastic('#2a2a30'), 0.1, 0.02, -0.04); // the clicker
+  } else if (kind === 'hog') {
+    // a six-barrel minigun in hydrant red: the barrels spin (userData.spin), a yellow drum tank under it
+    grip(NEON.grey, -0.04);
+    add(box(0.14, 0.14, 0.34), plastic(NEON.red), 0, 0.06, 0.04);
+    add(box(0.04, 0.07, 0.22), plastic(NEON.yellow), 0, 0.18, 0.02); // carry handle
+    const spin = new THREE.Group(); spin.position.set(0, 0.06, 0.2); g.add(spin);
+    const bm = plastic(NEON.grey);
+    for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2, o = new THREE.Mesh(tube(0.018, 0.5), bm); o.rotation.x = X; o.position.set(Math.cos(a) * 0.045, Math.sin(a) * 0.045, 0.25); o.castShadow = true; spin.add(o); }
+    for (const z of [0.12, 0.44]) { const r = new THREE.Mesh(tube(0.072, 0.03), plastic(NEON.yellow)); r.rotation.x = X; r.position.z = z; spin.add(r); }
+    g.userData.spin = spin;
+    add(tube(0.11, 0.13), plastic(NEON.yellow), 0, -0.12, 0.04, 0, X); // the drum
+    add(tube(0.02, 0.22), plastic('#f0e8c8'), 0.08, -0.04, 0.08, X);
+  } else if (kind === 'flood') {
+    // a shoulder launcher: a fat teal tube, a blue water torpedo loaded in the front, a yellow sight
+    grip(NEON.teal, 0.04);
+    add(tube(0.085, 0.9), plastic(NEON.teal), 0, 0.12, 0.12, X);
+    add(tube(0.1, 0.08), plastic(NEON.yellow), 0, 0.12, 0.58, X); // muzzle ring
+    add(tube(0.1, 0.08), plastic(NEON.yellow), 0, 0.12, -0.32, X); // back ring
+    add(pill(0.07, 0.12), new THREE.MeshPhysicalMaterial({ color: '#3ab0ff', roughness: 0.1, clearcoat: 1, transparent: true, opacity: 0.85 }), 0, 0.12, 0.62, X); // the torpedo
+    add(box(0.04, 0.08, 0.1), plastic(NEON.yellow), -0.1, 0.2, 0.1); // sight
+    add(box(0.05, 0.14, 0.05), plastic(NEON.teal), 0, -0.02, 0.24); // front grip
+  } else if (kind === 'hose') {
+    // a brass fire-hose nozzle with a red hose running back to the reel on his back
+    const brass = new THREE.MeshStandardMaterial({ color: '#d4a640', metalness: 0.8, roughness: 0.3 });
+    add(tube(0.05, 0.12), plastic('#c8282a'), 0, 0.05, -0.04, X); // hose coupling
+    add(tube(0.045, 0.2, 0.05), brass, 0, 0.05, 0.12, X);
+    add(tube(0.025, 0.22, 0.045), brass, 0, 0.05, 0.33, X);
+    add(box(0.16, 0.03, 0.03), brass, 0, 0.1, 0.14); // the bale handle
+    add(box(0.05, 0.14, 0.05), plastic('#2a2a30'), 0, -0.04, 0.16); // pistol grip
+    grip('#2a2a30', -0.02);
+  } else if (kind === 'slush') {
+    // a pump gun in white and purple with a frosty slush tank on top
+    grip(NEON.purple, -0.04);
+    add(box(0.1, 0.12, 0.34), plastic('#eef4ff'), 0, 0.05, 0.08);
+    add(tube(0.032, 0.36), plastic(NEON.purple), 0, 0.05, 0.36, X);
+    add(tube(0.05, 0.13), plastic(NEON.purple), 0, -0.01, 0.34, X); // pump
+    add(pill(0.065, 0.2), new THREE.MeshPhysicalMaterial({ color: '#d8c8ff', roughness: 0.6, transparent: true, opacity: 0.9, clearcoat: 0.5 }), 0, 0.15, 0.06, X);
+    add(box(0.07, 0.11, 0.16), plastic('#eef4ff'), 0, 0.02, -0.18); // stock
   } else {
     grip(NEON.grey, -0.04);
     add(box(0.13, 0.15, 0.6), plastic(NEON.grey), 0, 0.07, 0.12);
@@ -134,9 +195,9 @@ export function makeBlaster(kind: BlasterKind) {
 // face, the origin in the middle of the grip). The blasters keep the barrel straight down the forearm with the grip
 // in the fist (the fist tips back to match the grip's rake); the bat's handle runs up through the fist with the knob
 // showing below; a balloon or a charge is squeezed in the fingers; a bottle is held by the neck
-const GRIP_Z: Partial<Record<BlasterKind, number>> = { drizzler: -0.02, gulp: -0.08, sprinkler: -0.02, triple: -0.06, pack: -0.04, spritzer: 0.02, storm: -0.02, cannon: -0.04 };
+const GRIP_Z: Partial<Record<BlasterKind, number>> = { drizzler: -0.02, gulp: -0.08, sprinkler: -0.02, triple: -0.06, pack: -0.04, spritzer: 0.02, storm: -0.02, cannon: -0.04, hog: -0.04, flood: 0.04, hose: -0.02, slush: -0.04 };
 // the long ones get the other hand up under the barrel when aiming (a point on the blaster, before it's scaled)
-export const FOREGRIP: Partial<Record<BlasterKind, [number, number, number]>> = { gulp: [0, 0, 0.3], triple: [0, 0.04, 0.3], storm: [0, -0.07, 0.2], cannon: [0, 0.0, 0.3], pack: [0, 0.05, 0.22], sprinkler: [0, 0.03, 0.17] };
+export const FOREGRIP: Partial<Record<BlasterKind, [number, number, number]>> = { gulp: [0, 0, 0.3], triple: [0, 0.04, 0.3], storm: [0, -0.07, 0.2], cannon: [0, 0.0, 0.3], pack: [0, 0.05, 0.22], sprinkler: [0, 0.03, 0.17], hog: [0, 0.18, 0.02], flood: [0, -0.02, 0.24], hose: [0, 0.1, 0.14], slush: [0, -0.01, 0.34] };
 export function holdInHand(kind: BlasterKind, obj: THREE.Object3D) {
   obj.rotation.set(0, 0, 0); obj.scale.setScalar(1.3); obj.userData.rake = 0;
   const gz = GRIP_Z[kind];
@@ -289,7 +350,8 @@ export function blasterIcons(env: THREE.Texture | null): string[] {
   const cam = new THREE.OrthographicCamera(-0.46, 0.46, 0.28, -0.28, 0.1, 10);
   cam.position.set(3, 0.4, 0.15); cam.lookAt(0, 0.05, 0.15);
   const out = BLASTERS.map((b) => {
-    const m = makeBlaster(b.kind); m.position.z = b.kind === 'triple' ? -0.12 : b.kind === 'slugger' ? -0.24 : 0;
+    const m = makeBlaster(b.kind); m.position.z = b.kind === 'triple' ? -0.12 : b.kind === 'slugger' ? -0.24 : b.kind === 'flood' ? -0.12 : 0;
+    if (b.kind === 'flood') m.scale.setScalar(0.85);
     if (b.kind === 'balloon' || b.kind === 'bottle' || b.kind === 'charge') { m.scale.setScalar(2.2); m.position.z = 0.05; }
     scene.add(m); r.render(scene, cam);
     const url = r.domElement.toDataURL('image/png');
@@ -313,7 +375,8 @@ export function makePack() {
   return g;
 }
 
-interface Drop { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; size: number; ball: boolean; mist: boolean; npc?: boolean; grav?: number }
+// r / pow: how wide it hits and how hard (pow 4 = a burst: knocks folks down); boom: on landing it bursts this big (onBoom)
+interface Drop { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; size: number; ball: boolean; mist: boolean; npc?: boolean; grav?: number; r?: number; pow?: number; boom?: number }
 export interface WetHit { x: number; z: number; y: number; r: number; power: number }
 
 // all the water in the air, drawn with one instanced mesh, plus wet spots on the ground
@@ -336,11 +399,13 @@ export class Water {
     scene.add(this.spots);
   }
 
-  shoot(x: number, y: number, z: number, dx: number, dy: number, dz: number, speed: number, opts: { size?: number; ball?: boolean; spread?: number; npc?: boolean; grav?: number; life?: number } = {}) {
+  shoot(x: number, y: number, z: number, dx: number, dy: number, dz: number, speed: number, opts: { size?: number; ball?: boolean; spread?: number; npc?: boolean; grav?: number; life?: number; r?: number; pow?: number; boom?: number } = {}) {
     if (this.drops.length >= this.MAX) this.drops.shift();
     const s = opts.spread ?? 0.04;
-    this.drops.push({ x, y, z, vx: dx * speed + (Math.random() - 0.5) * s * speed, vy: dy * speed + (Math.random() - 0.5) * s * speed, vz: dz * speed + (Math.random() - 0.5) * s * speed, life: opts.life ?? 3, size: opts.size ?? 0.07, ball: !!opts.ball, mist: false, npc: !!opts.npc, grav: opts.grav });
+    this.drops.push({ x, y, z, vx: dx * speed + (Math.random() - 0.5) * s * speed, vy: dy * speed + (Math.random() - 0.5) * s * speed, vz: dz * speed + (Math.random() - 0.5) * s * speed, life: opts.life ?? 3, size: opts.size ?? 0.07, ball: !!opts.ball, mist: false, npc: !!opts.npc, grav: opts.grav, r: opts.r, pow: opts.pow, boom: opts.boom });
   }
+  // a drop shot with `boom` landed (the FLOOD STAGE's torpedo): main.ts bursts it
+  onBoom?: (x: number, y: number, z: number, r: number) => void;
 
   // a burst right here (a splash charge going off, a bottle shattering): big splash and a wet spot
   burst(x: number, y: number, z: number, r: number) {
@@ -386,14 +451,16 @@ export class Water {
         const g = heightAt(d.x, d.z);
         const blocked = d.y < 7 && !C.free(d.x - 0.05, d.z - 0.05, d.x + 0.05, d.z + 0.05);
         const onMane = !!d.npc && !!stop && d.y > stop.y && d.y < stop.y + stop.h && (d.x - stop.x) ** 2 + (d.z - stop.z) ** 2 < stop.r * stop.r;
-        const struck = onMane || (!d.npc && hit({ x: d.x, y: d.y, z: d.z, r: d.ball ? 2.6 : 0.6, power: d.ball ? 4 : d.size > 0.08 ? 1.2 : 1 }));
+        const struck = onMane || (!d.npc && hit({ x: d.x, y: d.y, z: d.z, r: d.r ?? (d.ball ? 2.6 : 0.6), power: d.pow ?? (d.ball ? 4 : d.size > 0.08 ? 1.2 : 1) }));
         if (d.y <= g + 0.02 || blocked || struck) {
           gone = true;
           if (blocked && !struck && d.y > g + 0.3) this.onBlock?.(d.x, d.y, d.z, d.vx, d.vz, d.ball);
-          this.splash(d.x, Math.max(g, d.y), d.z, d.ball ? 34 : 3, d.ball);
+          if (d.boom) this.onBoom?.(d.x, Math.max(g, d.y), d.z, d.boom);
+          this.splash(d.x, Math.max(g, d.y), d.z, d.ball ? 34 : (d.pow ?? 0) >= 4 ? 8 : 3, d.ball);
           if (d.y <= g + 0.3) this.wet(d.x, g, d.z, d.ball ? 2.2 : 0.35 + Math.random() * 0.25);
         }
       } else if (d.mist && d.y < 0) gone = true;
+      if (gone && d.life <= 0 && d.boom) this.onBoom?.(d.x, d.y, d.z, d.boom); // a torpedo bursts at the end of its run, in the air or not
       if (gone) this.drops.splice(i, 1);
     }
     const o = this.o;
