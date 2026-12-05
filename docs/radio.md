@@ -52,9 +52,10 @@ Nothing else in the code needs to change.
   then the song goes through the game's master volume like any other. If it doesn't, the game still plays the song on
   a plain player (it notices the refusal and remembers that host), but on an iPhone that player ignores the radio's
   volume level (SOUND OFF still mutes it).
-- `text` is what the clip says. While a clip has `text` but its `file` is missing (not recorded yet), the game reads
-  the text with the browser's voice as a stand-in. Once you add the recording, keep the `text`: it's the fallback if
-  the file ever fails to load.
+- `text` is what the clip says. Every line with `text` and no recording gets a rendered stand-in voice in `tts`
+  (see "Stand-in voices" below). A real recording goes in `file` and always wins over `tts`: that's the per-line
+  override. Keep the `text` either way: if no audio loads, the browser's own voice reads it as a last resort.
+- `tts` is written by `tools/radio/voices.py`. Don't edit it by hand.
 - `"placeholder": true` marks a stand-in song (shown with "(PLACEHOLDER)"). The stations no longer carry any (Jack
   dropped the game-score stand-ins once real songs came in); if one is ever added, it bows out once its station has 3
   real songs.
@@ -76,6 +77,21 @@ the volume, the stand-in voice) are at the top of `src/mound/radio/stations.ts` 
 Hosts are in `src/mound/radio/stations.ts`. Each has a `placeholder` (what the game shows now) and the `name` from
 Jack's notes. The game shows the real name only once `confirmed: true`, so set that only after the host has said yes.
 Matt Isbell (The Blue Note) and Gill Yum (River After Dark) are in as names but still unconfirmed.
+
+## Stand-in voices (until the real DJs record)
+
+Every DJ drop, station ID, talk segment and ad that has `text` is pre-rendered with Kokoro-82M, an open-source neural
+voice (Apache-2.0 model and voices, fine for commercial use), into small mono MP3s (48 kbps, about 6 KB a second,
+loudness matched to the songs). Each station's host has a distinct voice and pace, set in `CAST` at the top of
+`tools/radio/voices.py`; ads rotate through 4 announcer voices; a line can be split across voices in `PARTS` (the
+Neighborhood Line caller). The brand bible's radio spots render to `_shared/spots/` with their list in
+`_shared/spots.json`. Hosts keep their stand-in names on screen.
+
+- **Changed or added a line?** Run `tools/radio/voices.py` (setup at the top of the file: a Python venv with
+  `kokoro-onnx`, the two model files, ffmpeg). Only changed lines render again; files no line uses are removed.
+- **Got a real recording?** Put it in the station folder and set the line's `file`. Run the script again to drop the
+  old render (or leave it: `file` plays first either way).
+- How it plays: `file`, else `tts`, else the browser's voice (`RADIO.placeholderVoice`).
 
 ## WEVL 89.9 (live)
 

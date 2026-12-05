@@ -38,7 +38,7 @@ import { Tiles, kitMats } from './kit';
 import { buildKitBlocks } from './kitblocks';
 import { BOUNDS } from './layout';
 import { waterShow } from './sunset';
-import { roofed, setCurb, setFooting, groundY, nodeDeck, railDeck, railDug, railGround, roadDeck, settle, setupDecks, surfaceY } from './terrain';
+import { roofed, setCurb, setFooting, groundY, nodeDeck, railDeck, railDug, railGround, roadDeck, settle, setupDecks, prepareDecks, surfaceY, dipWalls } from './terrain';
 import * as T from './textures';
 import type { Assets, Surface } from './assets';
 import { OLD_LOOK } from './assets';
@@ -404,6 +404,9 @@ function grimy<T extends THREE.MeshStandardMaterial>(m: T): T {
 export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World & { stream(x: number, z: number, aloft?: boolean): void; credit: string; control: Control; inspect: InspectSource } {
   // the Pyramid lot's roads stop at the I-40 ramp's walls instead of running in under it (bridge.ts)
   bridgeClearRoads(D);
+  // bridges that stop short of what runs under them are carried on, and the ramps down into the dips made decks
+  // (terrain.ts), before anything is built from the map's roads
+  prepareDecks(D);
   const root = new THREE.Group();
   const C = new Colliders();
   const [bx0, bz0, bx1, bz1] = D.box;
@@ -607,6 +610,16 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   D.buildings.forEach((b, i) => { if (!noCollide.has(i)) footPolys.set(i, C.addPoly(b.p, b.h)); });
   // the bridges' decks, carried across from end to end over the real ground (terrain.ts)
   setupDecks(D);
+  // is this spot near an underpass dig (on one of terrain.ts's fine tiles)
+  const digNear = (x: number, z: number) => Math.abs(railDug(x, z)) > 0.05 || Math.abs(railDug(x + 6, z)) > 0.05 || Math.abs(railDug(x - 6, z)) > 0.05 || Math.abs(railDug(x, z + 6)) > 0.05 || Math.abs(railDug(x, z - 6)) > 0.05;
+  const wallsIn = new Map<number, number[][]>();
+  for (const w of dipWalls) { const k2 = key(cx((w[0] + w[2]) / 2), cx((w[1] + w[3]) / 2)); (wallsIn.get(k2) ?? wallsIn.set(k2, []).get(k2)!).push(w); }
+  // solid where nothing passes over them (not under a deck, whose road runs across): nobody drives or walks off the
+  // top into the cut, or up its face out of it
+  for (const w of dipWalls) if (!w[10]) {
+    const [ax, az, ex, ez, , , , , nx, nz] = w;
+    C.addPoly([ax, az, ex, ez, ex - nx * 0.35, ez - nz * 0.35, ax - nx * 0.35, az - nz * 0.35], 10);
+  }
   // Beale, the Main Street Mall and South Main dressed as they really look (storefronts, signs, arches, lamp posts)
   let control!: Control;
   const downtown = buildDowntown(D, C, lowSpec, new Set([...courtSquareIds(D), ...ballparkIds(D), ...sterickIds(D), ...peabodyIds(D), ...handyParkIds(D), ...forumIds(D), ...pyramidIds(D), ...civilRightsIds(D)]));
@@ -771,7 +784,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     let parts: THREE.Mesh[] = [];
     const b = buckets.get(key(i, j));
     // bridges are built at their true height (terrain.ts carries the decks across); everything else is bent onto the ground
-    const GA = { deck: new Geo(), rail: new Geo(), side: new Geo() };
+    const GA = { deck: new Geo(), rail: new Geo(), side: new Geo(), walk: new Geo() };
     const CONC = col('#b4b0a8');
     // the streets and tracks down on the ground in this chunk, so a bridge's piers stand clear of them
     const below: number[][] = [];
@@ -785,12 +798,19 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     });
     // one straight stretch of a bridge, its deck at ya at the start and yb at the end: the deck (if given), a low
     // concrete wall each side with the slab's edge under it, the slab's underside, and piers down to the ground
-    const bridgeSpan = (sg: number[], ya: number, yb: number, hw: number, deck: Geo | null, s: number) => {
+    // (walk: a city street's sidewalks carried across on the deck, that wide each side inside the walls, 14 cm up)
+    const bridgeSpan = (sg: number[], ya: number, yb: number, hw: number, deck: Geo | null, s: number, walk = 0) => {
       const [ax, az, ex, ez] = sg, len = Math.hypot(ex - ax, ez - az); if (len < 0.05) return;
       const ux = (ex - ax) / len, uz = (ez - az) / len, nx = uz, nz = -ux; // (nx, nz) is the left side
       const P = (t: number, off: number, y: number) => [ax + ux * t + nx * off, y, az + uz * t + nz * off];
       const Y = (t: number) => ya + ((yb - ya) * t) / len;
-      if (deck) deck.quad(P(0, hw, ya), P(0, -hw, ya), P(len, -hw, yb), P(len, hw, yb), [(ax + nx * hw) / s, (az + nz * hw) / s], [(ax - nx * hw) / s, (az - nz * hw) / s], [(ex - nx * hw) / s, (ez - nz * hw) / s], [(ex + nx * hw) / s, (ez + nz * hw) / s], UP);
+      const rw = hw - walk;
+      if (deck) deck.quad(P(0, rw, ya), P(0, -rw, ya), P(len, -rw, yb), P(len, rw, yb), [(ax + nx * rw) / s, (az + nz * rw) / s], [(ax - nx * rw) / s, (az - nz * rw) / s], [(ex - nx * rw) / s, (ez - nz * rw) / s], [(ex + nx * rw) / s, (ez + nz * rw) / s], UP);
+      if (walk > 0) for (const sd of [1, -1]) {
+        const i0 = sd * rw, o0 = sd * hw, c = 0.14;
+        GA.walk.quad(P(0, i0, ya + c), P(len, i0, yb + c), P(len, o0, yb + c), P(0, o0, ya + c), [0, 0], [len / 3, 0], [len / 3, walk / 3], [0, walk / 3], UP);
+        GA.walk.quad(P(0, i0, ya), P(len, i0, yb), P(len, i0, yb + c), P(0, i0, ya + c), [0, 0], [len / 3, 0], [len / 3, 0.05], [0, 0.05], [-sd * nx, 0, -sd * nz]);
+      }
       const wall = deck ? 0.8 : 0.35, slab = 1.1, w2 = hw + 0.3;
       for (const sd of [1, -1]) {
         const o = [sd * nx, 0, sd * nz], i = [-sd * nx, 0, -sd * nz];
@@ -823,6 +843,15 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
         GA.side.box(x, gy - 0.4, z, w2 * 1.6, top - gy + 0.4, 1.0, yaw, CONC, false);
       }
     };
+    // the retaining walls along the streets and tracks dug down under the bridges (terrain.ts): a concrete face
+    // toward the street, a parapet on top
+    for (const w of wallsIn.get(key(i, j)) ?? []) {
+      const [ax, az, ex, ez, fa, fb, ta, tb, nx, nz] = w, l = Math.hypot(ex - ax, ez - az), T = 0.35;
+      const P = (x: number, z: number, yy: number, o = 0) => [x - nx * o, yy, z - nz * o];
+      GA.side.quad(P(ax, az, fa), P(ex, ez, fb), P(ex, ez, tb), P(ax, az, ta), [0, 0], [l / 3, 0], [l / 3, (tb - fb) / 3], [0, (ta - fa) / 3], [nx, 0, nz], CONC);
+      GA.side.quad(P(ex, ez, fb, T), P(ax, az, fa, T), P(ax, az, ta, T), P(ex, ez, tb, T), [0, 0], [l / 3, 0], [l / 3, (ta - fa) / 3], [0, (tb - fb) / 3], [-nx, 0, -nz], CONC);
+      GA.side.quad(P(ax, az, ta), P(ex, ez, tb), P(ex, ez, tb, T), P(ax, az, ta, T), [0, 0], [l / 3, 0], [l / 3, 0.1], [0, 0.1], UP, CONC);
+    }
     const G = { park: new Geo(), pitch: new Geo(), lot: new Geo(), paved2: new Geo(), paved: new Geo(), asphalt: new Geo(), walk: new Geo(), curb: new Geo(), paintW: new Geo(), paintY: new Geo(), rail: new Geo(), gravel: new Geo(), roof: new Geo(), flatRoof: new Geo(), parapet: new Geo(), clutter: new Geo(), store: new Geo(), grass: new Geo(), decal: new Geo() };
 
     // ---------- rooftops: what you see from the bridges and the tall buildings. AC units, vents, a stair hut, and
@@ -909,7 +938,23 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
         for (const k of ks) {
           const y = 0.03 + (5 - Math.min(5, r.k)) * 0.002;
           const seg = (a: number[]) => a.slice(k, k + 4);
-          if (dy) { bridgeSpan(seg(r.p), dy[k / 2] + y, dy[k / 2 + 1] + y, h, GA.deck, 7); continue; }
+          if (dy) {
+            const walk = r.k <= 4 ? SW : 0;
+            bridgeSpan(seg(r.p), dy[k / 2] + y, dy[k / 2 + 1] + y, h + walk, GA.deck, 7, walk);
+            // where the deck comes down to the ground at its end, an abutment: a concrete face under the deck's end
+            // down to the ground dug away in front of it
+            for (const [end, n] of [[0, r.a], [1, r.b]] as const) {
+              if (end ? k + 4 < r.p.length : k > 0) continue;
+              if (nodeDeck.has(n)) continue;
+              const q = end ? r.p.length - 2 : 0, o = end ? r.p.length - 4 : 2, ex2 = r.p[q], ez2 = r.p[q + 1], l = Math.hypot(r.p[o] - ex2, r.p[o + 1] - ez2) || 1;
+              const ux = (r.p[o] - ex2) / l, uz = (r.p[o + 1] - ez2) / l, top = dy[q / 2] + y - 1.1, w2 = h + walk + 0.3;
+              let foot = Infinity; for (const a of [2.5, 4.5]) for (const off of [-w2, 0, w2]) foot = Math.min(foot, groundY(ex2 + ux * (2.5 + a) + uz * off, ez2 + uz * (2.5 + a) - ux * off));
+              if (top - foot < 0.4) continue;
+              const fx = ex2 + ux * 2.4, fz = ez2 + uz * 2.4, Pp = (off: number, yy: number) => [fx + uz * off, yy, fz - ux * off];
+              GA.side.quad(Pp(-w2, foot - 0.5), Pp(w2, foot - 0.5), Pp(w2, top), Pp(-w2, top), [0, 0], [2 * w2 / 3, 0], [2 * w2 / 3, (top - foot) / 3], [0, (top - foot) / 3], [ux, 0, uz], CONC);
+            }
+            continue;
+          }
           ribbon(G.asphalt, seg(L), seg(R), y, 7);
           // wear on this stretch: manholes, a storm drain at the curb, oil stains in the lanes, a patched cut
           const ax = r.p[k], az = r.p[k + 1], ex = r.p[k + 2], ez = r.p[k + 3], len = Math.hypot(ex - ax, ez - az);
@@ -939,11 +984,19 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
               for (const side of [1, -1]) {
                 const inner = offsetLine(tp, side * h), outer = offsetLine(tp, side * (h + SW));
                 for (const [k] of mine) {
-                  const a = inner.slice(k, k + 4), o = outer.slice(k, k + 4);
-                  ribbon(G.walk, a, o, 0.14, 3);
-                  // the curb face
-                  const d = Math.hypot(a[2] - a[0], a[3] - a[1]);
-                  G.curb.quad([a[0], 0.0, a[1]], [a[2], 0.0, a[3]], [a[2], 0.14, a[3]], [a[0], 0.14, a[1]], [0, 0], [d / 3, 0], [d / 3, 0.05], [0, 0.05], [-(a[3] - a[1]) * side / (d || 1), 0, (a[2] - a[0]) * side / (d || 1)]);
+                  const a0 = inner.slice(k, k + 4), o0 = outer.slice(k, k + 4);
+                  // (near an underpass, in 2 m pieces, leaving out any piece that would hang over the edge of the dig:
+                  // a sidewalk squeezed between a street kept up and the sunken one beside it)
+                  const L2 = Math.hypot(a0[2] - a0[0], a0[3] - a0[1]), nP = digNear(a0[0], a0[1]) || digNear(a0[2], a0[3]) ? Math.max(1, Math.ceil(L2 / 2)) : 1;
+                  for (let q = 0; q < nP; q++) {
+                    const f0 = q / nP, f1 = (q + 1) / nP, L = (v: number[], f: number) => [v[0] + (v[2] - v[0]) * f, v[1] + (v[3] - v[1]) * f];
+                    const a = [...L(a0, f0), ...L(a0, f1)], o = [...L(o0, f0), ...L(o0, f1)];
+                    if (nP > 1 && [[a[0], a[1], o[0], o[1]], [a[2], a[3], o[2], o[3]]].some(([x1, z1, x2, z2]) => Math.abs(railDug(x1, z1) - railDug(x2, z2)) > 0.25 || Math.abs(groundY(x1, z1) - groundY(x2, z2)) > 0.6)) continue;
+                    ribbon(G.walk, a, o, 0.14, 3);
+                    // the curb face
+                    const d = Math.hypot(a[2] - a[0], a[3] - a[1]);
+                    G.curb.quad([a[0], 0.0, a[1]], [a[2], 0.0, a[3]], [a[2], 0.14, a[3]], [a[0], 0.14, a[1]], [0, 0], [d / 3, 0], [d / 3, 0.05], [0, 0.05], [-(a[3] - a[1]) * side / (d || 1), 0, (a[2] - a[0]) * side / (d || 1)]);
+                  }
                 }
               }
               // center line: double yellow on the big two-way streets, dashed on the smaller ones
@@ -1273,7 +1326,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     add(G.roof, M.roof, true); add(G.flatRoof, M.flatRoof); add(G.parapet, M.parapet); add(G.clutter, M.clutter, true); add(G.store, storeMat);
     for (const k of Object.keys(W) as (keyof typeof FAC)[]) add(W[k], wallMat[k], true);
     for (let q = b0; q < g.children.length; q++) g.children[q].userData.rigid = true;
-    for (const [geo, m, cast] of [[GA.deck, M.asphalt, false], [GA.rail, M.rail, false], [GA.side, M.walk, true]] as const) if (!geo.empty) { const me = geo.build(m, cast && shadow); me.userData.abs = true; g.add(me); }
+    for (const [geo, m, cast] of [[GA.deck, M.asphalt, false], [GA.rail, M.rail, false], [GA.side, M.walk, true], [GA.walk, M.walk, false]] as const) if (!geo.empty) { const me = geo.build(m, cast && shadow); me.userData.abs = true; g.add(me); }
     if (KT) sites.lots(KT, i, j);
     if (KT) { const k0 = g.children.length; parts = kitCity.finish(KT, g); for (let q = k0; q < g.children.length; q++) g.children[q].userData.rigid = true; }
     // trees: along the neighborhood streets and in the parks

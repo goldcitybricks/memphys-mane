@@ -9,7 +9,8 @@
  ],
  "ids": [
   {
-   "text": "Bluff City, ninety five point five. Memphis soul, all day."
+   "text": "Bluff City, ninety five point five. Memphis soul, all day.",
+   "tts": "voice/id-01-71bc4dc1.mp3"
   }
  ],
  "drops": [
@@ -17,10 +18,12 @@
    "text": "Sun going down over the river. Perfect time for some soul.",
    "tags": [
     "zone:DOWNTOWN"
-   ]
+   ],
+   "tts": "voice/drop-01-8b0cf3c4.mp3"
   },
   {
-   "text": "Bluff City. Where the grooves are deep and the water is cold."
+   "text": "Bluff City. Where the grooves are deep and the water is cold.",
+   "tts": "voice/drop-02-7bf9f248.mp3"
   }
  ],
  "ads": [],

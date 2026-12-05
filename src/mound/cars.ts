@@ -225,7 +225,7 @@ function geo(pos: number[], smooth = true) {
   return g;
 }
 // ---------- wheels: shared geometry by size and rim style
-type RimStyle = 'alloy5' | 'alloy10' | 'steel' | 'wire' | 'truck';
+export type RimStyle = 'alloy5' | 'alloy10' | 'steel' | 'wire' | 'truck';
 const wheelCache = new Map<string, { tire: THREE.BufferGeometry; rim: THREE.BufferGeometry; disc: THREE.BufferGeometry; rimM: THREE.Material; all: THREE.BufferGeometry; mats: THREE.Material[] }>();
 function wheelGeo(r: number, style: RimStyle) {
   const key = r.toFixed(2) + style + HQ;
@@ -271,6 +271,12 @@ function wheelGeo(r: number, style: RimStyle) {
   wheelCache.set(key, w);
   return w;
 }
+
+// the custom shop (customs.ts): the shared windshield/window glass (tint swaps it per car), a wheel's radius for a
+// style, and a whole wheel in another rim style with its own rim finish (tire and disc stay shared)
+export const carGlass = () => glassMat();
+export const wheelRadius = (style: CarStyle) => style.wheel ?? (style.kind === 'suv' || style.kind === 'pickup' ? 0.42 : 0.36);
+export function customWheel(r: number, style: RimStyle, rimM: THREE.Material) { const w = wheelGeo(r, style); return { geo: w.all, mats: [M.rubber, rimM, M.disc] }; }
 
 // ---------- the car
 export interface Car2Opts { rim?: RimStyle; seed?: number; modern?: boolean }

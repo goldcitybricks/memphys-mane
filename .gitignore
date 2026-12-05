@@ -3,3 +3,4 @@ dist
 tools/scratch
 .tmp-*
 .DS_Store
+tools/radio/.models
