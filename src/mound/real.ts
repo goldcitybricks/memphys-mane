@@ -19,6 +19,7 @@ import { buildSterick, sterickIds } from './sterick';
 import { buildPeabody, peabodyIds, peabodyNoCollide } from './peabody';
 import { buildHandyPark, handyParkIds } from './handypark';
 import { buildOvertonShell, overtonShellIds } from './overtonshell';
+import { buildOvertonPark, overtonParkIds } from './overtonpark';
 import { buildForum, forumIds } from './fedexforum';
 import { buildPyramid, pyramidIds } from './pyramid';
 import { buildCivilRights, civilRightsIds } from './civilrights';
@@ -612,7 +613,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // (not the skywalk the map drew as a building standing in B.B. King)
   // nor the Forum's and Handy Park's own map outlines: those places are rebuilt by hand with colliders that match
   // what you see (the real arena outline left an invisible wall around the drum; the stage's kept you off the deck)
-  const noCollide = new Set([...peabodyNoCollide(D), ...forumIds(D), ...handyParkIds(D), ...zooIds(D), ...overtonShellIds(D), ...cooperYoungNoCollide(D)]);
+  const noCollide = new Set([...peabodyNoCollide(D), ...forumIds(D), ...handyParkIds(D), ...zooIds(D), ...overtonShellIds(D), ...overtonParkIds(D), ...cooperYoungNoCollide(D)]);
   const footPolys = new Map<number, Poly>();
   D.buildings.forEach((b, i) => { if (!noCollide.has(i)) footPolys.set(i, C.addPoly(b.p, b.h)); });
   // the bridges' decks, carried across from end to end over the real ground (terrain.ts)
@@ -686,6 +687,10 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // the Memphis Zoo's Egyptian gate in Overton Park: the pylons, the gatehouse, the animal plaza, the obelisk courtyard
   const zoo = buildMemphisZoo(D, C, lowSpec);
   root.add(zoo.root);
+  // Overton Park's grounds: the Old Forest's canopy and trails, the Greensward and Overton Bark, Overton Park 9 (after
+  // the Shell and the zoo, so their colliders keep the trees off them)
+  const oPark = buildOvertonPark(D, C, lowSpec);
+  root.add(oPark.root);
   // Cooper & Young: the rainbow crosswalks, the gazebo plaza, the four corners; and the Cooper-Young Trestle up the
   // street, steel over the dug street at the rails' own heights (not settled)
   const cy = buildCooperYoung(D, C, lowSpec);
@@ -706,11 +711,11 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   root.add(southUptown.root);
   // the surveyed ordinary blocks, rebuilt from the exterior kit (kit.ts, kitblocks.ts) on their real footprints: Dallas
   // St in Orange Mound, Cooper & Young, South Main at G.E. Patterson. Hero landmarks and dressed facades are left alone.
-  const kitBlocks = buildKitBlocks(D, C, lowSpec, A, new Set([...moon.replaced, ...mingle.replaced, ...mound.skip, ...amph.skip, ...(alTown?.skip ?? []), ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...overton.skip, ...zoo.skip, ...cy.skip, ...downtown.dressed, ...noCollide]));
+  const kitBlocks = buildKitBlocks(D, C, lowSpec, A, new Set([...moon.replaced, ...mingle.replaced, ...mound.skip, ...amph.skip, ...(alTown?.skip ?? []), ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...overton.skip, ...zoo.skip, ...oPark.skip, ...cy.skip, ...downtown.dressed, ...noCollide]));
   root.add(kitBlocks.root);
   // the rest of the city's ordinary houses and shops from the same kit, by district and area (kitcity.ts); only the
   // chunks around the player get them, the rest keep the plain boxes
-  const kitTaken = new Set([...moon.replaced, ...mingle.replaced, ...mound.skip, ...amph.skip, ...(alTown?.skip ?? []), ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...overton.skip, ...zoo.skip, ...cy.skip, ...noCollide, ...kitBlocks.skip]);
+  const kitTaken = new Set([...moon.replaced, ...mingle.replaced, ...mound.skip, ...amph.skip, ...(alTown?.skip ?? []), ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...overton.skip, ...zoo.skip, ...oPark.skip, ...cy.skip, ...noCollide, ...kitBlocks.skip]);
   const kitCity = makeKitCity(D, lowSpec, A, REAL_ZONES, (bi) => kitTaken.has(bi), downtown.dressed, (x, z, r) => C.free(x - r, z - r, x + r, z + r));
   root.userData.kitCity = kitCity.stats;
   // the second layer: what each building is for (the OSM registry) picks a site kit that dresses its lot (sitekits.ts)
@@ -733,13 +738,13 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   C.polys = C.polys.filter((p) => !(p as Poly & { dead?: boolean }).dead);
   // the view off the bridge: the skyline and the ground past the streamed city, and the Arkansas side
   const kit = makeTreeKit(lowSpec); // one leaf atlas for the whole map: the city's trees and the far bank's woods
-  const vista = buildVista(D.buildings, new Set([...mound.skip, ...amph.skip, ...(alTown?.skip ?? []), ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...overton.skip, ...zoo.skip, ...cy.skip]), lowSpec, kit);
+  const vista = buildVista(D.buildings, new Set([...mound.skip, ...amph.skip, ...(alTown?.skip ?? []), ...court.skip, ...ballpark.skip, ...sterick.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...overton.skip, ...zoo.skip, ...oPark.skip, ...cy.skip]), lowSpec, kit);
   root.add(vista.root);
   // the buildings a builder redrew with colliders of its own (shaped like what it drew): drop the map outline's, which
   // didn't match (an Orange Mound house is a box with an open porch, not its whole lot-shaped outline)
   for (const bi of mound.solid) { const q = footPolys.get(bi); if (q) C.removePoly(q); }
   for (const bi of amph.skip) { const q = footPolys.get(bi); if (q) C.removePoly(q); } // the little outlines under the seats
-  const placed = [downtown.root, fairgrounds.root, moon.root, mingle.root, mound.root, southUptown.root, kitBlocks.root, ballpark.root, sterick.root, peabody.root, handy.root, forum.root, pyramid.root, civil.root, amph.root, zoo.root, overton.root, cy.root];
+  const placed = [downtown.root, fairgrounds.root, moon.root, mingle.root, mound.root, southUptown.root, kitBlocks.root, ballpark.root, sterick.root, peabody.root, handy.root, forum.root, pyramid.root, civil.root, amph.root, zoo.root, overton.root, oPark.root, cy.root];
   for (const r of placed) settle(r);
   // the hand-built places, baked to one draw per look per patch of ground (geo.ts mergeStatic); Orange Mound
   // (update() moves things) and the Pyramid (its own fog distance) stay as built
@@ -1128,7 +1133,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       // buildings
       for (const bi of b.bld) {
         if (moon.replaced.has(bi) || mingle.replaced.has(bi)) continue;
-        if (mound.skip.has(bi) || amph.skip.has(bi) || alTown?.skip.has(bi) || court.skip.has(bi) || ballpark.skip.has(bi) || sterick.skip.has(bi) || peabody.skip.has(bi) || handy.skip.has(bi) || forum.skip.has(bi) || pyramid.skip.has(bi) || civil.skip.has(bi) || overton.skip.has(bi) || zoo.skip.has(bi) || cy.skip.has(bi) || kitBlocks.skip.has(bi)) continue; // remodeled by orangemound.ts / courtsquare.ts
+        if (mound.skip.has(bi) || amph.skip.has(bi) || alTown?.skip.has(bi) || court.skip.has(bi) || ballpark.skip.has(bi) || sterick.skip.has(bi) || peabody.skip.has(bi) || handy.skip.has(bi) || forum.skip.has(bi) || pyramid.skip.has(bi) || civil.skip.has(bi) || overton.skip.has(bi) || zoo.skip.has(bi) || oPark.skip.has(bi) || cy.skip.has(bi) || kitBlocks.skip.has(bi)) continue; // remodeled by orangemound.ts / courtsquare.ts
         if (sites.canopies.has(bi)) { if (KT) sites.drawCanopy(KT, bi); else sites.farCanopy((x, y, z, w, h, d, yaw, k) => G.clutter.box(x, y, z, w, h, d, yaw, k, true), bi); continue; }
         if (KT) sites.dress(KT, bi); // the site kit's pieces around it (sitekits.ts)
         if (KT && kitCity.take(KT, bi)) continue; // a kit house or shop (kitcity.ts)
@@ -1461,6 +1466,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   function stream(x: number, z: number, aloft = false) {
     mound.update(x, z);
     kitBlocks.update(x, z);
+    oPark.update(x, z);
     const ci = cx(x), cj = cx(z);
     if (aloft !== wasAloft) { wasAloft = aloft; lastI = NaN; }
     if (ci !== lastI || cj !== lastJ) {
@@ -1566,7 +1572,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   stream(playerSpawn.x, playerSpawn.z);
 
   // for the developer inspector (?inspect): why a building has no site kit
-  const heroWhy = (bi: number) => moon.replaced.has(bi) || mingle.replaced.has(bi) || mound.skip.has(bi) || amph.skip.has(bi) || court.skip.has(bi) || ballpark.skip.has(bi) || sterick.skip.has(bi) || peabody.skip.has(bi) || handy.skip.has(bi) || forum.skip.has(bi) || pyramid.skip.has(bi) || civil.skip.has(bi) || overton.skip.has(bi) || zoo.skip.has(bi) || cy.skip.has(bi) ? 'hero landmark or handcrafted block'
+  const heroWhy = (bi: number) => moon.replaced.has(bi) || mingle.replaced.has(bi) || mound.skip.has(bi) || amph.skip.has(bi) || court.skip.has(bi) || ballpark.skip.has(bi) || sterick.skip.has(bi) || peabody.skip.has(bi) || handy.skip.has(bi) || forum.skip.has(bi) || pyramid.skip.has(bi) || civil.skip.has(bi) || overton.skip.has(bi) || zoo.skip.has(bi) || oPark.skip.has(bi) || cy.skip.has(bi) ? 'hero landmark or handcrafted block'
     : kitBlocks.skip.has(bi) ? 'hand-surveyed kit block' : downtown.dressed.has(bi) ? 'dressed Downtown facade' : noCollide.has(bi) ? 'drawn by a landmark builder' : null;
   return {
     inspect: { D, sites, taken: heroWhy, areaAt: kitCity.areaAt },

@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Overton Park's grounds from OpenStreetMap: the Old Forest, the golf course (Overton Park 9), the trails, the dog park.
+
+  curl -o /tmp/overton.osm "https://api.openstreetmap.org/api/0.6/map?bbox=-89.9970,35.1405,-89.9810,35.1520"
+  python3 tools/mound/overton.py /tmp/overton.osm src/mound/overtonspots.ts
+
+Writes the shapes in game meters (the same projection as osm_build.py: x east, z south, origin 35.13, -90.0), rounded
+to 0.1 m. overtonpark.ts builds the ground, the trees and the fences from them.
+
+Map data (c) OpenStreetMap contributors, under the Open Database License (ODbL): see CREDITS.md.
+"""
+import json, math, sys
+import xml.etree.ElementTree as ET
+
+LAT0, LON0 = 35.1300, -90.0000
+KX = math.cos(math.radians(LAT0)) * 111320.0
+KZ = 110574.0
+
+
+def dp(pts, eps):
+    """Douglas-Peucker simplify (keeps the ends)"""
+    if len(pts) < 3: return pts
+    (ax, az), (bx, bz) = pts[0], pts[-1]
+    dx, dz = bx - ax, bz - az; L = math.hypot(dx, dz) or 1e-9
+    best, bi = -1, 0
+    for i in range(1, len(pts) - 1):
+        d = abs((pts[i][0] - ax) * dz - (pts[i][1] - az) * dx) / L
+        if d > best: best, bi = d, i
+    if best <= eps: return [pts[0], pts[-1]]
+    return dp(pts[:bi + 1], eps)[:-1] + dp(pts[bi:], eps)
+
+
+def main():
+    src, out = sys.argv[1], sys.argv[2]
+    root = ET.parse(src).getroot()
+    nodes = {n.get('id'): ((float(n.get('lon')) - LON0) * KX, -(float(n.get('lat')) - LAT0) * KZ) for n in root.iter('node')}
+    ways = {}
+    for w in root.iter('way'):
+        ways[w.get('id')] = ([n.get('ref') for n in w.findall('nd')], {t.get('k'): t.get('v') for t in w.findall('tag')})
+    rels = []
+    for r in root.iter('relation'):
+        rels.append(([(m.get('ref'), m.get('role')) for m in r.findall('member') if m.get('type') == 'way'], {t.get('k'): t.get('v') for t in r.findall('tag')}))
+    pts = lambda ids: [nodes[i] for i in ids if i in nodes]
+    flat = lambda p: [round(c, 1) for q in p for c in q]
+
+    def rings(mem):
+        segs = [list(ways[r][0]) for r, role in mem if r in ways and role in ('outer', '')]
+        out = []
+        while segs:
+            ring = segs.pop(0); changed = True
+            while ring[0] != ring[-1] and changed:
+                changed = False
+                for s in segs:
+                    if s[0] == ring[-1]: ring += s[1:]
+                    elif s[-1] == ring[-1]: ring += s[::-1][1:]
+                    elif s[-1] == ring[0]: ring = s[:-1] + ring
+                    elif s[0] == ring[0]: ring = s[::-1][:-1] + ring
+                    else: continue
+                    segs.remove(s); changed = True; break
+            if ring[0] == ring[-1] and len(ring) > 3: out.append(dp(pts(ring[:-1]), 1.0))
+        return out
+
+    def rel(name): return next((m for m, t in rels if t.get('name') == name), None)
+    park = rings(rel('Overton Park'))
+    forest = rings(rel('Old Forest State Natural Area')) + rings(rel('Old Forest Arboretum of Overton Park'))
+    golfb = rings(rel('The Links at Overton Park'))
+    zoo = rings(rel('Memphis Zoo'))
+
+    def inside(x, z, P):
+        c = False
+        for (ax, az), (ex, ez) in zip(P, P[1:] + P[:1]):
+            if (az > z) != (ez > z) and x < ax + (z - az) * (ex - ax) / (ez - az): c = not c
+        return c
+    in_park = lambda x, z: any(inside(x, z, P) for P in park)
+    in_zoo = lambda x, z: any(inside(x, z, P) for P in zoo)
+
+    golf, holes, carts, trails, woods, dog = [], [], [], [], [], None
+    for wid, (ids, t) in ways.items():
+        p = pts(ids)
+        if len(p) < 2: continue
+        mx, mz = sum(q[0] for q in p) / len(p), sum(q[1] for q in p) / len(p)
+        closed = ids[0] == ids[-1] and len(ids) > 3
+        g = t.get('golf')
+        if g in ('green', 'tee', 'bunker', 'fairway', 'rough') and closed:
+            golf.append({'k': g, 'p': flat(dp(p[:-1], 0.4))})
+        elif g == 'hole':
+            holes.append({'n': int(t.get('ref', '0') or 0), 'par': int(t.get('par', '4') or 4), 'p': flat(p)})
+        elif g == 'cartpath' or t.get('golf_cart') == 'designated' and t.get('highway') == 'path':
+            carts.append(flat(dp(p, 0.5)))
+        elif t.get('leisure') == 'dog_park' and closed:
+            dog = flat(dp(p[:-1], 0.3))
+        elif t.get('natural') == 'wood' and closed and in_park(mx, mz):
+            woods.append(flat(dp(p[:-1], 1.0)))
+        elif t.get('highway') in ('footway', 'path', 'track', 'cycleway') and in_park(mx, mz) and not in_zoo(mx, mz) and t.get('footway') not in ('crossing', 'sidewalk'):
+            paved = t.get('surface') in ('asphalt', 'paved', 'concrete', 'paving_stones') or (t.get('surface') is None and t.get('highway') == 'footway')
+            trails.append({'w': 2.4 if paved else 1.5, 'd': 0 if paved else 1, 'p': flat(dp(p, 0.5)), **({'n': t['name']} if t.get('name') else {})})
+    holes.sort(key=lambda h: h['n'])
+
+    J = lambda o: json.dumps(o, separators=(',', ':'))
+    with open(out, 'w') as f:
+        f.write('// Generated by tools/mound/overton.py from OpenStreetMap (c) OpenStreetMap contributors, ODbL. Do not edit by hand.\n')
+        f.write('// Overton Park in game meters (x east, z south): the park, the Old Forest, Overton Park 9, the trails, Overton Bark.\n')
+        f.write('/* eslint-disable */\n')
+        f.write(f'export const PARK: number[][] = {J([flat(r) for r in park])};\n')
+        f.write(f'export const FOREST: number[][] = {J([flat(r) for r in forest] + woods)};\n')
+        f.write(f'export const ZOO: number[][] = {J([flat(r) for r in zoo])};\n')
+        f.write(f'export const GOLF_BOUNDS: number[][] = {J([flat(r) for r in golfb])};\n')
+        f.write("export type GolfKind = 'green' | 'tee' | 'bunker' | 'fairway' | 'rough';\n")
+        f.write(f'export const GOLF: {{ k: GolfKind; p: number[] }}[] = {J(golf)};\n')
+        f.write(f'export const HOLES: {{ n: number; par: number; p: number[] }}[] = {J(holes)};\n')
+        f.write(f'export const CARTPATHS: number[][] = {J(carts)};\n')
+        f.write(f'export const TRAILS: {{ w: number; d: number; p: number[]; n?: string }}[] = {J(trails)};\n')
+        f.write(f'export const DOG_PARK: number[] = {J(dog or [])};\n')
+    print(f'park {len(park)} forest {len(forest)}+{len(woods)} golf {len(golf)} holes {len(holes)} carts {len(carts)} trails {len(trails)} dog {bool(dog)}')
+
+
+if __name__ == '__main__':
+    main()
