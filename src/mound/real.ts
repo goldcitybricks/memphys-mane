@@ -400,7 +400,7 @@ function grimy<T extends THREE.MeshStandardMaterial>(m: T): T {
   return m;
 }
 
-export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World & { stream(x: number, z: number): void; credit: string; control: Control; inspect: InspectSource } {
+export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World & { stream(x: number, z: number, aloft?: boolean): void; credit: string; control: Control; inspect: InspectSource } {
   // the Pyramid lot's roads stop at the I-40 ramp's walls instead of running in under it (bridge.ts)
   bridgeClearRoads(D);
   const root = new THREE.Group();
@@ -1361,10 +1361,14 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   const isNear = (i: number, j: number) => Math.max(Math.abs(i - lastI), Math.abs(j - lastJ)) <= NEAR;
   let lastI = NaN, lastJ = NaN;
   const queue: number[] = [];
-  function stream(x: number, z: number) {
+  // aloft: flying high over the city (the Skymane, main.ts): the kit's close-up buildings aren't worth building for a
+  // look from 60 m up, so new chunks come in plain and none is rebuilt either way until it's back down
+  let wasAloft = false;
+  function stream(x: number, z: number, aloft = false) {
     mound.update(x, z);
     kitBlocks.update(x, z);
     const ci = cx(x), cj = cx(z);
+    if (aloft !== wasAloft) { wasAloft = aloft; lastI = NaN; }
     if (ci !== lastI || cj !== lastJ) {
       lastI = ci; lastJ = cj;
       // drop the far ones
@@ -1381,7 +1385,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       for (let i = ci - RAD; i <= ci + RAD; i++) for (let j = cj - RAD; j <= cj + RAD; j++) {
         const ch = chunks.get(key(i, j)), d2 = (i - ci) ** 2 + (j - cj) ** 2;
         if (!ch) want.push([i, j, d2]);
-        else if (ch.near !== isNear(i, j)) want.push([i, j, ch.near ? 100 + d2 : d2]); // rebuilt with or without the kit (going plain can wait)
+        else if (!aloft && ch.near !== isNear(i, j)) want.push([i, j, ch.near ? 100 + d2 : d2]); // rebuilt with or without the kit (going plain can wait)
       }
       want.sort((a, b) => a[2] - b[2]);
       for (const [i, j] of want) queue.push(i, j);
@@ -1392,7 +1396,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     while (queue.length && n-- > 0) {
       built = true;
       const i = queue.shift()!, j = queue.shift()!;
-      const old = chunks.get(key(i, j)), near = isNear(i, j);
+      const old = chunks.get(key(i, j)), near = !wasAloft && isNear(i, j);
       if (old && old.near === near) continue;
       const { g: gr, parts } = buildChunk(i, j, near); chunks.set(key(i, j), { g: gr, i, j, near, parts }); root.add(gr);
       if (old) { root.remove(old.g); old.g.traverse(dropMesh); }

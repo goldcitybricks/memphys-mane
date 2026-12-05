@@ -656,6 +656,60 @@ export function makeFieldhopper(style: CarStyle, hullOnly = false): CarModel {
   root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
   return { root, wheels, front: [], brake, length: 6.0, width: 2.2, style, top: 30, accel: 8 };
 }
+// SKYMANE: the MEMPHYS Water helicopter, parked on its pad on Mud Island (Jack, 5 Dec 2026). Our own design, no maker's
+// marks: a rounded glass-nosed cabin in MEMPHYS blue over a white belly, a gold pinstripe, a slim boom with MEMPHYS down
+// both sides, a swept fin with a water drop, a ducted tail fan, two skids, a four-blade main rotor. userData: rotor
+// (spins about y), tail (the fan, spins about x), disc (the blur when it's up to speed), beacon (the red light on top)
+export function makeSkymane(style: CarStyle): CarModel {
+  const root = new THREE.Group();
+  const paint = lam(style.body, { roughness: 0.32, metalness: 0.25 }), white = lam('#f4f4f6', { roughness: 0.4 }), gold = lam('#f5c542', { metalness: 0.5, roughness: 0.3 });
+  const dark = lam('#1a1a1e', { metalness: 0.4 }), steel = lam('#9aa0a8', { metalness: 0.8, roughness: 0.3 });
+  const glass = new THREE.MeshStandardMaterial({ color: '#2a3e54', metalness: 0.7, roughness: 0.08, side: THREE.DoubleSide });
+  // the cabin: a stretched egg, the glass nose a second egg poking out the front, the white belly under it
+  const cab = new THREE.Mesh(new THREE.SphereGeometry(1.15, 16, 12), paint); cab.scale.set(1, 1.0, 1.65); cab.position.set(0, 1.55, 0.2); root.add(cab);
+  // pieces of the same egg laid just over it: the windshield wrapping the front, the white belly, the gold pinstripe
+  const shell = (m: THREE.Material, p0: number, pl: number, t0: number, tl: number, k: number) => { const s = new THREE.Mesh(new THREE.SphereGeometry(1.15, 24, 14, p0, pl, t0, tl), m); s.scale.set(k, k, 1.65 * k); s.position.copy(cab.position); root.add(s); return s; };
+  shell(glass, Math.PI / 2 - 1.05, 2.1, Math.PI * 0.16, Math.PI * 0.4, 1.012);
+  shell(white, 0, Math.PI * 2, Math.PI * 0.6, Math.PI * 0.4, 1.008);
+  shell(gold, 0, Math.PI * 2, Math.PI * 0.575, Math.PI * 0.03, 1.016);
+  for (const p0 of [-0.42, Math.PI - 0.42]) shell(glass, p0, 0.84, Math.PI * 0.24, Math.PI * 0.22, 1.012); // the side windows
+  // the engine hump and the mast
+  root.add(box(1.0, 0.45, 1.6, paint, 0, 2.55, -0.25));
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.5, 10), steel); mast.position.set(0, 2.95, 0); root.add(mast);
+  // the boom, tapering back, MEMPHYS down both sides; the swept fin with the drop; the stabilizer; the ducted fan
+  const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.42, 4.6, 12).rotateX(Math.PI / 2), paint); boom.position.set(0, 1.85, -3.4); root.add(boom);
+  const word = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.34), new THREE.MeshBasicMaterial({ map: signTex('MEMPHYS', '#1f56c0', '#ffffff', { w: 256, h: 34 }), transparent: true }));
+  for (const sx of [-1, 1]) { const w = word.clone(); w.rotation.y = sx * Math.PI / 2; w.position.set(sx * 0.36, 1.88, -3.0); root.add(w); }
+  const fin = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.5, 0.9), paint); fin.position.set(0, 2.55, -5.6); fin.rotation.x = -0.35; root.add(fin);
+  const drop = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), lam('#5ac8ff', { emissive: '#1a5a8a', emissiveIntensity: 0.4 })); drop.scale.set(0.35, 1.25, 1); drop.position.set(0, 2.6, -5.55); root.add(drop);
+  root.add(box(1.7, 0.07, 0.5, paint, 0, 1.9, -4.7), box(0.06, 0.32, 0.5, gold, -0.85, 1.95, -4.7), box(0.06, 0.32, 0.5, gold, 0.85, 1.95, -4.7));
+  const duct = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.11, 8, 18).rotateY(Math.PI / 2), paint); duct.position.set(0, 1.95, -5.85); root.add(duct);
+  const tail = new THREE.Group(); tail.add(box(0.04, 0.9, 0.12, dark, 0, 0, 0), box(0.04, 0.12, 0.9, dark, 0, 0, 0)); tail.position.set(0, 1.95, -5.85); root.add(tail);
+  // the skids: two tubes on bent struts
+  for (const sx of [-1, 1]) {
+    const sk = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 3.6, 8).rotateX(Math.PI / 2), steel); sk.position.set(sx * 1.05, 0.08, 0.15); root.add(sk);
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.45, 8), steel); tip.position.set(sx * 1.05, 0.22, 2.0); tip.rotation.x = -0.9; root.add(tip);
+    for (const z of [1.0, -0.8]) { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.95, 6), steel); st.position.set(sx * 0.85, 0.5, z); st.rotation.z = sx * 0.45; root.add(st); }
+  }
+  // the main rotor: four long blades with gold tips on a hub, and the blur disc that shows once it's up to speed
+  const rotor = new THREE.Group(), blade = lam('#22242a', { roughness: 0.5 });
+  for (let k = 0; k < 4; k++) { const b = new THREE.Group(); b.add(box(4.6, 0.05, 0.3, blade, 2.45, 0, 0), box(0.3, 0.055, 0.31, gold, 4.6, 0, 0)); b.rotation.y = (k * Math.PI) / 2; rotor.add(b); }
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.22, 10), steel); rotor.add(hub);
+  rotor.position.set(0, 3.25, 0); root.add(rotor);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(4.95, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#2a2c34', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+  disc.position.set(0, 3.25, 0); disc.visible = false; root.add(disc);
+  // nav lights (red left, green right), the strobe on the tail, the beacon on top, a landing light under the nose
+  const red = new THREE.MeshBasicMaterial({ color: '#ff2a2a', toneMapped: false }), green = new THREE.MeshBasicMaterial({ color: '#2aff6a', toneMapped: false });
+  root.add(box(0.12, 0.12, 0.12, red, -1.18, 1.5, 0.4), box(0.12, 0.12, 0.12, green, 1.18, 1.5, 0.4));
+  const beacon = new THREE.MeshBasicMaterial({ color: '#ff2a2a', toneMapped: false }); root.add(box(0.16, 0.12, 0.16, beacon, 0, 2.82, -0.9));
+  const hl = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), new THREE.MeshStandardMaterial({ color: '#fff8e0', emissive: '#fff3c8', emissiveIntensity: 0.7 })); hl.position.set(0, 0.85, 1.7); root.add(hl);
+  const brake = new THREE.MeshStandardMaterial({ color: '#8a1010', emissive: '#600000', emissiveIntensity: 0.6, roughness: 0.2 });
+  root.add(box(0.14, 0.14, 0.05, brake, 0, 1.95, -6.0));
+  root.traverse((o) => { if ((o as THREE.Mesh).isMesh && o !== disc) o.castShadow = true; });
+  root.userData.rotor = rotor; root.userData.tail = tail; root.userData.disc = disc; root.userData.beacon = beacon;
+  root.userData.seat = 1.2;
+  return { root, wheels: [], front: [hl], brake, length: 8.2, width: 2.4, style, top: 34, accel: 8 };
+}
 // SANDSKIPPER: the open-frame dune buggy. A tube cage, a bucket seat, the engine out back, long-travel balloon tires
 function makeSandskipper(style: CarStyle) {
   const root = new THREE.Group();
@@ -839,10 +893,11 @@ export const ROSTER: Spec[] = [
   S('sunliner-club', 'SUNLINER CLUB', 'CREW', 'coupe', ['#f4f4f6'], 'THE CLUB SUNLINER. FIRMER, TWO-TONE, SPECIAL WHEELS', { top: 32, accel: 13.5, turn: 1.45, grip: 1.15, tough: 0.7 }, { built: true, make: (st: CarStyle, sd: number) => makeSunliner(st, sd, true), where: { traffic: 0.05 } }),
   S('porchlight', 'PORCHLIGHT', 'CREW', 'boxy', ['#5a2a8a', '#1c6f78', '#8a1a3a', '#c8901e'], 'LOWRIDER. HOLD FIRE TO LIFT THE FRONT, SWAP TO LIFT THE BACK, BOTH TO HOP', { top: 24, accel: 8, turn: 0.85, grip: 0.85, tough: 1.3 },
     { built: true, make: makePorchlight, where: { traffic: 0.25, parked: 0.2, zones: { 'OVERTON SQUARE': 2, 'BEALE STREET': 2, 'COOPER-YOUNG': 1.5 }, day: 0.4, night: 2.5 } }),
-  // Aircraft · 5
+  // Aircraft · 6
   S('parcel-heavy', 'PARCEL HEAVY', 'AIR', 'truck', ['#f4f4f6'], 'CARGO JET OVERHEAD', { top: 0, accel: 0, turn: 0, grip: 0, tough: 9 }, { ride: false , built: true }),
   S('fieldhopper', 'FIELDHOPPER', 'AIR', 'truck', ['#f5c542'], 'LITTLE PROP PLANE. SHORT, PLAYFUL HOPS', { top: 30, accel: 8, turn: 0.9, grip: 0.4, tough: 0.8 }, { where: { traffic: 0, parked: 0 }, built: true, make: (st: CarStyle) => makeFieldhopper(st) }),
   S('fieldhopper-hull', 'FIELDHOPPER HULL', 'AIR', 'truck', ['#a88a3a'], 'A WRECKED FIELDHOPPER', { top: 0, accel: 0, turn: 0, grip: 0, tough: 9 }, { ride: false , built: true, make: (st: CarStyle) => makeFieldhopper(st, true) }),
+  S('skymane', 'SKYMANE', 'AIR', 'truck', ['#1f56c0'], 'THE MEMPHYS WATER HELICOPTER. CLIMB, TILT, TURN, SET IT DOWN GENTLE', { top: 34, accel: 8, turn: 1, grip: 0.4, tough: 1 }, { where: { traffic: 0, parked: 0 }, built: true, make: (st: CarStyle) => makeSkymane(st) }),
   S('channel-seven', 'CHANNEL SEVEN', 'AIR', 'truck', ['#2a5bb8'], 'NEWS HELICOPTER OVERHEAD', { top: 0, accel: 0, turn: 0, grip: 0, tough: 9 }, { ride: false , built: true }),
   S('metro-air', 'METRO AIR', 'AIR', 'truck', ['#1d2f66'], 'POLICE HELICOPTER', { top: 0, accel: 0, turn: 0, grip: 0, tough: 9 }, { ride: false , built: true }),
 ];

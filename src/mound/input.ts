@@ -5,7 +5,9 @@ export type Btn = 'action' | 'jump' | 'brake' | 'radio' | 'radioPrev' | 'horn' |
   // controller only: centre the camera, look behind, cycle the camera distance, previous/next blaster, a ride's job
   | 'center' | 'behind' | 'camView' | 'prevW' | 'nextW' | 'job'
   // aim mode: hold to aim (right mouse, L1), the phone's AIM button toggles it; swap shoulders; lock on/off; next target
-  | 'aim' | 'aimTog' | 'shoulder' | 'lockTog' | 'cycleL' | 'cycleR';
+  | 'aim' | 'aimTog' | 'shoulder' | 'lockTog' | 'cycleL' | 'cycleR'
+  // the Skymane (helicopter): climb and descend, from a controller's X and Square (the keys are Space and Shift)
+  | 'up' | 'down';
 
 class InputImpl {
   x = 0; // -1..1 right

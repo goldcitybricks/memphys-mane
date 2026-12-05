@@ -47,27 +47,27 @@ function fail(why: string) {
 
 // ---------- labels: the TV says when Mane gets in or out of a ride, and the pad relabels itself to match
 // (the PS2 layout in src/mound/pads.ts: X is the gas, Square the brake and reverse, Triangle gets out)
-type Mode = 'foot' | 'car' | 'board';
+type Mode = 'foot' | 'car' | 'board' | 'heli';
 const LABELS: Record<string, Record<Mode, string>> = {
-  '.l2': { foot: 'PREV BLASTER', car: 'LOOK LEFT', board: 'GRAB' },
-  '.l1': { foot: 'CENTER CAM', car: 'RADIO (+D-PAD ◀▶)', board: 'CENTER CAM' },
-  '.r2': { foot: 'NEXT BLASTER', car: 'LOOK RIGHT', board: 'GRAB' },
-  '.r1': { foot: 'SKATEBOARD', car: 'HAND BRAKE', board: 'GET OFF' },
-  '.tri': { foot: 'GET IN · TALK', car: 'EXIT', board: 'TALK' },
-  '.cir': { foot: 'FIRE', car: 'DRIVE-BY', board: 'FLIP' },
-  '.squ': { foot: 'JUMP', car: 'BRAKE · REVERSE', board: 'OLLIE' },
-  '.crs': { foot: 'SPRINT', car: 'GAS · DRIVE', board: 'PUSH' },
-  '#ls': { foot: 'MOVE', car: 'STEER', board: 'STEER' },
-  '#l3': { foot: '—', car: 'HORN', board: '—' },
-  '#r3': { foot: 'LOOK BACK', car: 'RIDE JOB', board: 'LOOK BACK' },
+  '.l2': { foot: 'PREV BLASTER', car: 'LOOK LEFT', board: 'GRAB', heli: 'LOOK LEFT' },
+  '.l1': { foot: 'CENTER CAM', car: 'RADIO (+D-PAD ◀▶)', board: 'CENTER CAM', heli: 'RADIO (+D-PAD ◀▶)' },
+  '.r2': { foot: 'NEXT BLASTER', car: 'LOOK RIGHT', board: 'GRAB', heli: 'LOOK RIGHT' },
+  '.r1': { foot: 'SKATEBOARD', car: 'HAND BRAKE', board: 'GET OFF', heli: '—' },
+  '.tri': { foot: 'GET IN · TALK', car: 'EXIT', board: 'TALK', heli: 'EXIT (LANDED)' },
+  '.cir': { foot: 'FIRE', car: 'DRIVE-BY', board: 'FLIP', heli: '—' },
+  '.squ': { foot: 'JUMP', car: 'BRAKE · REVERSE', board: 'OLLIE', heli: 'DESCEND' },
+  '.crs': { foot: 'SPRINT', car: 'GAS · DRIVE', board: 'PUSH', heli: 'CLIMB' },
+  '#ls': { foot: 'MOVE', car: 'STEER', board: 'STEER', heli: 'TILT · TURN' },
+  '#l3': { foot: '—', car: 'HORN', board: '—', heli: '—' },
+  '#r3': { foot: 'LOOK BACK', car: 'RIDE JOB', board: 'LOOK BACK', heli: '—' },
 };
 let mode: Mode = 'foot';
 function setMode(m: string) {
-  if (m !== 'foot' && m !== 'car' && m !== 'board') return;
+  if (m !== 'foot' && m !== 'car' && m !== 'board' && m !== 'heli') return;
   mode = m;
   for (const [sel, l] of Object.entries(LABELS)) { const el = document.querySelector(`#pad ${sel} small`); if (el) el.textContent = l[mode]; }
-  document.body.classList.toggle('driving', mode === 'car');
-  if (link) $('status').textContent = `${slot ? `P${slot} · ` : ''}${mode === 'car' ? 'DRIVING' : mode === 'board' ? 'SKATING' : 'ON FOOT'}`;
+  document.body.classList.toggle('driving', mode === 'car' || mode === 'heli');
+  if (link) $('status').textContent = `${slot ? `P${slot} · ` : ''}${mode === 'car' ? 'DRIVING' : mode === 'heli' ? 'FLYING' : mode === 'board' ? 'SKATING' : 'ON FOOT'}`;
 }
 setMode('foot');
 

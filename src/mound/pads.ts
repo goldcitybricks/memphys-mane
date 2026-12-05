@@ -82,7 +82,7 @@ class PadsImpl {
     } else {
       this.clearFocus();
       this.mask &= b;
-      const m = this.mode(), car = m === 'car', live = b & ~this.mask;
+      const m = this.mode(), heli = m === 'heli', car = m === 'car' || heli, live = b & ~this.mask;
       for (const [n, btns] of car ? CAR : m === 'board' ? BOARD : FOOT) if (live & (1 << n)) for (const x of btns) want.add(x);
       // the radio: with L1 held the D-pad tunes instead of steering; a plain tap of L1 is the next station
       let rdx = dx, rdy = dy;
@@ -98,7 +98,9 @@ class PadsImpl {
       let my = Math.max(-1, Math.min(1, ly + rdy));
       // in a car, X is the gas and Square the brake/reverse; the stick's up/down still works if neither is held
       const gas = (live & (1 << B.X) ? 1 : 0) - (live & (1 << B.SQ) ? 1 : 0);
-      if (car && (live & ((1 << B.X) | (1 << B.SQ)))) my = -gas;
+      // in the Skymane they climb and descend instead, and the stick tilts it forward and back
+      if (heli) { if (live & (1 << B.X)) want.add('up'); if (live & (1 << B.SQ)) want.add('down'); }
+      else if (car && (live & ((1 << B.X) | (1 << B.SQ)))) my = -gas;
       Input.setPad(mx, -my);
       if (rx || ry) { Input.camDX += rx * 430 * dt; Input.camDY += ry * 260 * dt; Input.lastDrag = performance.now(); }
     }
