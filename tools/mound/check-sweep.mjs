@@ -12,7 +12,8 @@
 // Exit code 1 when anything is over its limit. Limits are per district and deliberately loose: this is a tripwire for
 // regressions, not a perfection score.
 //   npm run build && npx vite preview --port 4173 &   then
-//   node tools/mound/check-sweep.mjs [shots-dir] [--zones=DOWNTOWN,MIDTOWN] [--secs=40] [--low]
+//   node tools/mound/check-sweep.mjs [shots-dir] [--zones=DOWNTOWN,MIDTOWN] [--secs=40] [--low] [--decks]
+// --decks also runs check-decks.mjs (every bridge deck meets its street, underpasses dug clean) and counts its result.
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -349,6 +350,12 @@ if (badSpots.length) { console.log(`exploration spots in the water or a wall: ${
 if (markersInRoad.length) { console.log(`historical markers standing in a road: ${markersInRoad.join(', ')}`); fails.push(['markers', markersInRoad]); }
 if (errors.length) { console.log('page errors:', errors.slice(0, 5)); fails.push(['page', errors.slice(0, 5)]); }
 if (shots) (await import('node:fs')).writeFileSync(`${shots}/sweep.json`, JSON.stringify(report, null, 1));
-console.log(fails.length ? `\nSWEEP: ${fails.length} problem area(s)` : '\nSWEEP: clean');
 await browser.close();
+if (process.argv.includes('--decks')) {
+  console.log('\nbridge decks (check-decks.mjs):');
+  const { spawnSync } = await import('node:child_process');
+  const r = spawnSync(process.execPath, [new URL('./check-decks.mjs', import.meta.url).pathname], { stdio: 'inherit' });
+  if (r.status !== 0) fails.push(['decks', ['check-decks.mjs failed']]);
+}
+console.log(fails.length ? `\nSWEEP: ${fails.length} problem area(s)` : '\nSWEEP: clean');
 process.exit(fails.length ? 1 : 0);
