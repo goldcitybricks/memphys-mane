@@ -28,6 +28,7 @@ import { applyMods, CUSTOM_SPOTS, CustomsUI, modCount, paintOf, SHOP as MOD_SHOP
 import { soundMenu } from './soundmenu';
 import { Baker, ClipRecorder, loadPrefs, savePrefs, type ClipPrefs } from './clips';
 import { ClipUI } from './clipui';
+import { CineCam, Replay, SlowMo, loadCinePrefs, saveCinePrefs, type Subject } from './cinema';
 import { jostle, Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { signTex as signTexture } from './textures';
 import { useCars2 } from './models';
@@ -72,6 +73,7 @@ import { jumpRamps } from './explore/jumps';
 import { GATE_COOL, GATE_FIND_R, GATE_SITES } from './explore/splashgates';
 import { Radio } from './radio/radio';
 import { flingHooks } from './reactions';
+import { boxOf, faceDown, tipLift, tipStep, upY, type Face, type Tumble } from './tumble';
 
 declare const __BUILD__: string;
 const $ = (id: string) => document.getElementById(id)!;
@@ -140,6 +142,8 @@ interface Veh {
   // air control off a ramp: the pitch the player put on it (nose down +), how fast that and the roll are turning, and
   // how far it has spun, flipped and rolled since take-off (the tricks paid on a clean landing)
   ap?: number; apv?: number; arv?: number; airYaw?: number; airFlip?: number; airRoll?: number;
+  // came down tipped over: rocking on its edges, rolling, or stuck on its side or roof (tumble.ts)
+  tumble?: Tumble;
   // body panels shaken loose by crashes: the hood, the trunk lid, the driver's door (ajar and rattling, then gone)
   panels?: (Panel | null)[]; sideHits?: number;
   // what the custom shop put on it (customs.ts): paint, finish, rims, stance, tint, neon, hydraulics
@@ -835,8 +839,8 @@ async function boot() {
   Input.bindButton($('bSprint'), 'sprint'); Input.bindButton($('bRadio'), 'radio'); Input.bindButton($('bRadioPrev'), 'radioPrev'); Input.bindButton($('bLookL'), 'lookL'); Input.bindButton($('bLookR'), 'lookR'); Input.bindButton($('bMenu'), 'menu');
   Input.bindButton($('bFire'), 'fire'); Input.bindAim($('bFire')); Input.bindButton($('bAim'), 'aimTog'); Input.bindButton($('bShoulder'), 'shoulder'); Input.bindButton($('bSwap'), 'swap'); Input.bindButton($('bBoard'), 'board');
   const help = isTouch
-    ? 'LEFT THUMB MOVES (AND DRIVES). DRAG THE RIGHT SIDE TO LOOK. ACTION GETS IN CARS AND TALKS. FIRE SOAKS (SLIDE YOUR THUMB OFF FIRE TO SHOOT ANY WAY), AIM LOCKS ON (SWIPE FOR THE NEXT TARGET, ⇄ SWAPS SHOULDER), SWAP CHANGES BLASTERS. BOARD HOPS ON YOUR SKATEBOARD: JUMP TO OLLIE, FLIP (WITH THE STICK FOR OTHER FLIPS; TAP AGAIN FOR A DOUBLE) AND HOLD GRAB IN THE AIR, LAND ON RAILS, LEDGES AND BENCHES TO GRIND (THE STICK PICKS THE GRIND, GRAB ON THE RAIL SWITCHES), GRAB ON THE GROUND MANUALS. A FULL MANE METER: FLIP WHILE HOLDING GRAB FOR A SPECIAL. SKATE JAMS AT TOBEY SKATE PARK AND AL TOWN. OFF A STUNT RAMP: STEER SPINS THE CAR, GAS AND BRAKE FLIP IT, HAND BRAKE + STEER ROLLS IT; LAND IT WHEELS DOWN. IN A CAR, RADIO ▶ AND ◀ CHANGE STATIONS. TAP THE LITTLE MAP FOR THE CITY MAP.'
-    : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · CLICK OR F FIRE (AT THE MOUSE) · HOLD RIGHT MOUSE TO AIM AND LOCK ON (WHEEL OR FLICK FOR THE NEXT TARGET, TAB LOCK OFF/ON, X SWAP SHOULDER) · Q SWAP BLASTER, HOLD Q FOR THE WEAPON WHEEL (MOUSE WHEEL PICKS INSIDE A SLOT), 1-8 STRAIGHT TO A SLOT · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP (WASD + F FOR OTHER FLIPS, F AGAIN FOR A DOUBLE), HOLD Q GRAB (WASD PICKS IT), Q ON THE GROUND = MANUAL, A/D IN THE AIR SPIN, LAND ON A RAIL, LEDGE OR BENCH TO GRIND (WASD PICKS IT, Q SWITCHES), FULL MANE METER: HOLD Q + F = SPECIAL · CAR IN THE AIR: A/D SPIN, W/S FLIP, SPACE + A/D ROLL, LAND WHEELS DOWN · SHIFT RUN · R / T RADIO NEXT / PREVIOUS STATION · H HORN · RIGHT-DRAG TO LOOK (LEFT-DRAG IN A CAR) · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
+    ? 'LEFT THUMB MOVES (AND DRIVES). DRAG THE RIGHT SIDE TO LOOK. ACTION GETS IN CARS AND TALKS. FIRE SOAKS (SLIDE YOUR THUMB OFF FIRE TO SHOOT ANY WAY), AIM LOCKS ON (SWIPE FOR THE NEXT TARGET, ⇄ SWAPS SHOULDER), SWAP CHANGES BLASTERS. BOARD HOPS ON YOUR SKATEBOARD: JUMP TO OLLIE, FLIP (WITH THE STICK FOR OTHER FLIPS; TAP AGAIN FOR A DOUBLE) AND HOLD GRAB IN THE AIR, LAND ON RAILS, LEDGES AND BENCHES TO GRIND (THE STICK PICKS THE GRIND, GRAB ON THE RAIL SWITCHES), GRAB ON THE GROUND MANUALS. A FULL MANE METER: FLIP WHILE HOLDING GRAB FOR A SPECIAL. SKATE JAMS AT TOBEY SKATE PARK AND AL TOWN. OFF A STUNT RAMP: STEER SPINS THE CAR, GAS AND BRAKE FLIP IT, HAND BRAKE + STEER ROLLS IT; LAND IT WHEELS DOWN. IN A CAR, RADIO ▶ AND ◀ CHANGE STATIONS. CINE (TOP) SWITCHES TO THE CINEMATIC CAMERA. AFTER A BIG CRASH OR JUMP, TAP INSTANT REPLAY TO WATCH IT AGAIN. TAP THE LITTLE MAP FOR THE CITY MAP.'
+    : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · CLICK OR F FIRE (AT THE MOUSE) · HOLD RIGHT MOUSE TO AIM AND LOCK ON (WHEEL OR FLICK FOR THE NEXT TARGET, TAB LOCK OFF/ON, X SWAP SHOULDER) · Q SWAP BLASTER, HOLD Q FOR THE WEAPON WHEEL (MOUSE WHEEL PICKS INSIDE A SLOT), 1-8 STRAIGHT TO A SLOT · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP (WASD + F FOR OTHER FLIPS, F AGAIN FOR A DOUBLE), HOLD Q GRAB (WASD PICKS IT), Q ON THE GROUND = MANUAL, A/D IN THE AIR SPIN, LAND ON A RAIL, LEDGE OR BENCH TO GRIND (WASD PICKS IT, Q SWITCHES), FULL MANE METER: HOLD Q + F = SPECIAL · CAR IN THE AIR: A/D SPIN, W/S FLIP, SPACE + A/D ROLL, LAND WHEELS DOWN · SHIFT RUN · R / T RADIO NEXT / PREVIOUS STATION · H HORN · G CINEMATIC CAMERA (IN A CAR) · Y INSTANT REPLAY (WHEN OFFERED) · RIGHT-DRAG TO LOOK (LEFT-DRAG IN A CAR) · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
   $('menuHelp').textContent = help; // the controls live in the pause menu; the start screen is just the art + PLAY
   // phones and Bluetooth controllers (a TV has no keyboard: a remote's OK button is the tap browsers want before sound plays)
   Pads.init(); Pads.note = (big, small = '') => toast(big, small, 2600); Pads.mode = () => (mode === 'car' && isHeli(cur) ? 'heli' : mode);
@@ -890,6 +894,7 @@ async function boot() {
   }
   // a big moment clips itself a couple of seconds later (so the landing, the wreck, the getaway is in it)
   function autoClip(why: string) {
+    if (why !== 'LOST THE PATROL' && mode === 'car') cine.replay.mark(why, cur.model.root, why === 'STUNT JUMP' ? 4 : 3, 1.3);
     const now = performance.now();
     if (!clipRec.ok || !clipPrefs.auto || clipUI.open || now < autoCd || autoAt) return;
     autoAt = now + 2200; autoWhy = why;
@@ -901,6 +906,66 @@ async function boot() {
       if (clipUI.noteUp) clipUI.review(); else { autoAt = 0; void clipIt(); }
     }
     if (autoAt && now >= autoAt && !paused) { autoAt = 0; autoCd = now + 25000; void clipIt(autoWhy); }
+  }
+
+  // ---------- CINEMA (cinema.ts): the cinematic driving camera, the instant replay, slow-mo on the rare big moment
+  const cinePrefs = loadCinePrefs();
+  const cineHost = {
+    phone: lowSpec, ray: (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, pad = 0) => C.ray(x0, y0, z0, x1, y1, z1, pad),
+    toast: (big: string, small = '', ms = 1200) => toast(big, small, ms),
+    quiet: () => { Sound.engine(false); Sound.siren(0); Sound.squeal(0); },
+    clip: (why: string) => { void clipIt(why); },
+  };
+  const cine = {
+    cam: new CineCam(cineHost), slow: new SlowMo(),
+    replay: new Replay(cineHost, (what) => { if (what === 'replay') { Input.press('replay'); Input.release('replay'); } else if (what === 'clip') cine.replay.clipLater(); else cineSkip = true; }),
+  };
+  let cineSkip = false;
+  cine.slow.enabled = cine.replay.enabled = cinePrefs.moments;
+  {
+    // the pause menu switch (both together) and the CINE button for phones
+    const b = document.createElement('button'); b.id = 'mCine';
+    const label = () => { b.textContent = cinePrefs.moments ? 'SLOW-MO + REPLAYS: ON' : 'SLOW-MO + REPLAYS: OFF'; };
+    label(); $('mClips').before(b);
+    b.addEventListener('click', () => { cinePrefs.moments = !cinePrefs.moments; cine.slow.enabled = cine.replay.enabled = cinePrefs.moments; if (!cinePrefs.moments) cine.replay.drop(); saveCinePrefs(cinePrefs); label(); });
+    const c = document.createElement('button'); c.id = 'bCine'; c.textContent = 'CINE'; c.setAttribute('aria-label', 'Cinematic camera');
+    document.body.appendChild(c);
+    c.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); Input.press('cine'); Input.release('cine'); });
+  }
+  const subj = (v: Veh): Subject => ({ x: v.x, y: v.y, z: v.z, yaw: v.yaw, v: v.v, lat: v.lat, len: v.model.length, air: v.air });
+  // what the replay keeps each tick: your ride and Mane, then traffic, the police and the helicopters near the action
+  const cineObjs: THREE.Object3D[] = [];
+  function cineCollect() {
+    const a = actorPos(), o = cineObjs, R2 = (lowSpec ? 45 : 65) ** 2, max = cine.replay.max;
+    o.length = 0;
+    if (mode === 'car') o.push(cur.model.root);
+    o.push(mane.root);
+    for (const s of SKY_H) if (s.g.visible && o.length < max) o.push(s.g);
+    for (const u of heat.units) if (o.length < max && (u.x - a.x) ** 2 + (u.z - a.z) ** 2 < R2) o.push(u.model.root);
+    for (const c of traffic.cars) if (o.length < max && (c.x - a.x) ** 2 + (c.z - a.z) ** 2 < R2) o.push(c.model.root);
+    for (const v of vehicles) if (o.length < max && v !== cur && (v.x - a.x) ** 2 + (v.z - a.z) ** 2 < R2 * 0.4) o.push(v.model.root);
+    return o;
+  }
+  // after a game step: record the poses, watch for near misses and huge jumps
+  function cineStep(dt: number) {
+    cine.replay.record(dt, cineCollect());
+    cine.replay.tick();
+    if (mode !== 'car') { if (cine.cam.on) cine.cam.toggle(false); return; }
+    if (flying.has(cur) || isHeli(cur)) return;
+    const s = subj(cur);
+    if (!stuntSlow()) cine.slow.jump(cur.launch, s, cur.airT, cur.vy);
+    cine.slow.nearMiss(s, [traffic.cars, heat.units], (b, sm, ms) => toast(b, sm, ms));
+  }
+  // a replay frame instead of a game frame: SKIP (any button or a tap), CLIP IT keeps it when it ends
+  function replayFrame(dt: number, now: number) {
+    if (Input.consume('clip')) cine.replay.clipLater();
+    let skip = cineSkip; cineSkip = false;
+    for (const b of ['action', 'jump', 'fire', 'menu', 'map', 'replay', 'cine', 'swap', 'board'] as const) if (Input.consume(b)) skip = true;
+    if (skip) cine.replay.stop(camera); else cine.replay.frame(dt, camera, baseFov);
+    if (!cine.replay.playing) { Input.clearPressed(); camera.fov = camFov; camera.updateProjectionMatrix(); return; }
+    clipRec.tick(document.hidden);
+    realWorld?.stream(camera.position.x, camera.position.z, false);
+    render(now, true);
   }
 
   // ---------- camera
@@ -943,6 +1008,14 @@ async function boot() {
     fps = fps * 0.95 + (1 / Math.max(dt, 0.001)) * 0.05;
     Pads.update(dt);
     Input.poll();
+    if (cine.replay.playing) { replayFrame(dt, now); return; }
+    if (cine.replay.offered && !paused && Input.consume('replay')) {
+      // the auto clip of this moment waits for the replay instead, so the clip has the replay in it
+      if (autoAt) { autoAt = 0; cine.replay.wantClip = true; }
+      const want = cine.replay.wantClip;
+      if (cine.replay.start(camera)) { cine.replay.wantClip = want; if (want) cine.replay.clipLater(); replayFrame(0, now); return; }
+    }
+    Input.consume('replay');
     if (shopOpen || modOpen) { Input.consume('menu'); Input.consume('map'); }
     if (Input.consume('menu')) { if (paused && $('menu').style.display === 'flex') closeMenu(); else if (!paused) openMenu(); }
     if (Input.consume('map')) { if (paused && $('menu').style.display === 'flex') closeMenu(); else if (!paused) openMenu(); }
@@ -950,9 +1023,11 @@ async function boot() {
     // hit-stop: a crash or a slap freezes the world for a few frames so it lands
     if (hitStop > 0 && !paused) { hitStop -= dt; timeScale *= 0.05; }
     if (stuntSlow()) timeScale *= 0.45;
+    timeScale *= cine.slow.scale(now);
     if (paused || mode !== 'car') Sound.squeal(0);
     if (!paused) step(devFreeze ? 0 : dt * timeScale, now);
     if (!paused) faceStep(devFreeze ? 0 : dt * timeScale);
+    if (!paused && !devFreeze) cineStep(dt * timeScale);
     clipStep(now);
     peopleDt = paused ? 0 : dt * timeScale;
     realWorld?.stream(camera.position.x, camera.position.z, heliAlt() > 25);
@@ -998,7 +1073,14 @@ async function boot() {
     camIdle = cdx || cdy || Input.dragging ? 0 : camIdle + dt;
     // controller camera: L1 swings it back behind you, Select steps through near / normal / far
     if (Input.consume('center')) { camYaw = (mode === 'car' ? cur.yaw : mode === 'board' ? sk.yaw : P.yaw) + Math.PI; camPitch = 0.28; }
-    if (Input.consume('camView')) { camView = (camView + 1) % CAM_VIEWS.length; toast(CAM_VIEWS[camView].name, '', 900); }
+    // in a car the camera cycle steps on to the cinematic camera (cinema.ts) after CLOSE; G / CINE toggles it straight
+    const cineKey = Input.consume('cine');
+    if (Input.consume('camView')) {
+      if (mode === 'car' && cine.cam.on) { cine.cam.toggle(false); camView = 0; toast(CAM_VIEWS[0].name, '', 900); }
+      else if (mode === 'car' && camView === CAM_VIEWS.length - 1) { cine.cam.toggle(true); camView = 0; toast('CAMERA: CINEMATIC', '', 900); }
+      else { camView = (camView + 1) % CAM_VIEWS.length; toast(CAM_VIEWS[camView].name, '', 900); }
+    }
+    if (cineKey && mode === 'car') toast(cine.cam.toggle() ? 'CAMERA: CINEMATIC' : CAM_VIEWS[camView].name, cine.cam.on ? (isTouch ? 'TAP CINE AGAIN FOR THE NORMAL CAMERA' : 'G AGAIN FOR THE NORMAL CAMERA') : '', 1100);
     maneMode = Math.max(0, maneMode - dt);
     mane.glow!.visible = maneMode > 0;
     // on foot a left click is the trigger (and the cursor the aim); aimed in, the mouse turns the camera
@@ -1297,8 +1379,10 @@ async function boot() {
         exitCar(); P.vy = 5; P.grounded = false; hurt(8);
         toast('WIPEOUT!', 'DUST YOURSELF OFF, MANE. THE BIKE\'S RIGHT THERE.', 1600); Sound.sfx('crash', 0.5); shake = Math.min(1, sp / 15);
       }
-      prompt = mode === 'car' && Math.abs(cur.v) < 6 && !cur.air ? 'GET OUT' : '';
-      if (Input.consume('action') && Math.abs(cur.v) < 6 && !cur.air) exitCar();
+      // (not while it's still rolling over: once it settles, on its wheels or stuck on its side or roof)
+      const outOk = Math.abs(cur.v) < 6 && !cur.air && (!cur.tumble || cur.tumble.stuck);
+      prompt = mode === 'car' && outOk ? 'GET OUT' : '';
+      if (Input.consume('action') && outOk) exitCar();
       if (Input.consume('radio')) radio.next();
       if (Input.consume('radioPrev')) radio.prev();
       if (Input.consume('horn')) {
@@ -1334,8 +1418,8 @@ async function boot() {
     if (mode !== 'board') { $('trick').innerHTML = ''; $('bal').style.display = 'none'; parks.hud(null); }
     stage3cStep(dt);
     // cars sit where they were left
-    for (const v of vehicles) { const hy_ = v.model.root.userData.hopY ?? 0; v.model.root.position.set(v.x, v.y + hy_ - (v.model.root.userData.low ?? 0), v.z); v.model.root.rotation.set(v.pitch, v.yaw, v.roll + hy_ * 0.12, 'YXZ'); if (v.hy) liftBody(v, dt); }
-    if (mode === 'car') plantWheels(cur);
+    for (const v of vehicles) { const hy_ = v.model.root.userData.hopY ?? 0; v.model.root.position.set(v.x, v.y + hy_ - (v.model.root.userData.low ?? 0) + (v.model.root.userData.tipY ?? 0), v.z); v.model.root.rotation.set(v.pitch, v.yaw, v.roll + hy_ * 0.12, 'YXZ'); if (v.hy) liftBody(v, dt); }
+    if (mode === 'car') plantWheels(cur, !!cur.tumble);
     slideStep(dt);
     bumperStep(dt); panelStep(dt); backStep(dt, performance.now());
     loopStep(dt);
@@ -3024,17 +3108,27 @@ async function boot() {
   // nose is a rough one (damage, speed gone); on the roof is a wreck of a landing. Spins, flips and rolls finished
   // before a wheels-down landing are tricks, paid with the jump
   const wrapPi = (a: number) => { a = (a + Math.PI) % (Math.PI * 2); if (a < 0) a += Math.PI * 2; return a - Math.PI; };
-  function airLand(car: Veh, tough: number): { rough: boolean; trick: string; pay: number } {
+  function airLand(car: Veh, tough: number, hard = 0): { rough: boolean; trick: string; pay: number } {
     const tp = wrapPi(car.ap ?? 0), tr = wrapPi(car.roll), tilt = Math.max(Math.abs(tp), Math.abs(tr));
     const spins = Math.round(Math.abs(car.airYaw ?? 0) / Math.PI), flips = Math.round(Math.abs(car.airFlip ?? 0) / (Math.PI * 2)), rolls = Math.round(Math.abs(car.airRoll ?? 0) / (Math.PI * 2));
     // what's left of the spin when it lands: square to the way it's going (forward or backward) or skewed
     const yawOff = Math.abs(wrapPi(Math.abs(car.airYaw ?? 0) - spins * Math.PI));
+    const arv = car.arv ?? 0, apv = car.apv ?? 0;
     car.ap = 0; car.apv = 0; car.arv = 0; car.airYaw = 0; car.airFlip = 0; car.airRoll = 0;
+    car.tumble = undefined; car.model.root.userData.tipY = 0;
+    // a car that comes down tipped over, still turning hard, or sliding sideways doesn't get put back on its tires:
+    // it lands on whatever corner hits first and rocks, rolls or flips from there (Jack: "just like in GTA")
+    const sideways = Math.abs(car.lat) > 11;
+    if (canTip(car) && (tilt > 0.5 || Math.abs(arv) > 3 || Math.abs(apv) > 3.5 || sideways)) {
+      startTip(car, tr, tp, arv * 0.6 - (sideways ? car.lat * 0.1 : 0), apv * 0.5, hard);
+      if (car === cur && (tilt > 1.2 || sideways)) autoClip('BIG CRASH');
+      return { rough: true, trick: '', pay: 0 };
+    }
     car.roll = tr * 0.15; car.rv = 0; car.pv = (car.pv ?? 0) + tp * 2;
     if (tilt > 2.1) {
       Sound.sfx('crash', 0.7); feelHit(1); damage(car, 30 / tough); car.v *= 0.15; car.lat *= 0.2;
-      if (car === cur) autoClip('BIG CRASH');
-      toast('ON THE ROOF!', 'LAND IT WHEELS DOWN. IT ROCKS BACK ONTO ITS TIRES, BARELY.', 1800);
+      if (car === cur) { autoClip('BIG CRASH'); if (isTwo(car.model.style.kind)) wipeout = true; }
+      toast('WIPEOUT!', 'LAND IT WHEELS DOWN', 1800);
       return { rough: true, trick: '', pay: 0 };
     }
     if (tilt > 0.6) {
@@ -3047,6 +3141,62 @@ async function boot() {
     if (flips > 0) { names.push(flips > 1 ? `${flips}X FLIP` : 'FLIP'); pay += flips * 200; }
     if (rolls > 0) { names.push(rolls > 1 ? `${rolls}X BARREL ROLL` : 'BARREL ROLL'); pay += rolls * 200; }
     return { rough: false, trick: names.join(' + '), pay };
+  }
+  // ---------- rollovers (tumble.ts): a car (not a bike, a boat or an aircraft) that lands tipped over rocks on its
+  // edges and settles on whatever face it runs out of turn on. Every face it slaps dents that side of the body and
+  // costs it health; stuck on its side or roof, steering rocks it back over (or get out)
+  const canTip = (v: Veh) => !isTwo(v.model.style.kind) && !isBoat(v.model.style.kind) && !isHeli(v) && !flying.has(v) && v !== trolley && v !== rc.car;
+  function startTip(v: Veh, r: number, p: number, rv: number, pv: number, hard: number) {
+    v.tumble = { rv, pv, still: 0, stuck: false, told: false };
+    v.roll = r; v.ap = p; v.rv = 0;
+    // the first touch: the corner it came down on
+    tipHit(v, { w: hard / 3 + Math.abs(rv) * 0.4, ...faceDown(r, p) }, true);
+  }
+  function tipHit(v: Veh, h: { w: number; face: Face; side: number }, first = false) {
+    const b = boxOf(v.model.root, v.model.width, v.model.length), H = (specOf(v.model.style)?.h ?? HANDLING[v.model.style.kind] ?? HANDLING.sedan).tough;
+    const k = Math.min(1, h.w / 7), mine = v === cur && mode === 'car';
+    if (h.w < 1 && !first) return;
+    const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw);
+    damage(v, (2 + h.w * 2.6) / H, !mine);
+    Sound.sfx('crash', Math.min(0.75, 0.2 + h.w / 14), 0.8 + Math.random() * 0.3);
+    if (mine) { feelHit(Math.min(1, h.w / 8)); if (h.w > 3) hurt((h.w - 3) * 0.8); }
+    if (h.face === 'side') dentAt(v, v.x + rx * h.side * b.hw, v.z + rz * h.side * b.hw, -rx * h.side, -rz * h.side, k, 0.9);
+    else if (h.face === 'roof') { for (const s of [0.5, -0.5]) dentAt(v, v.x + fx * s, v.z + fz * s, 0, 0, k * 0.8, b.h - 0.1, -1); }
+    else if (h.face === 'nose' || h.face === 'tail') { const e = h.face === 'nose' ? 1 : -1; dentAt(v, v.x + fx * e * b.hl, v.z + fz * e * b.hl, -fx * e, -fz * e, k); }
+    else if (h.w > 5 && v.flat < 0 && Math.random() < 0.35) flatTire(v, -1, !mine);
+  }
+  // every frame in driveCar while it's rocking or stuck (steer: the player's steering, to rock it back over)
+  function tipDrive(v: Veh, dt: number, steer: number, side: number) {
+    const t = v.tumble!, b = boxOf(v.model.root, v.model.width, v.model.length), u = upY(v.roll, v.ap ?? 0);
+    let rock = 0;
+    if (u < 0.8 && Math.hypot(v.v, v.lat) < 4 && Math.abs(steer) > 0.2 && !v.dead) {
+      // on its side either way of the stick rocks it back onto its wheels; on its roof the stick picks the way
+      const d = u > -0.5 ? (Math.sign(-Math.sin(v.roll) * Math.cos(v.ap ?? 0)) || 1) : Math.sign(steer);
+      rock = d * 13 * Math.abs(steer);
+    }
+    // skidding sideways on its wheels: the tires' grab (side, m/s2) acts low on the body and the high center of mass
+    // keeps going, so it tips toward the skid; hard enough and it trips over
+    const trip = Math.cos(v.roll) > 0.2 ? side * b.c / b.kr : 0;
+    const o = tipStep(v, t, b, dt, { rock, trip });
+    for (const h of o.hits) tipHit(v, h);
+    v.rv = 0;
+    v.model.root.userData.tipY = tipLift(b, v.roll, v.ap ?? 0);
+    if (o.settled === 'wheels') endTip(v);
+    else if (o.settled === 'stuck') {
+      t.stuck = true;
+      if (!t.told && v === cur && mode === 'car') {
+        t.told = true; Sound.sfx('clang', 0.5, 0.6);
+        const f = faceDown(v.roll, v.ap ?? 0).face;
+        toast(f === 'roof' ? 'ON ITS ROOF!' : f === 'side' ? 'ON ITS SIDE!' : 'STUCK!', v.dead ? 'THIS ONE ISN\'T GOING ANYWHERE. GET OUT.' : `STEER LEFT OR RIGHT TO ROCK IT BACK OVER${Input.touch ? '' : ' (A / D)'}, OR GET OUT`, 3200);
+      }
+    } else if (Math.abs(t.rv) + Math.abs(t.pv) > 0.4) t.stuck = false;
+  }
+  function endTip(v: Veh) {
+    const was = v.tumble?.stuck;
+    // flipped end over end and rolled back over: upright, just facing the other way round
+    if (Math.cos(v.roll) < 0 && Math.cos(v.ap ?? 0) < 0) { v.yaw += Math.PI; v.v = -v.v; v.lat = -v.lat; }
+    v.roll = 0; v.ap = 0; v.rv = 0; v.pv = 0; v.tumble = undefined; v.model.root.userData.tipY = 0;
+    if (was && v === cur && mode === 'car') { toast('BACK ON ITS WHEELS', '', 1200); Sound.sfx('land', 0.6); }
   }
   function stuntLand(car: Veh, hardness: number, how?: { rough: boolean; trick: string; pay: number }) {
     const L = car.launch; car.launch = null;
@@ -3337,6 +3487,9 @@ async function boot() {
     toast(`${s.name} IS GOING DOWN!`, why === 'ram' ? 'MID-AIR HIT. BOTH BIRDS FELT THAT ONE' : 'WATER IN THE INTAKE. THE ENGINE QUIT', 2400);
     Sound.sfx('crash', 0.7, 0.6); Sound.sfx('drain', 0.5, 0.7);
     addHeat(s.g === sky.air ? 12 : 6);
+    // a helicopter takedown: slow motion as it starts down, and the fall can be watched again
+    cine.slow.fire('CHOPPER DOWN', 1800, 0.3, 20000, true);
+    cine.replay.mark(`${s.name} DOWN`, s.g, 2, 3.2);
   }
   // falling, then lying where it came down; gone and back on duty once you're well away
   function skyFall(s: SkyHeli, dt: number, now: number) {
@@ -6422,7 +6575,10 @@ async function boot() {
     const hurtK = car.dead ? 0 : car.dmg >= 70 ? 0.7 : car.dmg >= 40 ? 0.9 : 1;
     const top = car.model.top * (maneMode > 0 ? 1.3 : 1) * hurtK * (car.flat >= 0 ? 0.8 : 1), acc = car.model.accel * hurtK;
     // in the air the wheels have nothing to push on
-    const thr = car.air ? 0 : Input.y, hand = !car.air && Input.isDown('brake');
+    // tipped over (on its side, roof, or up on two wheels rocking): the tires aren't on the road
+    const off = !car.air && !!car.tumble && upY(car.roll, car.ap ?? 0) < 0.8;
+    let tripAcc = 0;
+    const thr = car.air || off ? 0 : Input.y, hand = !car.air && !off && Input.isDown('brake');
     const F = feelOf(car.model), v0 = car.v;
     const pull = car.flat >= 0 ? (car.model.wheels[car.flat].position.x > 0 ? -0.18 : 0.18) * Math.min(1, Math.abs(car.v) / 8) : 0;
     const steer = Math.max(-1, Math.min(1, Input.x + pull));
@@ -6444,7 +6600,7 @@ async function boot() {
     if (hand && Math.abs(car.v) > 7 && !two && !boat) drift = 1;
     else drift = Math.max(0, drift - dt * (thr > 0.3 && Math.abs(car.lat) > 2 ? 0.7 : 2.6));
     car.drift = drift;
-    const grip = car.air ? 0 : Math.min(1, Math.abs(car.v) / 5);
+    const grip = car.air || off ? 0 : Math.min(1, Math.abs(car.v) / 5);
     const want = car.steer * (1.9 + drift * 1.1) * H.turn * grip / (1 + Math.abs(car.v) / (F.mass > 3 ? 26 : 40)) * Math.sign(car.v || 1);
     // the body has weight: it follows the wheels a beat behind (and a crash spin carries on until the tires catch it)
     car.spinT = Math.max(0, (car.spinT ?? 0) - dt);
@@ -6470,7 +6626,9 @@ async function boot() {
       car.v = wx * s1 + wz * c1; car.lat = wx * c1 - wz * s1;
       car.airYaw = (car.airYaw ?? 0) + rate * dt;
       // pitch: gas noses it down, brake pulls it up; it keeps turning a beat after you let go
-      car.apv = (car.apv ?? 0) + (Input.y * 4.5 / heavy - (car.apv ?? 0)) * Math.min(1, dt * 5);
+      // (let go and it keeps turning, slowing: a flip or a roll you start, or one the lip gave it, carries on)
+      if (Math.abs(Input.y) > 0.05) car.apv = (car.apv ?? 0) + (Input.y * 4.5 / heavy - (car.apv ?? 0)) * Math.min(1, dt * 5);
+      else car.apv = (car.apv ?? 0) * Math.exp(-dt * 1.2);
       car.ap = (car.ap ?? 0) + car.apv * dt; car.airFlip = (car.airFlip ?? 0) + car.apv * dt;
     } else {
       car.yaw -= rate * dt;
@@ -6482,7 +6640,16 @@ async function boot() {
     const kick = loose * Math.max(0, thr) * Math.min(1, Math.max(0, car.v - 6) / 10);
     const hold = (9 * H.grip * (1 - kick * 0.6) * (1 - drift) + 1.4 * drift) * (car.flat >= 0 ? 0.75 : 1) * (1 - wet * 0.35);
     if (kick > 0 && Math.abs(car.steer) > 0.3) car.lat += car.steer * kick * car.v * 0.35 * dt;
-    if (!airCtl) {
+    if (off) {
+      // sliding on its roof or side: the body scrapes to a stop
+      const sp = Math.hypot(car.v, car.lat), k = sp > 0 ? Math.max(0, sp - 8 * dt) / sp : 0;
+      car.v *= k; car.lat *= k;
+    } else if (!airCtl && car.tumble) {
+      // rocking after a bad landing and skidding sideways: the tires only grab so hard, and that grab tips it (tripAcc)
+      const dl = Math.min(Math.abs(car.lat), Math.min(Math.abs(car.lat) * hold, 40) * dt);
+      tripAcc = -Math.sign(car.lat) * dl / Math.max(dt, 1e-3); car.lat -= Math.sign(car.lat) * dl;
+      car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), Math.abs(car.lat) * 0.12 * dt);
+    } else if (!airCtl) {
       car.lat *= Math.exp(-dt * hold);
       // a slide scrubs speed, less so in a held drift (that's the fun of it)
       car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), Math.abs(car.lat) * (0.12 - drift * 0.07) * dt);
@@ -6494,9 +6661,12 @@ async function boot() {
     // a bike leans into it
     if (airCtl) {
       // in the air the springs have nothing to push against: the roll is yours (handbrake + steer)
-      car.arv = (car.arv ?? 0) + ((rollIn ? -steer * 5.5 / heavy : 0) - (car.arv ?? 0)) * Math.min(1, dt * 5);
+      // (the handbrake alone holds it level; let go of both and a roll carries on, slowing)
+      if (rollIn) car.arv = (car.arv ?? 0) + (-steer * 5.5 / heavy - (car.arv ?? 0)) * Math.min(1, dt * 5);
+      else car.arv = (car.arv ?? 0) * Math.exp(-dt * 1.2);
       car.roll += car.arv * dt; car.rv = 0; car.airRoll = (car.airRoll ?? 0) + car.arv * dt;
-    } else if (two) car.roll += (car.steer * Math.min(1, Math.abs(car.v) / 9) * (car.model.style.kind === 'scooter' ? 0.5 : 0.42) - car.roll) * Math.min(1, dt * (car.model.style.kind === 'scooter' ? 10 : 6));
+    } else if (car.tumble) tipDrive(car, dt, steer, tripAcc);
+    else if (two) car.roll += (car.steer * Math.min(1, Math.abs(car.v) / 9) * (car.model.style.kind === 'scooter' ? 0.5 : 0.42) - car.roll) * Math.min(1, dt * (car.model.style.kind === 'scooter' ? 10 : 6));
     else if (boat) car.roll += (car.steer * car.v / 40 - car.roll) * Math.min(1, dt * 3);
     else {
       const side = car.air ? 0 : -(car.v * rate + car.lat * 1.5) * 0.0065 * F.roll;
@@ -6622,7 +6792,7 @@ async function boot() {
       // contact stopped it dead, then it pulled up into you again: the pulsing on your bumper)
       const nowT = performance.now(); if (nowT > (u.bumpT ?? 0)) { u.bumpT = nowT + 600; u.v *= hard ? 0.3 : 0.7; } else u.v *= Math.exp(-dt * 3); },
       { mass: 1.3, oyaw: u.yaw, vx: Math.sin(u.yaw) * u.v, vz: Math.cos(u.yaw) * u.v });
-    for (const v of vehicles) if (v !== car && v.model.root.visible && level(v.model.root, v.y)) bump(v.x, v.z, v.yaw, () => { v.roll = 0.04; },
+    for (const v of vehicles) if (v !== car && v.model.root.visible && level(v.model.root, v.y)) bump(v.x, v.z, v.yaw, () => { if (!v.tumble) v.roll = 0.04; },
       v === trolley ? { mass: 6, oyaw: v.yaw, vx: Math.sin(v.yaw) * v.v, vz: Math.cos(v.yaw) * v.v } // it's on rails: you bounce off, it doesn't budge
         : { mass: feelOf(v.model).mass, oyaw: v.yaw, vx: 0, vz: 0, shove: (dvx, dvz, w) => shoveParked(v, dvx, dvz, w) }, v.model.length);
     clampMap(car);
@@ -6652,13 +6822,26 @@ async function boot() {
         car.y = g; car.air = false; car.vy = 0;
         if (hard > 13) { Sound.sfx('crash', Math.min(0.6, hard / 25)); feelHit(Math.min(1, hard / 18)); damage(car, (hard - 13) * 2.2 / H.tough); car.v *= 0.85; }
         else Sound.sfx('land', 0.5);
-        stuntLand(car, hard, airLand(car, H.tough));
+        stuntLand(car, hard, airLand(car, H.tough, hard));
       }
     } else if (boat) { /* floating */ } else if (car.y - g > 0.35) {
       // off the top of a ramp: keep the climb as lift, with a little extra for the fun of it
       car.air = true; car.vy = Math.max(0, car.climb) * 1.3; car.airT = 0;
       const a = rampAt(car.x - fx * 1.5, car.z - fz * 1.5);
       car.launch = { x: car.x, z: car.z, ramp: a ? a.r.id : -1 };
+      if (canTip(car)) {
+        // square to the lip it flies level. Skewed across it, one side leaves first and it takes a roll that way; so
+        // does a car going off with a wheel past the ramp's edge, or sliding sideways (the low side catches the lip)
+        const rx = Math.cos(car.yaw), rz = -Math.sin(car.yaw);
+        let kick = -car.lat * 0.12;
+        if (a) {
+          const R = a.r, qx = -R.dz, qz = R.dx, s = (car.x - R.x) * qx + (car.z - R.z) * qz;
+          kick -= (rx * R.dx + rz * R.dz) * Math.abs(car.v) * 0.06;
+          const over = Math.abs(s) + car.model.width / 2 - R.w / 2;
+          if (over > 0) kick -= Math.sign(s) * (rx * qx + rz * qz) * Math.min(1, over / 0.8) * 2.5;
+        }
+        car.arv = (car.arv ?? 0) + kick + (Math.random() - 0.5) * 0.3 * Math.min(1, Math.abs(car.v) / 20);
+      }
       Sound.sfx('boost', 0.4);
       if (REAL && a && car === cur && mode === 'car') { cineAt = performance.now(); explore?.jumpTry(a.r.id); }
     } else {
@@ -6751,7 +6934,7 @@ async function boot() {
   }
   // crumple the body around a spot (world x, z), pushed along (nx, nz), k 0..1 how hard
   const dM = new THREE.Matrix4(), dP = new THREE.Vector3(), dN = new THREE.Vector3(), dA = new THREE.Vector3(), dB = new THREE.Vector3(), dC = new THREE.Vector3();
-  function dentAt(v: Veh, wx: number, wz: number, nx: number, nz: number, k: number) {
+  function dentAt(v: Veh, wx: number, wz: number, nx: number, nz: number, k: number, ly = 0.7, ny = 0) {
     const kind = v.model.style.kind;
     if (k <= 0.03 || isBoat(kind)) return;
     const rx = Math.cos(v.yaw), rz = -Math.sin(v.yaw), fx = Math.sin(v.yaw), fz = Math.cos(v.yaw);
@@ -6800,14 +6983,14 @@ async function boot() {
       // from the car's frame into the mesh's
       dM.identity(); for (let q: THREE.Object3D | null = o; q && q !== v.model.root; q = q.parent) { q.updateMatrix(); dM.premultiply(q.matrix); }
       const inv = dM.clone().invert();
-      dP.set(lx, 0.7, lz).applyMatrix4(inv); dN.set(nlx, 0, nlz).transformDirection(inv);
+      dP.set(lx, ly, lz).applyMatrix4(inv); dN.set(nlx, ny, nlz).transformDirection(inv);
       const moved: number[] = [];
       for (let i = 0; i < P_.count; i++) {
         const ax = P_.getX(i) - dP.x, ay = (P_.getY(i) - dP.y) * 0.75, az = P_.getZ(i) - dP.z;
         const d = Math.sqrt(ax * ax + ay * ay + az * az);
         if (d >= R) continue;
         const f = (1 - d / R) ** 2 * depth * (0.8 + Math.random() * 0.4);
-        P_.setXYZ(i, P_.getX(i) + dN.x * f, P_.getY(i) - f * 0.25, P_.getZ(i) + dN.z * f);
+        P_.setXYZ(i, P_.getX(i) + dN.x * f, P_.getY(i) - f * 0.25 + (ny ? dN.y * f : 0), P_.getZ(i) + dN.z * f);
         moved.push(i);
       }
       if (!moved.length) return;
@@ -7216,7 +7399,8 @@ async function boot() {
     Sound.engine(false);
     radio.exit();
     void Sound.music('music_pitstop', 0.18);
-    v.roll = 0; v.yr = 0; v.rv = 0; v.pv = 0; v.drift = 0; v.model.root.userData.pBody = 0; plantWheels(v, true); Sound.squeal(0);
+    if (!v.tumble) v.roll = 0; // (left on its side or roof, it stays that way)
+    v.yr = 0; v.rv = 0; v.pv = 0; v.drift = 0; v.model.root.userData.pBody = 0; plantWheels(v, true); Sound.squeal(0);
     v.v = 0; v.lat = 0; v.door.visible = false; v.doorOpen = 0; v.model.brake.emissiveIntensity = 0.6; v.model.brake.color.set('#8a1010');
     showWeapon();
   }
@@ -7332,6 +7516,8 @@ async function boot() {
       camera.lookAt(tx + (-Math.sin(camYaw) * far) * sk, ty + 0.6 - aimA * 0.45 + (ay - ty - 0.6) * sk, tz + (-Math.cos(camYaw) * far) * sk);
     } else camera.lookAt(camLook);
     if (tr > 0.05) camera.rotateZ(Math.sin(tt * 23 + 0.9) * tr * 0.035);
+    // the cinematic camera (cinema.ts) takes over while driving; the normal one keeps following underneath it
+    if (car && cine.cam.on && !rcCam && !flying.has(car) && !Input.isDown('behind')) cine.cam.drive(camera, subj(car), dt, baseFov);
   }
 
   // far traffic is drawn as one-draw stand-ins (models.ts carLod): past LOD_FAR meters from the camera, back to the real
@@ -7354,10 +7540,11 @@ async function boot() {
       if (far !== on) carLod(r, far);
     }
   }
-  function render(now: number) {
+  function render(now: number, replaying = false) {
     lodStep();
     // ?dev: a fixed camera around Mane (yaw from his facing, distance, height, look-at height)
-    if (shopOpen) shopCam();
+    if (replaying) { /* the replay put the camera where it wants it */ }
+    else if (shopOpen) shopCam();
     else if (modOpen) modCam();
     else if (devCam) { const [yo, d, h, ly] = devCam, a2 = P.yaw + yo; camera.position.set(P.x + Math.sin(a2) * d, P.y + h, P.z + Math.cos(a2) * d); camera.lookAt(P.x, P.y + ly, P.z); }
     const a = actorPos();
@@ -7453,7 +7640,7 @@ async function boot() {
     get thrown() { return thrown.length; }, get dropped() { return dropped.length; }, get scope() { return scope; }, get lock() { return lockOn; },
     enterCar: () => enterCar(blue), radio, enterVeh: (v: Veh) => enterCar(v), exitCar, startRun, startJam, boardOn, boardOff, takeRide, camera, renderer, scene,
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },
-    heat, addHeat, washes, fits, shop, openShop, closeShop, modBays, openMods: (b = 0) => openMods(modBays[b]), closeMods: () => modUI.close(), get modOpen() { return modOpen; }, modCar: (v: Veh, m: Mods) => { v.mods = { ...m }; modCar(v, v.mods); }, modUI: () => modUI, rosterVeh: (id: string, x: number, z: number, yaw: number) => rosterVeh(id, x, z, yaw), putOn, get shopOpen() { return shopOpen; }, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; }, get timeScale() { return timeScale; }, get stuntSlow() { return stuntSlow(); },
+    heat, addHeat, washes, fits, shop, openShop, closeShop, modBays, openMods: (b = 0) => openMods(modBays[b]), closeMods: () => modUI.close(), get modOpen() { return modOpen; }, modCar: (v: Veh, m: Mods) => { v.mods = { ...m }; modCar(v, v.mods); }, modUI: () => modUI, rosterVeh: (id: string, x: number, z: number, yaw: number) => rosterVeh(id, x, z, yaw), putOn, get shopOpen() { return shopOpen; }, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; }, get timeScale() { return timeScale; }, get stuntSlow() { return stuntSlow(); }, cine,
     get idleT() { return idleT; }, set idleT(v: number) { idleT = v; },
     mane, takeBridge, runOver, get downT() { return downT; }, liftOf, get jack() { return jack; }, backOdds: (k: number) => { dev_.backOdds = k; }, get back() { return back; }, get cur() { return mode === 'car' ? cur : null; },
     get trains() { return trains; }, startBust, takeCruiser: (u: Unit) => takeCruiser(u), get bust() { return bust; }, get swimming() { return swimming; },
