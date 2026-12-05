@@ -28,6 +28,7 @@ import { applyMods, CUSTOM_SPOTS, CustomsUI, modCount, paintOf, SHOP as MOD_SHOP
 import { soundMenu } from './soundmenu';
 import { Baker, ClipRecorder, loadPrefs, savePrefs, type ClipPrefs } from './clips';
 import { ClipUI } from './clipui';
+import { CineCam, Replay, SlowMo, loadCinePrefs, saveCinePrefs, type Subject } from './cinema';
 import { jostle, Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { signTex as signTexture } from './textures';
 import { useCars2 } from './models';
@@ -819,8 +820,8 @@ async function boot() {
   Input.bindButton($('bSprint'), 'sprint'); Input.bindButton($('bRadio'), 'radio'); Input.bindButton($('bRadioPrev'), 'radioPrev'); Input.bindButton($('bLookL'), 'lookL'); Input.bindButton($('bLookR'), 'lookR'); Input.bindButton($('bMenu'), 'menu');
   Input.bindButton($('bFire'), 'fire'); Input.bindAim($('bFire')); Input.bindButton($('bAim'), 'aimTog'); Input.bindButton($('bShoulder'), 'shoulder'); Input.bindButton($('bSwap'), 'swap'); Input.bindButton($('bBoard'), 'board');
   const help = isTouch
-    ? 'LEFT THUMB MOVES (AND DRIVES). DRAG THE RIGHT SIDE TO LOOK. ACTION GETS IN CARS AND TALKS. FIRE SOAKS (SLIDE YOUR THUMB OFF FIRE TO SHOOT ANY WAY), AIM LOCKS ON (SWIPE FOR THE NEXT TARGET, ⇄ SWAPS SHOULDER), SWAP CHANGES BLASTERS. BOARD HOPS ON YOUR SKATEBOARD: JUMP TO OLLIE, FLIP AND GRAB IN THE AIR, LAND ON RAILS TO GRIND. OFF A STUNT RAMP: STEER SPINS THE CAR, GAS AND BRAKE FLIP IT, HAND BRAKE + STEER ROLLS IT; LAND IT WHEELS DOWN. IN A CAR, RADIO ▶ AND ◀ CHANGE STATIONS. TAP THE LITTLE MAP FOR THE CITY MAP.'
-    : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · CLICK OR F FIRE (AT THE MOUSE) · HOLD RIGHT MOUSE TO AIM AND LOCK ON (WHEEL OR FLICK FOR THE NEXT TARGET, TAB LOCK OFF/ON, X SWAP SHOULDER) · Q SWAP BLASTER, HOLD Q FOR THE WEAPON WHEEL (MOUSE WHEEL PICKS INSIDE A SLOT), 1-8 STRAIGHT TO A SLOT · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP, HOLD Q GRAB (Q ON THE GROUND = MANUAL), A/D IN THE AIR SPIN · CAR IN THE AIR: A/D SPIN, W/S FLIP, SPACE + A/D ROLL, LAND WHEELS DOWN · SHIFT RUN · R / T RADIO NEXT / PREVIOUS STATION · H HORN · RIGHT-DRAG TO LOOK (LEFT-DRAG IN A CAR) · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
+    ? 'LEFT THUMB MOVES (AND DRIVES). DRAG THE RIGHT SIDE TO LOOK. ACTION GETS IN CARS AND TALKS. FIRE SOAKS (SLIDE YOUR THUMB OFF FIRE TO SHOOT ANY WAY), AIM LOCKS ON (SWIPE FOR THE NEXT TARGET, ⇄ SWAPS SHOULDER), SWAP CHANGES BLASTERS. BOARD HOPS ON YOUR SKATEBOARD: JUMP TO OLLIE, FLIP AND GRAB IN THE AIR, LAND ON RAILS TO GRIND. OFF A STUNT RAMP: STEER SPINS THE CAR, GAS AND BRAKE FLIP IT, HAND BRAKE + STEER ROLLS IT; LAND IT WHEELS DOWN. IN A CAR, RADIO ▶ AND ◀ CHANGE STATIONS. CINE (TOP) SWITCHES TO THE CINEMATIC CAMERA. AFTER A BIG CRASH OR JUMP, TAP INSTANT REPLAY TO WATCH IT AGAIN. TAP THE LITTLE MAP FOR THE CITY MAP.'
+    : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · CLICK OR F FIRE (AT THE MOUSE) · HOLD RIGHT MOUSE TO AIM AND LOCK ON (WHEEL OR FLICK FOR THE NEXT TARGET, TAB LOCK OFF/ON, X SWAP SHOULDER) · Q SWAP BLASTER, HOLD Q FOR THE WEAPON WHEEL (MOUSE WHEEL PICKS INSIDE A SLOT), 1-8 STRAIGHT TO A SLOT · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP, HOLD Q GRAB (Q ON THE GROUND = MANUAL), A/D IN THE AIR SPIN · CAR IN THE AIR: A/D SPIN, W/S FLIP, SPACE + A/D ROLL, LAND WHEELS DOWN · SHIFT RUN · R / T RADIO NEXT / PREVIOUS STATION · H HORN · G CINEMATIC CAMERA (IN A CAR) · Y INSTANT REPLAY (WHEN OFFERED) · RIGHT-DRAG TO LOOK (LEFT-DRAG IN A CAR) · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
   $('menuHelp').textContent = help; // the controls live in the pause menu; the start screen is just the art + PLAY
   // phones and Bluetooth controllers (a TV has no keyboard: a remote's OK button is the tap browsers want before sound plays)
   Pads.init(); Pads.note = (big, small = '') => toast(big, small, 2600); Pads.mode = () => (mode === 'car' && isHeli(cur) ? 'heli' : mode);
@@ -874,6 +875,7 @@ async function boot() {
   }
   // a big moment clips itself a couple of seconds later (so the landing, the wreck, the getaway is in it)
   function autoClip(why: string) {
+    if (why !== 'LOST THE PATROL' && mode === 'car') cine.replay.mark(why, cur.model.root, why === 'STUNT JUMP' ? 4 : 3, 1.3);
     const now = performance.now();
     if (!clipRec.ok || !clipPrefs.auto || clipUI.open || now < autoCd || autoAt) return;
     autoAt = now + 2200; autoWhy = why;
@@ -885,6 +887,66 @@ async function boot() {
       if (clipUI.noteUp) clipUI.review(); else { autoAt = 0; void clipIt(); }
     }
     if (autoAt && now >= autoAt && !paused) { autoAt = 0; autoCd = now + 25000; void clipIt(autoWhy); }
+  }
+
+  // ---------- CINEMA (cinema.ts): the cinematic driving camera, the instant replay, slow-mo on the rare big moment
+  const cinePrefs = loadCinePrefs();
+  const cineHost = {
+    phone: lowSpec, ray: (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, pad = 0) => C.ray(x0, y0, z0, x1, y1, z1, pad),
+    toast: (big: string, small = '', ms = 1200) => toast(big, small, ms),
+    quiet: () => { Sound.engine(false); Sound.siren(0); Sound.squeal(0); },
+    clip: (why: string) => { void clipIt(why); },
+  };
+  const cine = {
+    cam: new CineCam(cineHost), slow: new SlowMo(),
+    replay: new Replay(cineHost, (what) => { if (what === 'replay') { Input.press('replay'); Input.release('replay'); } else if (what === 'clip') cine.replay.clipLater(); else cineSkip = true; }),
+  };
+  let cineSkip = false;
+  cine.slow.enabled = cine.replay.enabled = cinePrefs.moments;
+  {
+    // the pause menu switch (both together) and the CINE button for phones
+    const b = document.createElement('button'); b.id = 'mCine';
+    const label = () => { b.textContent = cinePrefs.moments ? 'SLOW-MO + REPLAYS: ON' : 'SLOW-MO + REPLAYS: OFF'; };
+    label(); $('mClips').before(b);
+    b.addEventListener('click', () => { cinePrefs.moments = !cinePrefs.moments; cine.slow.enabled = cine.replay.enabled = cinePrefs.moments; if (!cinePrefs.moments) cine.replay.drop(); saveCinePrefs(cinePrefs); label(); });
+    const c = document.createElement('button'); c.id = 'bCine'; c.textContent = 'CINE'; c.setAttribute('aria-label', 'Cinematic camera');
+    document.body.appendChild(c);
+    c.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); Input.press('cine'); Input.release('cine'); });
+  }
+  const subj = (v: Veh): Subject => ({ x: v.x, y: v.y, z: v.z, yaw: v.yaw, v: v.v, lat: v.lat, len: v.model.length, air: v.air });
+  // what the replay keeps each tick: your ride and Mane, then traffic, the police and the helicopters near the action
+  const cineObjs: THREE.Object3D[] = [];
+  function cineCollect() {
+    const a = actorPos(), o = cineObjs, R2 = (lowSpec ? 45 : 65) ** 2, max = cine.replay.max;
+    o.length = 0;
+    if (mode === 'car') o.push(cur.model.root);
+    o.push(mane.root);
+    for (const s of SKY_H) if (s.g.visible && o.length < max) o.push(s.g);
+    for (const u of heat.units) if (o.length < max && (u.x - a.x) ** 2 + (u.z - a.z) ** 2 < R2) o.push(u.model.root);
+    for (const c of traffic.cars) if (o.length < max && (c.x - a.x) ** 2 + (c.z - a.z) ** 2 < R2) o.push(c.model.root);
+    for (const v of vehicles) if (o.length < max && v !== cur && (v.x - a.x) ** 2 + (v.z - a.z) ** 2 < R2 * 0.4) o.push(v.model.root);
+    return o;
+  }
+  // after a game step: record the poses, watch for near misses and huge jumps
+  function cineStep(dt: number) {
+    cine.replay.record(dt, cineCollect());
+    cine.replay.tick();
+    if (mode !== 'car') { if (cine.cam.on) cine.cam.toggle(false); return; }
+    if (flying.has(cur) || isHeli(cur)) return;
+    const s = subj(cur);
+    if (!stuntSlow()) cine.slow.jump(cur.launch, s, cur.airT, cur.vy);
+    cine.slow.nearMiss(s, [traffic.cars, heat.units], (b, sm, ms) => toast(b, sm, ms));
+  }
+  // a replay frame instead of a game frame: SKIP (any button or a tap), CLIP IT keeps it when it ends
+  function replayFrame(dt: number, now: number) {
+    if (Input.consume('clip')) cine.replay.clipLater();
+    let skip = cineSkip; cineSkip = false;
+    for (const b of ['action', 'jump', 'fire', 'menu', 'map', 'replay', 'cine', 'swap', 'board'] as const) if (Input.consume(b)) skip = true;
+    if (skip) cine.replay.stop(camera); else cine.replay.frame(dt, camera, baseFov);
+    if (!cine.replay.playing) { Input.clearPressed(); camera.fov = camFov; camera.updateProjectionMatrix(); return; }
+    clipRec.tick(document.hidden);
+    realWorld?.stream(camera.position.x, camera.position.z, false);
+    render(now, true);
   }
 
   // ---------- camera
@@ -927,6 +989,14 @@ async function boot() {
     fps = fps * 0.95 + (1 / Math.max(dt, 0.001)) * 0.05;
     Pads.update(dt);
     Input.poll();
+    if (cine.replay.playing) { replayFrame(dt, now); return; }
+    if (cine.replay.offered && !paused && Input.consume('replay')) {
+      // the auto clip of this moment waits for the replay instead, so the clip has the replay in it
+      if (autoAt) { autoAt = 0; cine.replay.wantClip = true; }
+      const want = cine.replay.wantClip;
+      if (cine.replay.start(camera)) { cine.replay.wantClip = want; if (want) cine.replay.clipLater(); replayFrame(0, now); return; }
+    }
+    Input.consume('replay');
     if (shopOpen || modOpen) { Input.consume('menu'); Input.consume('map'); }
     if (Input.consume('menu')) { if (paused && $('menu').style.display === 'flex') closeMenu(); else if (!paused) openMenu(); }
     if (Input.consume('map')) { if (paused && $('menu').style.display === 'flex') closeMenu(); else if (!paused) openMenu(); }
@@ -934,9 +1004,11 @@ async function boot() {
     // hit-stop: a crash or a slap freezes the world for a few frames so it lands
     if (hitStop > 0 && !paused) { hitStop -= dt; timeScale *= 0.05; }
     if (stuntSlow()) timeScale *= 0.45;
+    timeScale *= cine.slow.scale(now);
     if (paused || mode !== 'car') Sound.squeal(0);
     if (!paused) step(devFreeze ? 0 : dt * timeScale, now);
     if (!paused) faceStep(devFreeze ? 0 : dt * timeScale);
+    if (!paused && !devFreeze) cineStep(dt * timeScale);
     clipStep(now);
     peopleDt = paused ? 0 : dt * timeScale;
     realWorld?.stream(camera.position.x, camera.position.z, heliAlt() > 25);
@@ -982,7 +1054,14 @@ async function boot() {
     camIdle = cdx || cdy || Input.dragging ? 0 : camIdle + dt;
     // controller camera: L1 swings it back behind you, Select steps through near / normal / far
     if (Input.consume('center')) { camYaw = (mode === 'car' ? cur.yaw : mode === 'board' ? sk.yaw : P.yaw) + Math.PI; camPitch = 0.28; }
-    if (Input.consume('camView')) { camView = (camView + 1) % CAM_VIEWS.length; toast(CAM_VIEWS[camView].name, '', 900); }
+    // in a car the camera cycle steps on to the cinematic camera (cinema.ts) after CLOSE; G / CINE toggles it straight
+    const cineKey = Input.consume('cine');
+    if (Input.consume('camView')) {
+      if (mode === 'car' && cine.cam.on) { cine.cam.toggle(false); camView = 0; toast(CAM_VIEWS[0].name, '', 900); }
+      else if (mode === 'car' && camView === CAM_VIEWS.length - 1) { cine.cam.toggle(true); camView = 0; toast('CAMERA: CINEMATIC', '', 900); }
+      else { camView = (camView + 1) % CAM_VIEWS.length; toast(CAM_VIEWS[camView].name, '', 900); }
+    }
+    if (cineKey && mode === 'car') toast(cine.cam.toggle() ? 'CAMERA: CINEMATIC' : CAM_VIEWS[camView].name, cine.cam.on ? (isTouch ? 'TAP CINE AGAIN FOR THE NORMAL CAMERA' : 'G AGAIN FOR THE NORMAL CAMERA') : '', 1100);
     maneMode = Math.max(0, maneMode - dt);
     mane.glow!.visible = maneMode > 0;
     // on foot a left click is the trigger (and the cursor the aim); aimed in, the mouse turns the camera
@@ -3319,6 +3398,9 @@ async function boot() {
     toast(`${s.name} IS GOING DOWN!`, why === 'ram' ? 'MID-AIR HIT. BOTH BIRDS FELT THAT ONE' : 'WATER IN THE INTAKE. THE ENGINE QUIT', 2400);
     Sound.sfx('crash', 0.7, 0.6); Sound.sfx('drain', 0.5, 0.7);
     addHeat(s.g === sky.air ? 12 : 6);
+    // a helicopter takedown: slow motion as it starts down, and the fall can be watched again
+    cine.slow.fire('CHOPPER DOWN', 1800, 0.3, 20000, true);
+    cine.replay.mark(`${s.name} DOWN`, s.g, 2, 3.2);
   }
   // falling, then lying where it came down; gone and back on duty once you're well away
   function skyFall(s: SkyHeli, dt: number, now: number) {
@@ -7308,6 +7390,8 @@ async function boot() {
       camera.lookAt(tx + (-Math.sin(camYaw) * far) * sk, ty + 0.6 - aimA * 0.45 + (ay - ty - 0.6) * sk, tz + (-Math.cos(camYaw) * far) * sk);
     } else camera.lookAt(camLook);
     if (tr > 0.05) camera.rotateZ(Math.sin(tt * 23 + 0.9) * tr * 0.035);
+    // the cinematic camera (cinema.ts) takes over while driving; the normal one keeps following underneath it
+    if (car && cine.cam.on && !rcCam && !flying.has(car) && !Input.isDown('behind')) cine.cam.drive(camera, subj(car), dt, baseFov);
   }
 
   // far traffic is drawn as one-draw stand-ins (models.ts carLod): past LOD_FAR meters from the camera, back to the real
@@ -7330,10 +7414,11 @@ async function boot() {
       if (far !== on) carLod(r, far);
     }
   }
-  function render(now: number) {
+  function render(now: number, replaying = false) {
     lodStep();
     // ?dev: a fixed camera around Mane (yaw from his facing, distance, height, look-at height)
-    if (shopOpen) shopCam();
+    if (replaying) { /* the replay put the camera where it wants it */ }
+    else if (shopOpen) shopCam();
     else if (modOpen) modCam();
     else if (devCam) { const [yo, d, h, ly] = devCam, a2 = P.yaw + yo; camera.position.set(P.x + Math.sin(a2) * d, P.y + h, P.z + Math.cos(a2) * d); camera.lookAt(P.x, P.y + ly, P.z); }
     const a = actorPos();
@@ -7428,7 +7513,7 @@ async function boot() {
     get thrown() { return thrown.length; }, get dropped() { return dropped.length; }, get scope() { return scope; }, get lock() { return lockOn; },
     enterCar: () => enterCar(blue), radio, enterVeh: (v: Veh) => enterCar(v), exitCar, startRun, startJam, boardOn, boardOff, takeRide, camera, renderer, scene,
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },
-    heat, addHeat, washes, fits, shop, openShop, closeShop, modBays, openMods: (b = 0) => openMods(modBays[b]), closeMods: () => modUI.close(), get modOpen() { return modOpen; }, modCar: (v: Veh, m: Mods) => { v.mods = { ...m }; modCar(v, v.mods); }, modUI: () => modUI, rosterVeh: (id: string, x: number, z: number, yaw: number) => rosterVeh(id, x, z, yaw), putOn, get shopOpen() { return shopOpen; }, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; }, get timeScale() { return timeScale; }, get stuntSlow() { return stuntSlow(); },
+    heat, addHeat, washes, fits, shop, openShop, closeShop, modBays, openMods: (b = 0) => openMods(modBays[b]), closeMods: () => modUI.close(), get modOpen() { return modOpen; }, modCar: (v: Veh, m: Mods) => { v.mods = { ...m }; modCar(v, v.mods); }, modUI: () => modUI, rosterVeh: (id: string, x: number, z: number, yaw: number) => rosterVeh(id, x, z, yaw), putOn, get shopOpen() { return shopOpen; }, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; }, get timeScale() { return timeScale; }, get stuntSlow() { return stuntSlow(); }, cine,
     get idleT() { return idleT; }, set idleT(v: number) { idleT = v; },
     mane, takeBridge, runOver, get downT() { return downT; }, liftOf, get jack() { return jack; }, backOdds: (k: number) => { dev_.backOdds = k; }, get back() { return back; }, get cur() { return mode === 'car' ? cur : null; },
     get trains() { return trains; }, startBust, takeCruiser: (u: Unit) => takeCruiser(u), get bust() { return bust; }, get swimming() { return swimming; },
