@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { lean } from './lean';
 import { G, canvas, col, frame, orientedRect, rng, tex, type P2 } from './orangemound';
 import { groundY, levelPad } from './terrain';
-import { SKATE_GROUNDS, RAILS, type Rail } from './skate';
+import { SKATE_GROUNDS, type Rail } from './skate';
 import { addEdges, addPark, type Edge } from './skatespots';
 import type { Colliders } from './collide';
 import type { RealData } from './real';
@@ -254,14 +254,13 @@ export function buildAlTown(D: RealData, C: Colliders, lowSpec: boolean, A: Asse
     }
   }
 
-  // ---- grind edges (and the RAILS the board grinds today)
-  const rails: Rail[] = [];
+  // ---- grind edges
   const named: { r: Rail; name?: string; hb?: number }[] = [];
   const addRail = (s0: number, t0: number, s1: number, t1: number, h: number, kind: Rail['kind'], name?: string, hb?: number) => {
     const [x0, z0] = P(s0, t0), [x1, z1] = P(s1, t1);
     const ha = rel(s0, t0, h), hbb = hb === undefined ? undefined : rel(s1, t1, hb);
     const r: Rail = { ax: x0, az: z0, bx: x1, bz: z1, h: hbb === undefined ? ha : (ha + hbb) / 2, kind };
-    rails.push(r); named.push({ r: { ...r, h: ha }, name, hb: hbb });
+    named.push({ r: { ...r, h: ha }, name, hb: hbb });
   };
   const pipe = (s0: number, t0: number, s1: number, t1: number, h0: number, h1: number, r: number, k: THREE.Color) => {
     const a = Y(s0, t0, h0), b = Y(s1, t1, h1), dx = b[0] - a[0], dz = b[2] - a[2], len = Math.hypot(dx, dz); if (len < 0.01) return;
@@ -487,7 +486,6 @@ export function buildAlTown(D: RealData, C: Colliders, lowSpec: boolean, A: Asse
   }
 
   // ---- the skate registry: every grindable, and the park for Skate Jam sessions
-  RAILS.push(...rails);
   addEdges(named.map(({ r, name, hb }): Edge => ({ ax: r.ax, az: r.az, bx: r.bx, bz: r.bz, h: r.h, hb, kind: r.kind, name })));
   const box = (s0: number, t0: number, s1: number, t1: number): [number, number, number, number] => { const a = P(s0, t0), b = P(s1, t1); return [a[0], a[1], b[0], b[1]]; };
   const [jx, jz] = P(14.2, 3.2), [pcx, pcz] = P(0, (NORTH + ht) / 2);

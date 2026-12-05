@@ -94,6 +94,17 @@ const walkIn = await page.evaluate(() => {
 });
 ok(walkIn.s < 15, `walls: walked in from Roland St through a gap, now at s ${walkIn.s}, y ${walkIn.y}`);
 
+// ---- a Skate Jam: walk onto the session marker by the street face, the AL TOWN DIY session starts
+const jam = await page.evaluate(() => {
+  const d = window.__dev, m = window.__mound;
+  if (m.mode === 'board') m.boardOff();
+  const [x, z] = window.__P(14.2, 3.2); d.tp(x + 6, z); d.ff(0.3); d.tp(x, z); d.ff(0.5);
+  return { on: m.parks?.on?.p.id ?? null, name: m.parks?.on?.p.name ?? null, goals: m.parks?.on?.goals.length ?? 0 };
+});
+ok(jam.on === 'altown', `skate jam: the marker starts ${jam.name} (${jam.goals} goals)`);
+await shot('altown-jam');
+await page.evaluate(() => { const m = window.__mound; if (m.parks?.on) m.parks.end(true); });
+
 // ---- pictures
 if (shots) {
   const pic = async (name, s, t, cam, yawS = -1, yawT = 0, hour = 15) => {

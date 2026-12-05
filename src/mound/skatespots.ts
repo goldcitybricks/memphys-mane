@@ -20,7 +20,7 @@ export interface Edge {
 // a named gap: take off inside `from`, land (or lock onto a grind) inside `to` without touching down between
 export type Box = [x0: number, z0: number, x1: number, z1: number];
 export interface Gap { name: string; pts: number; from: Box; to: Box }
-export interface ParkGoal { kind: 'score' | 'combo' | 'grind' | 'manual' | 'air' | 'gap' | 'tricks' | 'caps'; n: number; text: string; gap?: string }
+export interface ParkGoal { kind: 'score' | 'combo' | 'grind' | 'manual' | 'air' | 'gap' | 'tricks' | 'caps' | 'special'; n: number; text: string; gap?: string }
 export interface Park {
   id: string; name: string;
   x: number; z: number; r: number; // the park's area: a session keeps running while you're inside it (and a bit)
