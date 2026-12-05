@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import type { Colliders } from './collide';
 import { heightAt } from './skate';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type BlasterKind = 'drizzler' | 'gulp' | 'sprinkler' | 'triple' | 'pack' | 'cannon' | 'slugger' | 'spritzer' | 'storm' | 'balloon' | 'bottle' | 'charge';
 // three kinds of MEMPHYS Water feed them: STILL cans for the stream blasters, a whole CASE for the pressure ones, ICED for the spray.
@@ -153,18 +154,101 @@ export function holdInHand(kind: BlasterKind, obj: THREE.Object3D) {
   return obj;
 }
 
-// a MEMPHYS Water can pickup: the real label, a colored band for the kind of water. The CASE is a cardboard box of cans
+// The real case (Jack's photo, 4 Dec 2026): a low open kraft cardboard tray holding 4 x 6 tall silver 16 oz cans, the
+// label printed in dark ink straight on the metal (bridge arch, MEMPHYS, PURE ARTESIAN WATER, waves, pyramid).
+// Built once and shared by every case pickup: one instanced mesh for the 24 cans, one merged mesh for the tray.
+let caseKit: { cans: THREE.BufferGeometry; canMats: THREE.Material[]; tray: THREE.BufferGeometry; trayMat: THREE.Material; at: THREE.Matrix4[] } | null = null;
+const CASE_R = 0.075, CASE_H = 0.4, CASE_COLS = 6, CASE_ROWS = 4;
+
+// the can wrap: the label art turned into dark ink on brushed silver, cropped so the art fills the front of the can
+function silverWrap(label: THREE.Texture) {
+  const img = label.image as CanvasImageSource & { width: number; height: number } | undefined;
+  const W = 512, H = 512;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d')!;
+  if (img && img.width) {
+    ctx.drawImage(img, img.width * 0.16, 0, img.width * 0.68, img.height, 0, 0, W, H);
+    const d = ctx.getImageData(0, 0, W, H), p = d.data;
+    for (let i = 0; i < p.length; i += 4) {
+      const y = (i >> 2) / W | 0;
+      // ink = how much darker than the cream paper this pixel is; the gold pyramid stays a touch warm
+      const l = 0.3 * p[i] + 0.59 * p[i + 1] + 0.11 * p[i + 2];
+      const ink = Math.min(1, Math.max(0, (215 - l) / 85));
+      const warm = Math.max(0, Math.min(1, (p[i] - p[i + 2] - 40) / 60)) * ink;
+      const sheen = 205 + 18 * Math.sin(y * 0.05) ;
+      p[i] = sheen * (1 - ink) + (40 + 45 * warm) * ink;
+      p[i + 1] = sheen * (1 - ink) + (42 + 35 * warm) * ink;
+      p[i + 2] = (sheen + 4) * (1 - ink) + (46 + 20 * warm) * ink;
+    }
+    ctx.putImageData(d, 0, 0);
+    // the photo's lettering runs off round the curve ("EMPHYS"), so the words are set fresh over a band of bare metal
+    const top = H * 0.205, bot = H * 0.478;
+    const grad = ctx.createLinearGradient(0, top, 0, bot);
+    for (let k = 0; k <= 6; k++) { const v = Math.round(205 + 18 * Math.sin((top + (bot - top) * k / 6) * 0.05)); grad.addColorStop(k / 6, `rgb(${v},${v + 2},${v + 6})`); }
+    ctx.fillStyle = grad; ctx.fillRect(0, top, W, bot - top);
+    ctx.fillStyle = '#2b2d32'; ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    const word = (txt: string, font: string, y: number, w: number) => {
+      ctx.font = font; const m = ctx.measureText(txt).width || 1;
+      ctx.save(); ctx.translate(W / 2, y); ctx.scale(w / m, 1); ctx.fillText(txt, 0, 0); ctx.restore();
+    };
+    word('MEMPHYS', 'bold 54px Georgia, "Times New Roman", serif', H * 0.33, W * 0.34);
+    word('PURE ARTESIAN', '22px Georgia, "Times New Roman", serif', H * 0.39, W * 0.28);
+    word('WATER', '22px Georgia, "Times New Roman", serif', H * 0.44, W * 0.13);
+  } else { ctx.fillStyle = '#cfd0d4'; ctx.fillRect(0, 0, W, H); }
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+
+// the can top: silver lid, rolled rim and the pull tab
+function canTop() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const c = cv.getContext('2d')!;
+  c.fillStyle = '#b8babe'; c.fillRect(0, 0, 64, 64);
+  c.fillStyle = '#e2e4e8'; c.beginPath(); c.arc(32, 32, 31, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#a9abb0'; c.beginPath(); c.arc(32, 32, 25, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#cdd0d4'; c.beginPath(); c.arc(32, 32, 23, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#8e9095'; c.beginPath(); c.ellipse(32, 20, 7, 5, 0, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#d9dbdf'; c.beginPath(); c.ellipse(32, 30, 6, 9, 0, 0, Math.PI * 2); c.fill();
+  c.fillStyle = '#a0a2a6'; c.beginPath(); c.ellipse(32, 33, 2.5, 3.5, 0, 0, Math.PI * 2); c.fill();
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function makeCaseKit(label: THREE.Texture) {
+  const cans = new THREE.CylinderGeometry(CASE_R, CASE_R, CASE_H, 18);
+  const metal = new THREE.MeshStandardMaterial({ color: '#c8cacf', metalness: 0.85, roughness: 0.3 });
+  const canMats = [new THREE.MeshStandardMaterial({ map: silverWrap(label), metalness: 0.55, roughness: 0.32 }), new THREE.MeshStandardMaterial({ map: canTop(), metalness: 0.7, roughness: 0.3 }), metal];
+  const pitch = CASE_R * 2.02, w = CASE_COLS * pitch, d = CASE_ROWS * pitch;
+  // tray: floor + a low wall all round (front/back walls about a third of the can, like the real shrink tray)
+  const th = 0.012, wall = CASE_H * 0.34;
+  const part = (sx: number, sy: number, sz: number, x: number, y: number, z: number) => new THREE.BoxGeometry(sx, sy, sz).translate(x, y, z);
+  const tray = mergeGeometries([
+    part(w + th * 2, th, d + th * 2, 0, th / 2, 0),
+    part(w + th * 2, wall, th, 0, wall / 2, d / 2 + th / 2), part(w + th * 2, wall, th, 0, wall / 2, -d / 2 - th / 2),
+    part(th, wall * 1.15, d, w / 2 + th / 2, wall * 0.575, 0), part(th, wall * 1.15, d, -w / 2 - th / 2, wall * 0.575, 0),
+  ])!;
+  const trayMat = new THREE.MeshStandardMaterial({ color: '#a8804f', roughness: 0.95 });
+  const at: THREE.Matrix4[] = [], q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+  for (let r = 0; r < CASE_ROWS; r++) for (let c = 0; c < CASE_COLS; c++) {
+    // every can faces the front of the case, a few degrees off like a real packed tray
+    q.setFromAxisAngle(up, Math.PI + Math.sin(r * 7.1 + c * 3.3) * 0.25);
+    at.push(new THREE.Matrix4().compose(new THREE.Vector3((c - (CASE_COLS - 1) / 2) * pitch, th + CASE_H / 2, (r - (CASE_ROWS - 1) / 2) * pitch), q, one));
+  }
+  return { cans, canMats, tray, trayMat, at };
+}
+
+// a MEMPHYS Water can pickup: the real label, a colored band for the kind of water. The CASE is the real 24-can tray
 export function makeAmmoCan(t: AmmoType, label: THREE.Texture) {
   const g = new THREE.Group();
   const c = AMMO[t].color;
   if (t === 'case') {
-    const card = new THREE.MeshStandardMaterial({ color: '#1c3f84', roughness: 0.8 });
-    const side = new THREE.MeshStandardMaterial({ map: label, roughness: 0.6 });
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.5, 0.62), [card, card, card, card, side, side]);
-    box.position.y = 0.75; box.castShadow = true; g.add(box);
-    const band = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.07, 0.64), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.4, roughness: 0.4 }));
-    band.position.y = 0.95; g.add(band);
-    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.7, 12, 8), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.18, depthWrite: false })); glow.position.y = 0.8; g.add(glow);
+    const kit = caseKit ??= makeCaseKit(label);
+    // pickup size: about 2.3x a real case so it reads from the street, same footprint as the old box
+    const body = new THREE.Group(); body.position.y = 0.55; body.rotation.x = 0.12; g.add(body);
+    const tray = new THREE.Mesh(kit.tray, kit.trayMat); tray.castShadow = true; body.add(tray);
+    const cans = new THREE.InstancedMesh(kit.cans, kit.canMats, kit.at.length);
+    kit.at.forEach((m, i) => cans.setMatrixAt(i, m)); cans.castShadow = true; cans.computeBoundingSphere(); body.add(cans);
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(0.75, 12, 8), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.1, depthWrite: false })); glow.position.y = 0.8; g.add(glow);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.035, 4, 20), new THREE.MeshBasicMaterial({ color: c })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.12; g.add(ring);
     return g;
   }

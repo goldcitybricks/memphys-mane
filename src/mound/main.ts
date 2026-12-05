@@ -556,6 +556,7 @@ async function boot() {
         const off = (i - (items.length - 1) / 2) * gap;
         let o: THREE.Object3D;
         if (it.startsWith('unit:')) { const [k, ang] = it.slice(5).split('@'); const h = heat as unknown as { makeUnit: (k: string, x: number, z: number, y: number, r: unknown, p: boolean) => { model: CarModel }; units: { model: CarModel }[] }; const u = h.makeUnit(k, 0, 0, 0, null, true); h.units.splice(h.units.findIndex((v) => v === u), 1); o = u.model.root; o.removeFromParent(); o.rotation.y = P.yaw + Math.PI / 2 + (+ang || 0); }
+        else if (it.startsWith('ammo:')) { o = makeAmmoCan(it.slice(5).split('@')[0] as AmmoType, A.label); o.rotation.y = P.yaw + (+(it.split('@')[1] ?? 0) || 0); }
         else if (it.startsWith('car:')) { const [id, ang] = it.slice(4).split('@'); const sp = SPEC.get(id)!; const m = makeVehicle(styleOf(sp), 7 + i); o = m.root; o.rotation.y = P.yaw + Math.PI / 2 + (+ang || 0); }
         else { const rg = makeClassic(it, 9000 + i * 7919); o = rg.root; o.rotation.y = P.yaw; lineupRigs.push(rg); }
         o.position.set(P.x + fx * d + rx * off, P.y, P.z + fz * d + rz * off);
