@@ -113,7 +113,11 @@ export function setFooting(fn: typeof footing) { footing = fn; }
 // cut along the grid so they follow the ground exactly; smaller ones just have their points raised.
 // rigid (buildings): every point near a footprint is raised by that building's footing instead of the ground under
 // the point. Bent point by point, a facade on a slope zigzagged and its windows and storefronts sheared (Jack, 4 Dec 2026)
-export function bend(src: THREE.BufferGeometry, fine = 2.5, rigid = false): THREE.BufferGeometry {
+// The footing is looked up once per source triangle (its middle, nudged in behind its face), so every piece of one
+// wall goes up by the same building, never half by the neighbor's. A wall's foot does not stretch down to the low
+// ground any more (that pulled the bottom windows tall and sheared them, Jack 5 Dec 2026): the wall stays its own size
+// and a skirt below it carries the facade on down (`wrap(material)`: the texture repeats) or the bottom row of it.
+export function bend(src: THREE.BufferGeometry, fine = 2.5, rigid = false, wrap: (mi: number) => boolean = () => true): THREE.BufferGeometry {
   if (!M) return src;
   const g = src.index ? src.toNonIndexed() : src;
   const names = Object.keys(g.attributes).filter((k) => k === 'position' || !(g.attributes[k] as unknown as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute);
@@ -126,6 +130,7 @@ export function bend(src: THREE.BufferGeometry, fine = 2.5, rigid = false): THRE
   const vtx = (i: number) => { const v: number[] = []; for (let a = 0; a < at.length; a++) { const arr = at[a].array, s = sizes[a]; for (let q = 0; q < s; q++) v.push(arr[i * s + q]); } return v; };
   const emit = (v: Vtx) => { let o = 0; for (let a = 0; a < at.length; a++) { const s = sizes[a]; for (let q = 0; q < s; q++) out[a].push(v[o + q]); o += s; } };
   const pa = at[0].array;
+  const ni = names.indexOf('normal');
   // materials by group (a box or an extruded wall with a material per side): each triangle keeps its group
   const tg = g.groups.length ? new Int32Array(Math.floor(count / 3)).fill(-1) : null;
   if (tg) for (const gr of g.groups) for (let v = gr.start; v < Math.min(count, gr.start + gr.count); v += 3) tg[Math.floor(v / 3)] = gr.materialIndex ?? 0;
@@ -137,31 +142,77 @@ export function bend(src: THREE.BufferGeometry, fine = 2.5, rigid = false): THRE
     else groups.push({ start: from, count: to - from, materialIndex: mi });
   };
   const copy = (i: number) => { for (let a = 0; a < at.length; a++) { const arr = at[a].array, s = sizes[a], o = out[a]; for (let q = 0; q < s; q++) o.push(arr[i * s + q]); } };
+  // per output point: the footing it goes up by (NaN: on the ground) and how (1 = level with the building,
+  // 2 = a flat piece at the foot: down to the ground where it falls away)
+  const vf: number[] = [], vm: number[] = [];
+  let ft = NaN, wrapT = true;
+  const tag = (n: number, m: number) => { for (let q = 0; q < n; q++) { vf.push(ft); vm.push(m); } };
   for (let t = 0; t + 2 < count; t += 3) {
     const mi = tg ? tg[t / 3] : 0;
     if (tg && mi < 0) continue;
     const from = out[0].length / 3;
+    wrapT = wrap(mi);
     tri(t);
     if (tg) mark(from, mi);
   }
+  function footAt(t: number) {
+    if (!rigid || !footing) return NaN;
+    const cx = (pa[t * 3] + pa[t * 3 + 3] + pa[t * 3 + 6]) / 3, cz = (pa[t * 3 + 2] + pa[t * 3 + 5] + pa[t * 3 + 8]) / 3;
+    // in behind the face (a wall's normal points out of its building), else the middle itself
+    const ux = pa[t * 3 + 3] - pa[t * 3], uy = pa[t * 3 + 4] - pa[t * 3 + 1], uz = pa[t * 3 + 5] - pa[t * 3 + 2];
+    const wx = pa[t * 3 + 6] - pa[t * 3], wy = pa[t * 3 + 7] - pa[t * 3 + 1], wz = pa[t * 3 + 8] - pa[t * 3 + 2];
+    let nx = uy * wz - uz * wy, nz = ux * wy - uy * wx; const l = Math.hypot(nx, nz);
+    if (l > 1e-6) { nx /= l; nz /= l; const f = footing(cx - nx * 0.3, cz - nz * 0.3); if (f !== undefined) return f; }
+    const f = footing(cx, cz);
+    return f === undefined ? NaN : f;
+  }
   function tri(t: number) {
     const x0 = pa[t * 3], x1 = pa[t * 3 + 3], x2 = pa[t * 3 + 6], z0 = pa[t * 3 + 2], z1 = pa[t * 3 + 5], z2 = pa[t * 3 + 8];
+    ft = footAt(t);
+    const y0 = pa[t * 3 + 1], y1 = pa[t * 3 + 4], y2 = pa[t * 3 + 7];
+    // upright (a wall): its height spread is big next to how much it lies flat
     const ex = Math.max(x0, x1, x2) - Math.min(x0, x1, x2), ez = Math.max(z0, z1, z2) - Math.min(z0, z1, z2);
-    if (ex < fine && ez < fine) { copy(t); copy(t + 1); copy(t + 2); return; }
+    const ux = x1 - x0, uy = y1 - y0, uz = z1 - z0, wx = x2 - x0, wy = y2 - y0, wz = z2 - z0;
+    const ny = uz * wx - ux * wz, nl = Math.hypot(uy * wz - uz * wy, ny, ux * wy - uy * wx) || 1;
+    const wall = !isNaN(ft) && Math.abs(ny / nl) < 0.2;
+    const mode = isNaN(ft) ? 0 : wall ? 1 : 2;
+    if (ex < fine && ez < fine) { copy(t); copy(t + 1); copy(t + 2); tag(3, mode); if (wall) skirt(vtx(t), vtx(t + 1), vtx(t + 2)); return; }
     const A = vtx(t), B = vtx(t + 1), C = vtx(t + 2);
     let polys: Vtx[][] = [[A, B, C]];
     polys = cutAll(polys, famX); polys = cutAll(polys, famZ); polys = cutAll(polys, famD);
-    for (const p of polys) for (let k = 1; k + 1 < p.length; k++) { emit(p[0]); emit(p[k]); emit(p[k + 1]); }
+    for (const p of polys) for (let k = 1; k + 1 < p.length; k++) { emit(p[0]); emit(p[k]); emit(p[k + 1]); tag(3, mode); if (wall) skirt(p[0], p[k], p[k + 1]); }
+  }
+  // below a wall piece whose bottom edge stands on its building's foot (y 0) where the ground is lower: a skirt down
+  // into the ground, the facade carried on down past the edge at the same scale (or its bottom row, not repeating)
+  function skirt(a: Vtx, b: Vtx, c: Vtx) {
+    const vs = [a, b, c];
+    for (let e = 0; e < 3; e++) {
+      const P = vs[e], Q = vs[(e + 1) % 3], T = vs[(e + 2) % 3];
+      if (Math.abs(P[1]) > 0.05 || Math.abs(Q[1]) > 0.05 || T[1] < 0.3) continue;
+      const dp = ft - sample(G, P[0], P[2]) + 0.3, dq = ft - sample(G, Q[0], Q[2]) + 0.3;
+      if (dp < 0.35 && dq < 0.35) return;
+      // how each value changes going down the wall: from the edge under T up to T
+      const hx = Q[0] - P[0], hz = Q[2] - P[2], hl = hx * hx + hz * hz || 1;
+      const s = Math.max(0, Math.min(1, ((T[0] - P[0]) * hx + (T[2] - P[2]) * hz) / hl)), hy = T[1] - (P[1] + (Q[1] - P[1]) * s);
+      const down = (V: Vtx, d: number) => {
+        const o = V.slice(); o[1] = V[1] - Math.max(0, d);
+        if (wrapT) for (let k = 3; k < o.length; k++) { const under = P[k] + (Q[k] - P[k]) * s; o[k] = V[k] - ((T[k] - under) / hy) * Math.max(0, d); }
+        if (ni >= 0) { const o3 = 3 + sizes.slice(1, ni).reduce((x, y) => x + y, 0); o[o3] = V[o3]; o[o3 + 1] = V[o3 + 1]; o[o3 + 2] = V[o3 + 2]; }
+        return o;
+      };
+      const Pb = down(P, dp), Qb = down(Q, dq);
+      emit(Q); emit(P); emit(Pb); emit(Q); emit(Pb); emit(Qb); tag(6, 1);
+      return;
+    }
   }
   void W;
   const ng = new THREE.BufferGeometry();
-  const ni = names.indexOf('normal');
   const P = out[0];
   for (let i = 0; i < P.length; i += 3) {
-    const x = P[i], z = P[i + 2];
-    const f = rigid && footing ? footing(x, z) : undefined;
-    // (the foot of a wall reaches down to the ground where it falls away: no building floats on its low side)
-    P[i + 1] += f === undefined ? sample(G, x, z) : P[i + 1] < 0.05 ? Math.min(f, sample(G, x, z)) : f;
+    const x = P[i], z = P[i + 2], m = vm[i / 3];
+    const f = m ? vf[i / 3] : undefined;
+    // (a flat piece at the foot, a stoop, reaches down to the ground where it falls away)
+    P[i + 1] += f === undefined ? sample(G, x, z) : m === 2 && P[i + 1] < 0.05 ? Math.min(f, sample(G, x, z)) : f;
     if (ni >= 0 && f === undefined) {
       // the normal follows the slope: a flat face tips with the ground, a wall stays upright
       const N = out[ni], [gx, gz] = slopeAt(x, z), ny = N[i + 1];
@@ -177,6 +228,11 @@ export function bend(src: THREE.BufferGeometry, fine = 2.5, rigid = false): THRE
 
 const isIdentity = (m: THREE.Matrix4) => { const e = m.elements; return e[0] === 1 && e[5] === 1 && e[10] === 1 && e[1] === 0 && e[2] === 0 && e[4] === 0 && e[6] === 0 && e[8] === 0 && e[9] === 0 && e[12] === 0 && e[13] === 0 && e[14] === 0; };
 const box = new THREE.Box3();
+// does this material's picture repeat up and down (a facade), or is it one cell of an atlas (storefront signs)?
+const wrapOf = (m: THREE.Mesh) => (mi: number) => {
+  const mt = (Array.isArray(m.material) ? m.material[mi] : m.material) as THREE.MeshStandardMaterial | undefined;
+  return !!mt?.map && mt.map.wrapT === THREE.RepeatWrapping;
+};
 // one piece inside something bent in place, raised by the ground under it (worked out in world space)
 function raise(c: THREE.Object3D) {
   if (!c.parent) return;
@@ -203,7 +259,7 @@ export function settle(o: THREE.Object3D) {
       n.userData.settled = true; return;
     }
     if (ident && (mesh.isMesh || (n as THREE.LineSegments).isLine || (n as THREE.Points).isPoints) && mesh.geometry) {
-      mesh.geometry = bend(mesh.geometry, mesh.isMesh ? 2.5 : 1e9, !!n.userData.rigid);
+      mesh.geometry = bend(mesh.geometry, mesh.isMesh ? 2.5 : 1e9, !!n.userData.rigid, wrapOf(mesh));
       n.userData.settled = true;
       for (const c of n.children) visit(c);
       return;
@@ -220,7 +276,7 @@ export function settle(o: THREE.Object3D) {
         if ((me as unknown as THREE.InstancedMesh).isInstancedMesh || (c as THREE.Sprite).isSprite) { raise(c); return; }
         if (!(me.isMesh || (c as THREE.Line).isLine) || !me.geometry || c.userData.abs) return;
         const w = me.matrixWorld, g = me.geometry.clone().applyMatrix4(w);
-        const bent = bend(g, me.isMesh ? 2.5 : 1e9, !!(c.userData.rigid || n.userData.rigid)); bent.applyMatrix4(new THREE.Matrix4().copy(w).invert());
+        const bent = bend(g, me.isMesh ? 2.5 : 1e9, !!(c.userData.rigid || n.userData.rigid), wrapOf(me)); bent.applyMatrix4(new THREE.Matrix4().copy(w).invert());
         bent.computeBoundingSphere(); me.geometry = bent;
       });
       n.userData.settled = true; return;
