@@ -2,7 +2,7 @@
 // phone never holds a whole station in memory), routed through the game's master volume. Each station plays from its
 // manifest (public/radio/<id>/manifest.json): songs, DJ drops between them, station IDs on tune-in, ad breaks, and on
 // the talk stations talk segments. Anything with text but no recording yet is read by the browser's voice
-// (RADIO.placeholderVoice). AUX plays the player's own files straight from their device (never uploaded). WEVL live is
+// (RADIO.placeholderVoice). WEVL live is
 // behind RADIO.wevl (off until WEVL says yes). How to add content: docs/radio.md.
 // A song's file can also be a full https:// link (Jack's CDN). Those load with CORS so they go through the master
 // volume like the rest; if the host doesn't allow that, the song plays on a plain second element instead (`bare`).
@@ -77,8 +77,6 @@ export class Radio {
   private world: RadioWorld = { zone: '', hour: 12, rain: false, heat: 0, afterHeat: false };
   private nudgeT = 0; private nudged = new Map<string, number>(); private suggest: Station | null = null;
   private hideT = 0; private nudgeUntil = 0;
-  private aux: Item[] = []; private auxPos = 0;
-  private picker: HTMLInputElement;
   private card: HTMLElement;
   private q = (c: string) => this.card.querySelector(c) as HTMLElement;
 
@@ -92,12 +90,7 @@ export class Radio {
     this.bare.addEventListener('ended', () => this.advance());
     this.bare.addEventListener('error', () => this.failed(true));
     this.card = card;
-    card.innerHTML = '<div class="rf"></div><div class="rn"></div><div class="rh"></div><div class="rt"></div><div class="rx"></div><button class="rpick">PICK SONGS FROM THIS DEVICE</button>';
-    this.picker = document.createElement('input');
-    this.picker.type = 'file'; this.picker.accept = 'audio/*,.mp3,.m4a,.aac,.wav,.ogg,.flac'; this.picker.multiple = true; this.picker.style.display = 'none';
-    document.body.appendChild(this.picker);
-    this.picker.addEventListener('change', () => this.loadAux());
-    this.q('.rpick').addEventListener('click', (e) => { e.stopPropagation(); this.pickAux(); });
+    card.innerHTML = '<div class="rf"></div><div class="rn"></div><div class="rh"></div><div class="rt"></div><div class="rx"></div>';
     // tap the suggestion to tune to it
     this.q('.rx').addEventListener('click', (e) => { e.stopPropagation(); if (this.suggest) this.tune(dial().indexOf(this.suggest)); });
     // iPhones only let the page speak after a tap: say nothing on the first one so the placeholder voice works later
@@ -126,7 +119,7 @@ export class Radio {
   enter() {
     this.on = true; this.held = false;
     const k = this.station.kind;
-    if (this.cur?.kind === 'song' && this.cur.url && (k === 'music' || k === 'aux') && !this.out.ended) { this.route(); void this.out.play().catch(() => this.advance()); }
+    if (this.cur?.kind === 'song' && this.cur.url && k === 'music' && !this.out.ended) { this.route(); void this.out.play().catch(() => this.advance()); }
     else this.startStation();
     this.show(3200);
   }
@@ -139,20 +132,6 @@ export class Radio {
     else if (this.station.kind === 'off') return;
     else if (this.cur && this.out.src && !this.out.ended && this.cur.url) void this.out.play().catch(() => this.advance());
     else this.advance();
-  }
-
-  // ---------- AUX: the player's own files, played from their device
-  pickAux() { this.picker.value = ''; this.picker.click(); }
-  private loadAux() {
-    const files = Array.from(this.picker.files ?? []).filter((f) => f.type.startsWith('audio/') || /\.(mp3|m4a|aac|wav|ogg|flac)$/i.test(f.name));
-    if (!files.length) return;
-    for (const a of this.aux) if (a.file?.startsWith('blob:')) URL.revokeObjectURL(a.file);
-    this.aux = shuffle(files.map((f) => ({ file: URL.createObjectURL(f), title: f.name.replace(/\.[^.]+$/, '').replace(/_/g, ' '), artist: 'YOUR MUSIC' })));
-    this.auxPos = 0;
-    const d = dial(), a = d.findIndex((s) => s.kind === 'aux');
-    if (this.idx !== a) this.idx = a;
-    if (this.on) this.startStation();
-    this.show(3600);
   }
 
   // ---------- each frame
@@ -174,7 +153,7 @@ export class Radio {
   }
   private nudgeCheck() {
     const st = this.station;
-    if (st.kind === 'off' || st.kind === 'aux') return; // you chose silence or your own music
+    if (st.kind === 'off') return; // you chose silence
     const [mine] = this.score(st);
     let top: Station | null = null, ts = 0, tl = '';
     for (const s of dial()) { if (s === st) continue; const [v, l] = this.score(s); if (v > ts) { top = s; ts = v; tl = l; } }
@@ -229,10 +208,9 @@ export class Radio {
     this.bare.removeAttribute('src'); this.bare.load();
     if (st.kind === 'off') { this.render(); return; }
     if (st.kind === 'live') { this.playLive(); return; }
-    if (st.kind === 'aux') { this.advance(); return; }
     void this.queueNext(true);
   }
-  private advance() { if (!this.on || this.held || this.station.kind === 'off' || this.station.kind === 'live') return; if (this.station.kind === 'aux') return this.playAux(); void this.queueNext(false); }
+  private advance() { if (!this.on || this.held || this.station.kind === 'off' || this.station.kind === 'live') return; void this.queueNext(false); }
 
   // the station's next thing: an ID on tune-in, then songs with drops and ad breaks (talk stations: talk instead)
   private async queueNext(tuneIn: boolean) {
@@ -327,12 +305,6 @@ export class Radio {
     setTimeout(end, 2500 + text.length * 95);
     this.speaking = true; synth.cancel(); synth.speak(u);
   }
-  private playAux() {
-    const tok = ++this.token;
-    if (!this.aux.length) { this.cur = null; this.render(); this.reveal(5000); return; }
-    const item = this.aux[this.auxPos++ % this.aux.length];
-    this.play({ kind: 'song', item, url: item.file! }, tok, false);
-  }
   private playLive() {
     this.render();
     if (!RADIO.wevl.enabled || !RADIO.wevl.streamUrl) return;
@@ -348,10 +320,9 @@ export class Radio {
     this.q('.rf').textContent = st.freq;
     this.q('.rn').textContent = st.name;
     const host = hostName(st);
-    this.q('.rh').textContent = st.kind === 'off' || st.kind === 'aux' ? '' : st.kind === 'live' ? 'LIVE FROM MEMPHIS' : host ? `WITH ${host}` : '';
+    this.q('.rh').textContent = st.kind === 'off' ? '' : st.kind === 'live' ? 'LIVE FROM MEMPHIS' : host ? `WITH ${host}` : '';
     let now = '';
-    if (st.kind === 'aux' && !this.aux.length) now = 'NO SONGS YET';
-    else if (st.kind === 'live') now = '&#9679; LIVE';
+    if (st.kind === 'live') now = '&#9679; LIVE';
     else if (seg) {
       const it = seg.item;
       now = seg.kind === 'song' ? `&#9835; ${esc(it.artist ?? '')}${it.artist && it.title ? ' &mdash; ' : ''}${esc(it.title ?? '')}${it.placeholder ? ' <i>(PLACEHOLDER)</i>' : ''}`
@@ -361,16 +332,13 @@ export class Radio {
     }
     this.q('.rt').innerHTML = now;
     if (performance.now() > this.nudgeUntil) this.q('.rx').style.display = 'none';
-    this.q('.rpick').style.display = st.kind === 'aux' ? 'block' : 'none';
-    this.card.classList.toggle('aux', st.kind === 'aux');
   }
   private show(ms: number) { this.render(); this.reveal(ms); }
   private reveal(ms: number) {
     if (!ms || !this.on) return;
     this.card.classList.add('on');
-    // AUX with nothing picked stays up so the PICK button can be tapped
     clearTimeout(this.hideT);
-    this.hideT = window.setTimeout(() => { if (!(this.station.kind === 'aux' && !this.aux.length)) this.card.classList.remove('on'); }, ms);
+    this.hideT = window.setTimeout(() => this.card.classList.remove('on'), ms);
   }
 }
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);

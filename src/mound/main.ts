@@ -685,7 +685,6 @@ async function boot() {
   // ---------- Memphis Radio (radio/: Jack's stations, songs/drops/ads/talk from public/radio/<id>/manifest.json)
   const radio = new Radio($('radio'));
   let heatWas = 0, heatGoneAt = -1e9; // for "heading home after a chaotic night"
-  $('mAux').addEventListener('click', () => radio.pickAux());
   function stats() {
     const bits = explore ? [`VINYL ${explore.vinylCount}/${VINYL.length}`, `CARDS ${explore.cardCount}/50`] : [];
     if (save.bestRun) bits.push(`BEST RUN $${save.bestRun}`);
