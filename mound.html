@@ -280,6 +280,37 @@
     @keyframes tilt { 0%, 30% { transform: rotate(0deg); } 60%, 100% { transform: rotate(-90deg); } }
     @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
     @media (max-height: 420px) { #zone { font-size: 17px; } body:not(.touch) #mapwrap { width: 104px; height: 104px; } #timer { font-size: 22px; } #toast { font-size: 20px; } }
+    /* CLIP IT (clips.ts, clipui.ts): the button by MENU, the "clip saved" note, the review screen */
+    #bClip { left: 50%; top: 6px; transform: translateX(-50%); width: auto; height: 30px; border-radius: 8px; padding: 0 10px; gap: 6px; font-size: 11px; bottom: auto; border-color: #ff6a5a; color: #ffd0c8; cursor: pointer; display: none; }
+    body.touch #bClip { transform: none; margin-left: 40px; }
+    #bClip.on { display: flex; }
+    #bClip i { width: 8px; height: 8px; border-radius: 50%; background: #ff3a2a; box-shadow: 0 0 6px #ff3a2a; animation: recDot 1.6s ease-in-out infinite; }
+    @keyframes recDot { 50% { opacity: 0.25; } }
+    #clipNote { position: absolute; left: 50%; top: 44px; transform: translateX(-50%); display: none; align-items: center; gap: 8px; padding: 5px 6px 5px 12px; background: rgba(7,10,28,0.85); border: 2px solid #ff6a5a; border-radius: 10px; pointer-events: auto; white-space: nowrap; z-index: 5; }
+    #clipNote span { color: #ffd0c8; font-size: 12px; }
+    #clipNote button { font: 800 12px ui-monospace, Menlo, monospace; color: var(--ink); background: var(--gold); border: 0; border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+    #clipNote #clipX { background: transparent; color: #fff; padding: 6px 6px; }
+    #clipBox { z-index: 22; gap: 10px; }
+    #clipStage { position: relative; height: min(52vh, 46vw); aspect-ratio: var(--ar, 16 / 9); max-width: 92vw; background: #000; border: 3px solid var(--gold); border-radius: 8px; overflow: hidden; box-shadow: 0 0 0 2px #000; }
+    #clipStage canvas, #clipStage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+    #clipStage video { display: none; } #clipStage.done video { display: block; } #clipStage.done canvas { display: none; }
+    #clipBusy { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); background: rgba(7,10,28,0.8); color: var(--goldHi); padding: 4px 10px; border-radius: 6px; font-size: 12px; display: none; white-space: nowrap; }
+    #clipTrack { position: relative; width: min(92vw, calc(min(52vh, 46vw) * 16 / 9)); height: 30px; background: #141a30; border: 2px solid #3a4a6a; border-radius: 6px; box-sizing: border-box; touch-action: none; cursor: pointer; }
+    #clipWin { position: absolute; top: -2px; bottom: -2px; background: rgba(245,197,66,0.22); border: 2px solid var(--gold); border-radius: 6px; box-sizing: border-box; cursor: grab; }
+    #clipWin b { position: absolute; top: -2px; bottom: -2px; width: 16px; background: var(--gold); cursor: ew-resize; }
+    #clipWin b.l { left: -8px; border-radius: 6px 0 0 6px; } #clipWin b.r { right: -8px; border-radius: 0 6px 6px 0; }
+    #clipWin b::after { content: ''; position: absolute; left: 6px; top: 7px; bottom: 7px; width: 4px; border-left: 1px solid var(--ink); border-right: 1px solid var(--ink); box-sizing: border-box; pointer-events: none; }
+    #clipHead { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; left: 0; }
+    #clipInfo { color: var(--cream); font-size: 12px; margin: 0; }
+    #clipBtns, #clipOpts { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+    #clipBox #clipBtns button { min-width: 130px; }
+    #clipBox #clipShare { background: var(--gold); color: var(--ink); }
+    #clipBox #clipShare.ready { animation: clipReady 0.8s ease-in-out infinite alternate; }
+    @keyframes clipReady { to { background: #fff1a8; box-shadow: 0 0 14px var(--gold); } }
+    #clipBox #clipDiscard { border-color: #ff6a5a; color: #ffd0c8; }
+    #clipBox #clipOpts button { min-width: 0; font-size: 11px; padding: 5px 10px; border-width: 2px; color: var(--cream); border-color: #3a4a6a; }
+    #clipBox.empty #clipStage, #clipBox.empty #clipTrack, #clipBox.empty #clipShare, #clipBox.empty #clipSave, #clipBox.empty #clipDiscard { display: none; }
+    @media (max-height: 500px) { #clipBox { gap: 6px; } #clipStage { height: min(46vh, 46vw); } #clipTrack { width: min(92vw, calc(min(46vh, 46vw) * 16 / 9)); height: 26px; } #clipBox #clipBtns button { min-width: 96px; padding: 6px 10px; } #clipBox h1 { display: none; } }
   </style>
 </head>
 <body>
@@ -297,6 +328,8 @@
     <div id="prompt"></div>
     <div id="respect">Respect +</div>
   <div id="toast"></div>
+    <div class="btn" id="bClip" role="button" aria-label="Clip it: keep the last few seconds"><i></i>CLIP IT</div>
+    <div id="clipNote"><span id="clipNoteT">CLIP SAVED</span><button id="clipReview">REVIEW</button><button id="clipX" aria-label="Dismiss">&#10005;</button></div>
   <div id="mayhemHud"></div>
   <div id="exNote"></div>
     <div id="radio"></div>
@@ -369,11 +402,20 @@
         <p id="sndNote"></p>
         <button id="sndBack">&larr; BACK</button>
       </div>
+      <button id="mClips">CLIPS</button>
       <button id="mGfx">GRAPHICS: HIGH</button>
       <button id="padOpen2">PHONE CONTROLLER</button>
       <a class="button" href="./">EXIT THE GAME</a>
       <p id="menuHelp"></p>
     </div>
+  </div>
+  <div class="overlay" id="clipBox">
+    <h1>CLIP IT</h1>
+    <div id="clipStage"><video id="clipVid" playsinline></video><div id="clipBusy"></div></div>
+    <div id="clipTrack"><div id="clipWin"><b class="l"></b><b class="r"></b></div><i id="clipHead"></i></div>
+    <p id="clipInfo"></p>
+    <div id="clipBtns"><button id="clipShare">SHARE</button><button id="clipSave">SAVE</button><button id="clipDiscard">DISCARD</button><button id="clipBack">BACK TO THE GAME</button></div>
+    <div id="clipOpts"><button id="clipAuto">AUTO CLIPS: ON</button><button id="clipHq">QUALITY: HIGH</button></div>
   </div>
   <div id="shopBox">
     <div id="shopHead"><h2 id="shopTitle"></h2><small id="shopLine"></small><span id="shopCash"></span></div>
