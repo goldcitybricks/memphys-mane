@@ -23,6 +23,7 @@ import { Colliders, type Soft } from './collide';
 import { Input } from './input';
 import { PAD_HELP, Pads } from './pads';
 import { Sound } from './sound';
+import { dressMane, FACE, ITEMS, NO_WEAR, SHOP_LINE, SHOP_NAME, ShopUI, type Wear } from './wardrobe';
 import { soundMenu } from './soundmenu';
 import { jostle, Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { signTex as signTexture } from './textures';
@@ -75,6 +76,7 @@ interface MoundSave {
   owned: string[]; home: string; clock: number; garage: Record<string, { kind: string; body: string; dmg: number; id?: string } | null>; driven: string[]; fares?: number; meterKing?: boolean;
   played: number; walked: number; drove: number; rides: number; writeups: number; washes: number; earned: number;
   stunts: number[]; bestAir: number; bestJump: number; jumps: number; notes: { x: number; z: number; text: string }[]; mapHide?: string[]; goldBlue: boolean; helped: number; litter: number; tips: number;
+  wear?: Wear; closet?: string[]; // what Mane has on, and the clothes he owns (wardrobe.ts)
   ex?: ExSave; // exploration: Vinyl Records and the rest (explore/state.ts). `cans` is the old Golden Can list, kept as is
 }
 const EMPTY: MoundSave = { cans: [], bestRun: 0, runs: 0, bestJam: 0, bestCombo: 0, soaked: 0, cash: 0, carried: [0], fit: '', maxHeat: 0, owned: ['pendleton'], home: '', clock: -1, garage: {}, played: 0, walked: 0, drove: 0, rides: 0, writeups: 0, washes: 0, earned: 0, driven: [], stunts: [], bestAir: 0, bestJump: 0, jumps: 0, notes: [], goldBlue: false, helped: 0, litter: 0, tips: 0 };
@@ -868,6 +870,7 @@ async function boot() {
     fps = fps * 0.95 + (1 / Math.max(dt, 0.001)) * 0.05;
     Pads.update(dt);
     Input.poll();
+    if (shopOpen) { Input.consume('menu'); Input.consume('map'); }
     if (Input.consume('menu')) { if (paused && $('menu').style.display === 'flex') closeMenu(); else if (!paused) openMenu(); }
     if (Input.consume('map')) { if (paused && $('menu').style.display === 'flex') closeMenu(); else if (!paused) openMenu(); }
     timeScale = wheelOpen ? 0.2 : 1;
@@ -1109,6 +1112,7 @@ async function boot() {
       if (vend) prompt = `${vend.what} $${vend.price}`;
       const exAct = explore?.interact(P.x, P.z) ?? null;
       if (exAct) prompt = exAct.label;
+      if (shop && near(shop.x, shop.z, 2)) prompt = `SHOP AT ${SHOP_NAME}`;
       if (near(uncleT.root.position.x, uncleT.root.position.z, 3.2)) prompt = 'TALK TO UNCLE T';
       else if (near(malik.root.position.x, malik.root.position.z, 3.2)) prompt = 'TALK TO MALIK';
       // up on the I-40 bridge: any of its trucks and cars, 18-wheelers too
@@ -1116,7 +1120,8 @@ async function boot() {
       if (brg && !prompt) prompt = brg.semi ? 'TAKE THE 18-WHEELER' : 'GET IN';
       if (downT > 0) prompt = '';
       if (Input.consume('action') && !jack && downT <= 0 && !sip.on) {
-        if (exAct && prompt === exAct.label) exAct.run();
+        if (shop && prompt === `SHOP AT ${SHOP_NAME}`) openShop();
+        else if (exAct && prompt === exAct.label) exAct.run();
         else if (prompt === 'TALK TO UNCLE T') say('UNCLE T', UNCLE_T[tIdx++ % UNCLE_T.length], () => headPos(uncleT.root, 2.4));
         else if (prompt === 'TALK TO MALIK') say('MALIK', MALIK[mIdx++ % MALIK.length], () => headPos(malik.root, 2.1));
         else if (patient && prompt === 'GIVE A COLD ONE') giveCold(patient);
@@ -2469,7 +2474,11 @@ async function boot() {
   const hatM = new THREE.MeshStandardMaterial({ color: save.fit || '#f5c542', roughness: 0.85 });
   const hat = new THREE.Group();
   { const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.04, 20), hatM); brim.position.y = 1.27; const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.34, 0.24, 18), hatM); crown.position.y = 1.4; hat.add(brim, crown); hat.traverse((o) => (o.castShadow = true)); }
-  hat.visible = !!save.fit; mane.body.add(hat);
+  mane.body.add(hat);
+  // the clothes he bought at the clothier on Beale (wardrobe.ts); a shop hat or hairdo takes the bucket hat's place
+  const wearing = (): Wear => ({ ...NO_WEAR, ...(save.wear ?? {}) });
+  function putOn(w: Wear) { dressMane(mane, w); hat.visible = !!save.fit && !w.hat; }
+  putOn(wearing());
   const FITS = ['#f5c542', '#d43a3a', '#2a8a4a', '#7a3ab8', '#e07030', '#2a8ad4', '#f2e6b8', '#1a1a22'];
   const FIT_SPOTS: [number, number][] = [[-392.5, -205], [200, 150.5], [-330, 53.5], [60, -7.5], [393, 20]];
   const fits = FIT_SPOTS.map(([x, z], i) => {
@@ -2495,12 +2504,70 @@ async function boot() {
   }
   function wearFit() {
     const c = FITS[Math.floor(Math.random() * FITS.length)];
-    hatM.color.set(c); hat.visible = true; save.fit = c; writeSave(save);
+    hatM.color.set(c); save.fit = c; save.wear = { ...wearing(), hat: '' }; putOn(wearing()); writeSave(save);
     const had = heat.level;
     if (had) heat.drop(2);
     toast('FRESH FIT', had ? `NEW BUCKET HAT. THE PATROL DOESN'T RECOGNIZE YOU · HEAT ${had} → ${heat.level}` : 'NEW BUCKET HAT. LOOKING LIKE A MILLION DROPS.', 2200);
     Sound.sfx('pickup', 0.6);
   }
+
+  // ---------- the clothier on Beale (wardrobe.ts): the historic Lansky Brothers Building at Beale and 2nd. Walk up to
+  // the gold ring at the door: the world stops, a panel slides in on the left (aisles, a grid with prices) and the
+  // camera swings round in front of Mane so he's the big preview on the right, wearing whatever you're trying on.
+  const shop = (() => {
+    const spots = (realWorld?.root.getObjectByName('downtown')?.userData.spots ?? []) as { n: string; door: { x: number; z: number; yaw: number } }[];
+    const s = spots.find((k) => k.n.startsWith('LANSKY'));
+    if (!s) return null;
+    const ring = makeBeam('#f5c542'); ring.scale.set(0.45, 0.08, 0.45); ring.position.set(s.door.x, 0, s.door.z); scene.add(ring);
+    const tag = makeTag(`${SHOP_NAME} · CLOTHES`, '#ffe08a'); tag.position.set(s.door.x, 2.6, s.door.z); scene.add(tag);
+    return { x: s.door.x, z: s.door.z, yaw: s.door.yaw, marks: [ring, tag] };
+  })();
+  let shopOpen = false, shopTurn = 0, shopDrag = -1;
+  const shopUI = new ShopUI({
+    cash: () => save.cash, spend: (n) => { save.cash -= n; writeSave(save); },
+    owned: () => save.closet ?? [], own: (id) => { save.closet = [...new Set([...(save.closet ?? []), id])]; writeSave(save); },
+    wear: wearing, setWear: (w) => { save.wear = { ...w }; writeSave(save); putOn(w); },
+    preview: (w) => putOn(w),
+    sfx: (n, v) => Sound.sfx(n, v ?? 0.5),
+    close: () => closeShop(),
+  });
+  $('shopTitle').textContent = SHOP_NAME; $('shopLine').textContent = SHOP_LINE;
+  function openShop() {
+    if (!shop || shopOpen) return;
+    if (heat.level) { toast('NOT WITH THE PATROL OUTSIDE', 'LOSE THE HEAT FIRST, THEN COME SHOP', 1800); Sound.sfx('whiff', 0.4); return; }
+    if (wheelOpen) closeWheel(false);
+    shopOpen = true; paused = true; Input.resetStick(); Sound.engine(false); Sound.siren(0);
+    // he steps up to the door and turns round to face the street (and the camera)
+    P.x = shop.x; P.z = shop.z; P.y = groundAt(P.x, P.z); P.yaw = shop.yaw; P.vx = P.vz = 0; shopTurn = 0;
+    mane.root.position.set(P.x, P.y, P.z); mane.root.rotation.set(0, P.yaw, 0); mane.body.rotation.set(0, 0, 0);
+    animateWalk(mane, 0, 0);
+    for (const l of [mane.legL, mane.legR, mane.armL, mane.armR]) { l.rotation.set(0, 0, l.userData.rz ?? 0); }
+    guns.forEach((g) => (g.visible = false)); pack.visible = false;
+    $('hud').style.visibility = 'hidden'; shop.marks.forEach((o) => (o.visible = false));
+    shopUI.show();
+  }
+  function closeShop() {
+    if (!shopOpen) return;
+    shopOpen = false; paused = false; camera.clearViewOffset();
+    $('hud').style.visibility = ''; shop?.marks.forEach((o) => (o.visible = true));
+    camYaw = P.yaw; camPitch = 0.28; Input.clearPressed(); Input.resetStick();
+    const w = wearing(), n = [w.hat, w.shirt, w.glasses].filter(Boolean).length + (w.shoes !== NO_WEAR.shoes ? 1 : 0);
+    toast(n ? 'LOOKING SHARP, MANE' : `${SHOP_NAME}`, n ? 'COME BACK ANY TIME FOR A NEW LOOK' : 'COME BACK WHEN YOU WANT A NEW LOOK', 1800);
+  }
+  // in the shop: the camera stands out front of him, with the view shifted so he's on the right of the screen
+  function shopCam() {
+    // a little sway; in the shirt aisle he turns all the way round, since a jacket is mostly back and sides
+    if (shopDrag < 0) shopTurn += shopUI.aisle === 'shirt' ? 0.012 : Math.sin(performance.now() / 1400) * 0.004;
+    mane.root.rotation.set(0, P.yaw + shopTurn, 0);
+    const d = 3.1, w = innerWidth, h = innerHeight, portrait = w < 700 && h > w;
+    const cy = P.yaw + FACE; // square to the face printed on the can
+    camera.position.set(P.x + Math.sin(cy) * d, P.y + (portrait ? 0.65 : 1.0), P.z + Math.cos(cy) * d);
+    camera.lookAt(P.x, P.y + (portrait ? 0.35 : 0.8), P.z);
+    if (portrait) camera.setViewOffset(w, h, 0, h * 0.2, w, h); else camera.setViewOffset(w, h, -Math.min(0.29 * w, 360), 0, w, h);
+  }
+  renderer.domElement.addEventListener('pointerdown', (e) => { if (shopOpen) shopDrag = e.clientX; });
+  window.addEventListener('pointermove', (e) => { if (shopOpen && shopDrag >= 0) { shopTurn += (e.clientX - shopDrag) * 0.012; shopDrag = e.clientX; } });
+  window.addEventListener('pointerup', () => { shopDrag = -1; });
 
   // ---------- the full-city map (pause menu) and the waypoint
   let waypoint: { x: number; z: number } | null = null;
@@ -2545,6 +2612,7 @@ async function boot() {
     if (places) for (const w of washes) out.push({ x: w.x, z: w.z, color: '#3a7ae0', letter: 'W', r: 7 });
     if (places) for (const h of homes) out.push({ x: h.door.x, z: h.door.z, color: save.owned.includes(h.id) ? '#3ae07a' : '#9fe0ff', letter: save.owned.includes(h.id) ? 'H' : '$', r: 8 });
     if (places) for (const f of fits) out.push({ x: f.x, z: f.z, color: '#ff8ad8', letter: 'F', r: 6 });
+    if (places && shop) out.push({ x: shop.x, z: shop.z, color: '#f5c542', letter: 'C', r: 7 });
     if (places) for (const k of picks) if (k.kind === 'stand') out.push({ x: k.x, z: k.z, color: '#5ce1ff', letter: 'M', r: 6 }); else if (k.kind === 'blaster' && !carried.includes(k.b!)) out.push({ x: k.x, z: k.z, color: '#ffffff', letter: '+', r: 5 });
     for (const c of services.calls) if (c.state !== 'done') out.push({ x: c.x, z: c.z, color: c.kind === 'fire' ? '#ff5a1a' : '#ffffff', letter: '!', r: 7, ring: '#d42a2a' });
     if (litter) out.push({ x: litter.ped.x, z: litter.ped.z, color: '#b8e05a', letter: '!', r: 6 });
@@ -3924,7 +3992,7 @@ async function boot() {
       ['EDUCATION', [['AQUIFER CARDS', `${e?.cardCount ?? 0}/50`], ['KNOWLEDGE', `${Math.round(((e?.cardCount ?? 0) / 50) * 100)}%`], ['HISTORICAL MARKERS', `${e?.markerCount ?? 0}/${e?.markers.length ?? 0}`], ['MURALS SEEN', `${e?.muralCount ?? 0}/${e?.murals.length ?? 0}`]]],
       ['ECONOMY', [['CASH ON HAND', `$${save.cash}`], ['CASH EARNED', `$${save.earned}`], ['TIPS PICKED UP', `$${save.tips}`], ['STUNT MONEY', `$${(money.jumps ?? 0).toLocaleString()}`], ['MAYHEM MONEY', `$${(money.mayhem ?? 0).toLocaleString()}`]]],
       ['GENERAL', [['TIME IN THE CITY', `${hh}H ${String(mm).padStart(2, '0')}M`], ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)],
-        ['HIGHEST HEAT', String(save.maxHeat)], ['TIMES WRITTEN UP', String(save.writeups)], ['CAR WASHES', String(save.washes)]]],
+        ['HIGHEST HEAT', String(save.maxHeat)], ['TIMES WRITTEN UP', String(save.writeups)], ['CAR WASHES', String(save.washes)], ['CLOTHES OWNED', `${ITEMS.filter((i) => i.price && save.closet?.includes(i.id)).length}/${ITEMS.filter((i) => i.price).length}`]]],
     ];
     const roam = e ? `<p class="sRoam">FREE ROAM COMPLETION <b>${e.freeRoam}%</b><small>${e.roamParts().map(([k, n, of]) => `${k} ${n}/${of}`).join(' · ')}</small></p>` : '';
     return roam + groups.map(([g, rows]) => `<h4>${g}</h4>${rows.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('')}`).join('');
@@ -6475,7 +6543,8 @@ async function boot() {
 
   function render(now: number) {
     // ?dev: a fixed camera around Mane (yaw from his facing, distance, height, look-at height)
-    if (devCam) { const [yo, d, h, ly] = devCam, a2 = P.yaw + yo; camera.position.set(P.x + Math.sin(a2) * d, P.y + h, P.z + Math.cos(a2) * d); camera.lookAt(P.x, P.y + ly, P.z); }
+    if (shopOpen) shopCam();
+    else if (devCam) { const [yo, d, h, ly] = devCam, a2 = P.yaw + yo; camera.position.set(P.x + Math.sin(a2) * d, P.y + h, P.z + Math.cos(a2) * d); camera.lookAt(P.x, P.y + ly, P.z); }
     const a = actorPos();
     // the sun's shadow box follows the action (snapped to texels so shadows don't shimmer)
     const snap = (S * 2) / sun.shadow.mapSize.x;
@@ -6564,7 +6633,7 @@ async function boot() {
     give: (b: number) => { if (!carried.includes(b)) carried.push(b); ammo[b] = BLASTERS[b].max; equip(b, false); }, get thrown() { return thrown.length; }, get dropped() { return dropped.length; }, get scope() { return scope; }, get lock() { return lockOn; },
     enterCar: () => enterCar(blue), radio, enterVeh: (v: Veh) => enterCar(v), exitCar, startRun, startJam, boardOn, boardOff, takeRide, camera, renderer, scene,
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },
-    heat, addHeat, washes, fits, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; }, get timeScale() { return timeScale; }, get stuntSlow() { return stuntSlow(); },
+    heat, addHeat, washes, fits, shop, openShop, closeShop, putOn, get shopOpen() { return shopOpen; }, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; }, get timeScale() { return timeScale; }, get stuntSlow() { return stuntSlow(); },
     get idleT() { return idleT; }, set idleT(v: number) { idleT = v; },
     mane, takeBridge, runOver, get downT() { return downT; }, liftOf, get jack() { return jack; }, backOdds: (k: number) => { dev_.backOdds = k; }, get back() { return back; }, get cur() { return mode === 'car' ? cur : null; },
     get trains() { return trains; }, startBust, takeCruiser: (u: Unit) => takeCruiser(u), get bust() { return bust; }, get swimming() { return swimming; },

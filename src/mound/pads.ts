@@ -30,7 +30,7 @@ const DEAD = 0.18;
 const dz = (v: number) => (Math.abs(v) < DEAD ? 0 : (v - Math.sign(v) * DEAD) / (1 - DEAD));
 const $ = (id: string) => document.getElementById(id);
 // the menus, top-most first
-const OVERLAYS = ['padRoom', 'menu', 'start', 'locked'];
+const OVERLAYS = ['shopBox', 'padRoom', 'menu', 'start', 'locked'];
 
 class PadsImpl {
   private phones = new Map<number, PadState>();
@@ -135,6 +135,7 @@ class PadsImpl {
     else this.navT -= dt;
     if (!this.active) this.focus?.classList.remove('padfocus');
     if (edge & ((1 << B.X) | (1 << B.TRI))) this.focus?.click();
+    if (edge & ((1 << B.O) | (1 << B.START)) && menu.id === 'shopBox') $('shopLeave')?.click();
     if (edge & (1 << B.O)) { if (menu.id === 'padRoom') $('padClose')?.click(); else if (menu.id === 'menu') ($('sndBack')?.offsetParent ? $('sndBack') : $('mResume'))?.click(); }
     if (edge & (1 << B.START)) { if (menu.id === 'start') $('go')?.click(); else if (menu.id === 'menu') $('mResume')?.click(); else if (menu.id === 'padRoom') $('padClose')?.click(); }
     if (edge & (1 << B.SELECT) && menu.id === 'menu') $('mResume')?.click();
