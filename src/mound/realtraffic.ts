@@ -9,9 +9,10 @@ import { addRider, isTwo, makeVehicle } from './vehicles';
 import { rng } from './textures';
 import { jostle, jostleStep, kickStep, paceTo, pickStyle, rideBoard, skateRide, Traffic, turnTo, type Car, type Ped, type PedKind } from './traffic';
 import { REAL_ZONES, type RealData } from './real';
-import { nearestZone } from './roster';
+import { nearestZone, SPEC, specOf, styleOf } from './roster';
 import type { Pt, StreetNav } from './nav';
 import type { Colliders } from './collide';
+import { boltSemi, hitchReset, hitchStep, makeSemi, type Hitch } from './semis';
 
 const R = rng(901);
 const SW = 2.6; // sidewalk width, as drawn by the real map
@@ -19,7 +20,13 @@ const SW = 2.6; // sidewalk width, as drawn by the real map
 const VMAX = [0, 15, 13.5, 12, 10, 6, 0];
 
 interface Lane { ri: number; dr: 1 | -1; s: number } // a road, which way along it, and how far along
-type RCar = Car & Lane & { off: number; wild?: number; crashT?: number };
+type RCar = Car & Lane & { off: number; wild?: number; crashT?: number; rig?: Hitch; nap?: boolean; rk?: Reckless };
+// the freight corridor the 18-wheelers run: Lamar Avenue (US-78) and Crump Boulevard, which it runs into
+const CORRIDOR = /^Lamar Avenue$|E\. H\. Crump Boulevard$/;
+// the paper-tag cars (roster `reckless`): always too fast, glued to your bumper, weaving, diving across lanes and
+// out into the oncoming one to get round you, rolling every stop sign and running most red lights
+interface Reckless { ph: number; swapT: number; lane: number; pass: number; stuck: number; node: number; run: boolean }
+const RECKLESS_MAX = [4, 2]; // how many are out at once (desktop, phone)
 // NPCs going wild: now and then a driver near you floors it, runs the lights and doesn't yield, and if it hits
 // somebody, that's a wreck (both cars knocked spinning, a crunch, the drivers sitting there shaken)
 export interface Wreck { x: number; z: number; sp: number; a: Car; b: Car }
@@ -41,16 +48,23 @@ export class RealTraffic extends Traffic implements StreetNav {
   private carR: [number, number]; private pedR: [number, number];
   // the cars that aren't traffic (yours, the parked ones, the police), set each frame so people walk around them
   solids: Solid[] = [];
+  private rkMax = 4;
+  // the 18-wheelers (semis.ts): all of them, the ones in traffic and the ones asleep while Mane is away from the corridor
+  private semis: RCar[] = [];
+  private corridor: Lane[] = []; private onCorridor: Uint8Array;
+  private semiT = 0;
+  /** the trailers out on the street now (solid for Mane and your car: main.ts) */
+  trailers: { x: number; z: number; yaw: number; hl: number; hw: number; car: Car }[] = [];
 
   // someone walking in again up ahead: main.ts recasts them for the district they're walking into (cast.ts)
   onWalkIn: (p: Ped) => void = () => {};
   constructor(scene: THREE.Scene, private D: RealData, nCars: number, nPeds: number, dress: (i: number) => { kind: PedKind; rig: Rig }, lowSpec: boolean, start: { x: number; z: number }, private C?: Colliders) {
     super(scene, 0, 0, dress);
     this.fx = start.x; this.fz = start.z;
-    this.carR = lowSpec ? [40, 200] : [40, 260];
+    this.carR = lowSpec ? [40, 200] : [40, 260]; this.rkMax = RECKLESS_MAX[lowSpec ? 1 : 0];
     this.pedR = lowSpec ? [10, 110] : [10, 150];
     const nN = D.nodes.length / 2;
-    this.drivable = new Uint8Array(D.roads.length); this.walkable = new Uint8Array(D.roads.length);
+    this.drivable = new Uint8Array(D.roads.length); this.walkable = new Uint8Array(D.roads.length); this.onCorridor = new Uint8Array(D.roads.length);
     for (let i = 0; i < nN; i++) { this.drive.push([]); this.walk.push([]); }
     D.roads.forEach((r, i) => {
       const L = new Float32Array(r.p.length / 2);
@@ -60,6 +74,7 @@ export class RealTraffic extends Traffic implements StreetNav {
       if (r.k >= 1 && r.k <= 5 && total > 1 && !(r.k === 5 && this.throughWall(r.p))) {
         this.drivable[i] = 1; this.drive[r.a].push(i); if (r.b !== r.a) this.drive[r.b].push(i);
         if (r.k <= 4) for (let s = 15; s < total - 10; s += 35) this.cell(this.grid, r, i, s);
+        if (r.k <= 2 && CORRIDOR.test(r.n ?? '')) { this.onCorridor[i] = 1; for (let s = 22; s < total - 10; s += 30) this.corridor.push({ ri: i, dr: 1, s }); }
       }
       if (((r.k <= 4 && !r.b2) || r.k === 6) && total > 1) {
         this.walkable[i] = 1; this.walk[r.a].push(i); if (r.b !== r.a) this.walk[r.b].push(i);
@@ -67,6 +82,7 @@ export class RealTraffic extends Traffic implements StreetNav {
       }
     });
     for (let i = 0; i < nCars; i++) this.spawn(NaN, NaN);
+    for (let i = 0; i < (lowSpec ? 3 : 7); i++) this.addSemi(i);
     for (let i = 0; i < nPeds; i++) {
       const { kind, rig } = dress(i);
       scene.add(rig.root);
@@ -114,18 +130,72 @@ export class RealTraffic extends Traffic implements StreetNav {
     }
     return null;
   }
-  private laneOff(ri: number) {
+  private laneOff(ri: number, semi = false) {
     const r = this.D.roads[ri];
+    if (semi && !r.o) return r.l >= 4 ? r.w * 0.36 : r.w / 4; // trucks keep right
     if (r.o) return r.l >= 2 ? r.w / 4 : 0;
     return r.l >= 4 ? (R() < 0.5 ? r.w * 0.36 : r.w * 0.14) : r.w / 4;
   }
   private place(c: RCar, l: Lane) {
-    c.ri = l.ri; c.dr = l.dr; c.s = l.s; c.off = this.laneOff(l.ri); c.lane = c.off;
+    c.ri = l.ri; c.dr = l.dr; c.s = l.s; c.off = this.laneOff(l.ri, !!c.rig); c.lane = c.off;
     c.model.root.userData.standY = undefined; // a fresh spot: on the deck if it's a bridge it is heading along
     const q = this.at(c.ri, c.dr, c.s);
     c.yaw = Math.atan2(q.dx, q.dz); c.x = q.x - q.dz * c.lane; c.z = q.z + q.dx * c.lane;
-    c.max = VMAX[this.D.roads[c.ri].k] * (0.8 + R() * 0.3); c.speed = c.max * 0.7; c.t = c.s; c.dir = c.dr;
+    c.max = VMAX[this.D.roads[c.ri].k] * (0.8 + R() * 0.3) * (c.rig ? 0.85 : 1); c.speed = c.max * 0.7; c.t = c.s; c.dir = c.dr;
     c.model.root.position.set(c.x, 0, c.z); c.model.root.rotation.set(0, c.yaw, 0);
+    if (c.rig) hitchReset(c.rig, c.x, c.z, c.yaw);
+  }
+  // ---------- the 18-wheelers on the Lamar / Crump corridor: a fixed few, each placed on the corridor out ahead of
+  // Mane, and put to sleep (out of the traffic, out of the scene) when there's no corridor near him to put it on
+  private addSemi(i: number) {
+    const { model, hitch } = makeSemi(i);
+    model.root.userData.tilt = [model.length, model.width];
+    const c = { model, road: ROADS[0], dir: 1, t: 0, lane: 0, speed: 0, max: 10, x: 0, z: 0, yaw: 0, bump: 0, honkAt: 0, aether: false, hold: 0, pull: 0, ri: 0, dr: 1, s: 0, off: 0, rig: hitch, nap: true } as RCar;
+    this.semis.push(c);
+  }
+  // a spot on the corridor in the ring [r0, r1] around Mane, clear of the traffic for a whole rig's length
+  private semiSpot(self: RCar, r0: number, r1: number): Lane | null {
+    if (!this.corridor.length) return null;
+    for (let k = 0; k < 24; k++) {
+      const l = this.corridor[Math.floor(R() * this.corridor.length)], q = this.at(l.ri, 1, l.s), d = Math.hypot(q.x - this.fx, q.z - this.fz);
+      if (d < r0 || d > r1) continue;
+      const r = this.D.roads[l.ri], dr: 1 | -1 = r.o ? 1 : R() < 0.5 ? 1 : -1, spot = { ri: l.ri, dr, s: dr > 0 ? l.s : q.total - l.s };
+      if (spot.s < 18) continue; // room behind for the trailer on this same street
+      if (!this.clearAt(spot, self) || !this.clearAt({ ...spot, s: spot.s - 12 }, self)) continue;
+      if (this.semis.some((o) => o !== self && !o.nap && Math.hypot(o.x - q.x, o.z - q.z) < 40)) continue;
+      return spot;
+    }
+    return null;
+  }
+  private semiNap(c: RCar, nap: boolean) {
+    c.nap = nap;
+    if (nap) { c.model.root.removeFromParent(); c.rig!.o.removeFromParent(); const i = this.cars.indexOf(c); if (i >= 0) this.cars.splice(i, 1); }
+    else { this.scene.add(c.model.root, c.rig!.o); this.cars.push(c); }
+  }
+  // wake the sleeping ones when there's corridor around Mane (each second); the first ones can start in sight
+  private semiWake(dt: number) {
+    this.semiT -= dt; if (this.semiT > 0) return;
+    this.semiT = 1;
+    for (const c of this.semis) {
+      if (!c.nap) continue;
+      const l = this.semiSpot(c, this.started ? this.carR[1] * 0.42 : 25, this.carR[1]);
+      if (!l) continue;
+      this.place(c, l); this.semiNap(c, false);
+    }
+    this.started = true;
+  }
+  private started = false;
+  /** is this one of the corridor's 18-wheelers */
+  isSemi(c: Car) { return !!(c as RCar).rig; }
+  /** Mane took this 18-wheeler: its tractor and trailer bolted into one ride (the car's model, place and heading are
+   * that ride's from here on). Call before remove() */
+  unhitch(c: Car) {
+    const rc = c as RCar; if (!rc.rig) return;
+    const b = boltSemi(c.model, rc.rig, c.x, c.z, c.yaw);
+    b.model.root.position.set(b.x, 0, b.z); b.model.root.rotation.set(0, c.yaw, 0);
+    this.scene.add(b.model.root);
+    c.model = b.model; c.x = b.x; c.z = b.z;
+    this.semis.splice(this.semis.indexOf(rc), 1); rc.rig = undefined;
   }
   override spawn(fx = NaN, fz = NaN): Car {
     const cx = Number.isNaN(fx) ? this.fx : fx, cz = Number.isNaN(fz) ? this.fz : fz;
@@ -134,12 +204,19 @@ export class RealTraffic extends Traffic implements StreetNav {
     l ??= { ri: this.firstDrivable(), dr: 1, s: 1 };
     // who's on this street: the district, the street's own name and the hour pick the ride
     const q = this.at(l.ri, l.dr, l.s);
-    const style = pickStyle(this.n++, nearestZone(REAL_ZONES, q.x, q.z), this.D.roads[l.ri].n ?? '', R);
+    const zone = nearestZone(REAL_ZONES, q.x, q.z), road = this.D.roads[l.ri].n ?? '';
+    let style = pickStyle(this.n++, zone, road, R);
+    // only a few paper-tag cars out at a time (they're the joke; a whole street of them is a demolition derby)
+    const rkN = (this.cars as RCar[]).filter((o) => o.rk).length;
+    for (let k = 0; k < 6 && specOf(style)?.reckless && rkN >= this.rkMax; k++) style = pickStyle(this.n++, zone, road, R);
+    // and always a few: every twelfth car is one until the cap is reached (left to chance, some days there were none)
+    if (this.n % 12 === 6 && rkN < this.rkMax && !specOf(style)?.reckless) style = styleOf(SPEC.get(rkN % 3 === 1 ? 'unlimited' : 'ultima')!, R);
     const model = makeVehicle(style, this.n);
     if (isTwo(style.kind)) addRider(model, this.n * 17 + 3);
     model.root.userData.tilt = [model.length, model.width]; // tips to the slope (terrain.ts)
     this.scene.add(model.root);
     const c = { model, road: ROADS[0], dir: 1, t: 0, lane: 0, speed: 0, max: 10, x: 0, z: 0, yaw: 0, bump: 0, honkAt: 0, aether: style.kind === 'aether', hold: 0, pull: 0, ri: 0, dr: 1, s: 0, off: 0 } as RCar;
+    if (specOf(style)?.reckless && rkN < this.rkMax) c.rk = { ph: R() * 6, swapT: 2 + R() * 4, lane: 0, pass: 0, stuck: 0, node: -1, run: false };
     this.place(c, l);
     this.cars.push(c);
     return c;
@@ -382,9 +459,15 @@ export class RealTraffic extends Traffic implements StreetNav {
   }
 
   // reached the end of the road at this node: take another street from here
-  private nextRoad(from: number, node: number, adj: number[][], car: boolean): Lane | null {
+  private nextRoad(from: number, node: number, adj: number[][], car: boolean, semi = false): Lane | null {
     const opts = adj[node].filter((i) => i !== from && (!car || !this.D.roads[i].o || this.D.roads[i].a === node));
     if (!opts.length) return null;
+    if (semi) {
+      // an 18-wheeler keeps to the freight corridor, then to the big streets
+      const on = opts.filter((i) => this.onCorridor[i]), big = opts.filter((i) => this.D.roads[i].k <= 2), from2 = on.length ? on : big.length ? big : opts;
+      const pickS = from2[Math.floor(R() * from2.length)], rs = this.D.roads[pickS];
+      return { ri: pickS, dr: rs.a === node ? 1 : -1, s: 0 };
+    }
     // cars mostly keep to the bigger streets and rarely duck into service drives
     let pickI = opts[Math.floor(R() * opts.length)];
     if (car) {
@@ -408,8 +491,10 @@ export class RealTraffic extends Traffic implements StreetNav {
     this.wildT -= dt;
     if (this.wildT <= 0) {
       this.wildT = 22 + R() * 25;
-      const cand = (this.cars as RCar[]).filter((c) => !c.wild && !c.kick && !(c.spill ?? 0) && c.hold <= 0 && !isTwo(c.model.style.kind) && c.speed > 4 && (c.x - this.fx) ** 2 + (c.z - this.fz) ** 2 < 140 * 140 && (c.x - this.fx) ** 2 + (c.z - this.fz) ** 2 > 25 * 25);
-      if (cand.length) { const c = cand[Math.floor(R() * cand.length)]; c.wild = 14 + R() * 8; this.onWild?.(c); }
+      const cand = (this.cars as RCar[]).filter((c) => !c.wild && !c.rig && !c.kick && !(c.spill ?? 0) && c.hold <= 0 && !isTwo(c.model.style.kind) && c.speed > 4 && (c.x - this.fx) ** 2 + (c.z - this.fz) ** 2 < 140 * 140 && (c.x - this.fx) ** 2 + (c.z - this.fz) ** 2 > 25 * 25);
+      // (a paper-tag car in sight is the one that loses it, most of the time)
+      const rks = cand.filter((c) => c.rk), pool = rks.length && R() < 0.7 ? rks : cand;
+      if (pool.length) { const c = pool[Math.floor(R() * pool.length)]; c.wild = 14 + R() * 8; this.onWild?.(c); }
     }
     for (const c0 of this.cars) {
       const c = c0 as RCar;
@@ -417,6 +502,7 @@ export class RealTraffic extends Traffic implements StreetNav {
       if (c.crashT) c.crashT = Math.max(0, c.crashT - dt);
       // fell far behind Mane: move it to a street up ahead
       if (c.hold <= 0 && !(c.spill ?? 0) && (c.x - this.fx) ** 2 + (c.z - this.fz) ** 2 > far2) {
+        if (c.rig) { const l = this.semiSpot(c, this.carR[1] * 0.42, this.carR[1]); if (l) this.place(c, l); else c.nap = true; continue; }
         const l = this.pick(this.grid, this.fx, this.fz, this.carR[1] * 0.42, this.carR[1]);
         if (l && this.clearAt(l, c)) { this.place(c, l); continue; }
       }
@@ -426,7 +512,9 @@ export class RealTraffic extends Traffic implements StreetNav {
       }
       c.pull = Math.max(0, c.pull - dt); c.hold = Math.max(0, c.hold - dt);
       const road = this.D.roads[c.ri];
-      const baseLane = c.pull > 0 ? road.w / 2 - 1.1 : c.off;
+      const rk = c.rk;
+      let baseLane = c.pull > 0 ? road.w / 2 - 1.1 : c.off;
+      if (rk && c.pull <= 0 && c.hold <= 0 && !c.kick) baseLane = this.recklessLane(c, rk, road, dt);
       const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
       let blocked = false;
       const [cl, cw] = footprint(c.model);
@@ -446,14 +534,15 @@ export class RealTraffic extends Traffic implements StreetNav {
         if (Math.abs(n) < 1.6 && Math.abs(baseLane + n) < road.w / 2 - cw * 0.5) nudge = n;
       }
       const wantLane = baseLane + nudge;
-      c.lane += (wantLane - c.lane) * Math.min(1, dt * 2.5);
+      c.lane += (wantLane - c.lane) * Math.min(1, dt * (rk ? 4.5 : 2.5)); // (a paper tag jerks the wheel over)
       // bumper to bumper: hold back a couple of meters plus a bit more the faster we're going
       const check = (x: number, z: number, r: number, ol: number) => {
         const dx = x - c.x, dz = z - c.z;
         if (dx * dx + dz * dz > 900) return;
         const ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx);
         // (a wild driver tailgates: it leaves itself no room, so when the car ahead stops it's into its trunk)
-        if (ahead > 0 && ahead - cl - ol < ((c as RCar).wild ? 0.3 + c.speed * 0.08 : 2.2 + c.speed * 0.55) && side < cw + r + 0.25) blocked = true;
+        // (a paper tag rides your bumper all the time)
+        if (ahead > 0 && ahead - cl - ol < ((c as RCar).wild ? 0.3 + c.speed * 0.08 : rk ? 0.6 + c.speed * 0.14 : 2.2 + c.speed * 0.55) && side < cw + r + 0.25) blocked = true;
       };
       const rc0 = c as RCar & { wait?: number };
       for (const o of others) check(o.x, o.z, Math.max(0.3, o.r), Math.max(0.3, o.r));
@@ -467,6 +556,15 @@ export class RealTraffic extends Traffic implements StreetNav {
         const total = this.len[c.ri][this.len[c.ri].length - 1];
         c.dr = (-c.dr) as 1 | -1; c.s = Math.max(0, total - c.s); c.off = this.laneOff(c.ri); c.lane = c.off; rc0.wait = 0; blocked = false;
       }
+      // an 18-wheeler's trailer, swinging round a corner or just sitting there at the light: wait behind it
+      for (const t of this.trailers) {
+        if (t.car === c) continue;
+        const dx = t.x - c.x, dz = t.z - c.z; if (dx * dx + dz * dz > 30 * 30) continue;
+        const ox = Math.sin(t.yaw), oz = Math.cos(t.yaw), dot = fx * ox + fz * oz;
+        if (dot < -0.5) continue; // oncoming
+        const ca = Math.abs(dot), sa = Math.abs(fx * oz - fz * ox);
+        check(t.x, t.z, t.hl * sa + t.hw * ca, t.hl * ca + t.hw * sa);
+      }
       for (const o of this.cars) {
         if (o === c) continue;
         const ox = Math.sin(o.yaw), oz = Math.cos(o.yaw), dot = fx * ox + fz * oz;
@@ -477,7 +575,7 @@ export class RealTraffic extends Traffic implements StreetNav {
         // jammed in a junction too long (three or four cars each waiting on the next): nose on through the cross
         // traffic; anything it touches is backed off by unstack
         if ((rc0.wait ?? 0) > 7 && dot < 0.85) continue;
-        if (rc0.wild && dot < 0.5) continue; // gone wild: cross traffic can get out of the way
+        if ((rc0.wild || (rk?.run && rk.node === (c.dr > 0 ? road.b : road.a))) && dot < 0.5) continue; // gone wild (or running this light): cross traffic can get out of the way
         if (dot < 0.5) {
           // crossing paths: if each is in the other's way, the one that's waited longer goes first (then the lower
           // number) and the other holds; if they touch anyway, the one holding is the one backed off (unstack)
@@ -491,9 +589,15 @@ export class RealTraffic extends Traffic implements StreetNav {
       const q0 = this.at(c.ri, c.dr, c.s), left = q0.total - c.s;
       const endNode = c.dr > 0 ? road.b : road.a;
       let limit = c.max;
-      if (this.drive[endNode].length >= 3 && left < 25) limit = Math.min(limit, 5 + left * 0.35);
+      if (rk) {
+        // a paper tag: a third over the limit, barely lifts for the corners, and decides once per junction whether the
+        // light or the stop sign applies to it today (mostly not)
+        limit = c.max * 1.35;
+        if (this.drive[endNode].length >= 3 && left < 25) limit = Math.min(limit, 8.5 + left * 0.55);
+        if (rk.node !== endNode) { rk.node = endNode; rk.run = R() < 0.65; }
+      } else if (this.drive[endNode].length >= 3 && left < 25) limit = Math.min(limit, 5 + left * 0.35);
       if (rc0.wild) limit = c.max * 1.55; // and the lights, the stop signs and the corners mean nothing to it
-      else if (this.ctl && left < 45) {
+      else if (this.ctl && left < 45 && !rk?.run) {
         // hold the line a few meters back from the middle of the junction (behind the crosswalk)
         const line = Math.max(5, ...this.drive[endNode].filter((q) => q !== c.ri).map((q) => this.D.roads[q].w / 2)) + 2.5, toLine = left - line;
         const st = this.ctl.light(endNode, fx, fz);
@@ -506,7 +610,8 @@ export class RealTraffic extends Traffic implements StreetNav {
       }
       rc0.wait = blocked && c.speed < 0.5 ? (rc0.wait ?? 0) + dt : 0;
       const target = blocked || c.hold > 0 || c.pull > 0 || (c.spill ?? 0) > 0 ? 0 : limit;
-      c.speed += Math.sign(target - c.speed) * Math.min(Math.abs(target - c.speed), (blocked ? 22 : 5) * dt);
+      c.speed += Math.sign(target - c.speed) * Math.min(Math.abs(target - c.speed), (blocked ? 22 : c.rig && target > c.speed ? 2.4 : rk ? 9 : 5) * dt); // a loaded rig pulls away slow
+      if (rk) rk.stuck = blocked && c.hold <= 0 ? rk.stuck + dt : 0;
       if (blocked && !c.pull && c.speed < 0.5 && now > c.honkAt) { c.honkAt = now + 4000 + Math.random() * 4000; onHonk(c); }
 
       c.s += c.speed * dt;
@@ -515,8 +620,8 @@ export class RealTraffic extends Traffic implements StreetNav {
         const total = this.len[c.ri][this.len[c.ri].length - 1];
         if (c.s < total) break;
         const node = c.dr > 0 ? this.D.roads[c.ri].b : this.D.roads[c.ri].a;
-        const nx = this.nextRoad(c.ri, node, this.drive, true);
-        if (nx) { const extra = c.s - total; c.ri = nx.ri; c.dr = nx.dr; c.s = extra; c.off = this.laneOff(c.ri); c.max = VMAX[this.D.roads[c.ri].k] * (0.8 + R() * 0.3); }
+        const nx = this.nextRoad(c.ri, node, this.drive, true, !!c.rig);
+        if (nx) { const extra = c.s - total; c.ri = nx.ri; c.dr = nx.dr; c.s = extra; c.off = this.laneOff(c.ri, !!c.rig); c.max = VMAX[this.D.roads[c.ri].k] * (0.8 + R() * 0.3) * (c.rig ? 0.85 : 1); }
         else { c.dr = (-c.dr) as 1 | -1; c.s = 0; } // a dead end: turn around
       }
       c.t = c.s; c.dir = c.dr;
@@ -545,9 +650,24 @@ export class RealTraffic extends Traffic implements StreetNav {
       else c.model.root.rotation.set(0, c.yaw, c.bump > 0 ? Math.sin(c.bump * (two ? 14 : 40)) * (two ? 0.2 : 0.05) : 0);
       for (const w of c.model.wheels) w.rotation.x += c.speed * dt / 0.38;
       c.model.brake.color.set(blocked ? '#ff2020' : '#8a1010');
+      if (c.rig) hitchStep(c.rig, c.x, c.z, c.yaw, c.speed * dt);
     }
+    // the 18-wheelers that ran off the end of the corridor around Mane: asleep until there's corridor again
+    for (const c of this.semis) if (c.nap && this.cars.includes(c)) this.semiNap(c, true);
+    this.semiWake(dt);
+    this.trailers.length = 0;
+    for (const c of this.semis) if (!c.nap) { const b = c.rig!.body; this.trailers.push({ x: b.x, z: b.z, yaw: b.yaw, hl: b.hl, hw: b.hw, car: c }); }
 
     this.unstack();
+    // nobody sits inside an 18-wheeler's trailer (a car easing over round a parked one, a bike filtering past): slid
+    // out of it the shortest way, and held a moment so it doesn't nose straight back in
+    for (const t of this.trailers) for (const c of this.cars as RCar[]) {
+      if (c === t.car || (c.x - t.x) ** 2 + (c.z - t.z) ** 2 > 14 * 14) continue;
+      const pen = overlap(t, c); if (pen <= 0) continue;
+      const [ux, uz] = sepAxis(t, c), sg = (c.x - t.x) * ux + (c.z - t.z) * uz >= 0 ? 1 : -1;
+      c.x += ux * sg * (pen + 0.05); c.z += uz * sg * (pen + 0.05); c.lane += (uz * Math.sin(c.yaw) - ux * Math.cos(c.yaw)) * sg * (pen + 0.05); c.speed = Math.min(c.speed, 2); c.hold = Math.max(c.hold, 0.3);
+      c.model.root.position.set(c.x, c.model.root.position.y, c.z);
+    }
     const pfar2 = (this.pedR[1] + 40) ** 2;
     for (const p0 of this.peds) {
       const p = p0 as RPed;
@@ -628,6 +748,25 @@ export class RealTraffic extends Traffic implements StreetNav {
     this.separate();
   }
 
+  // where a paper tag wants to be across its street this frame: a constant weave, a sudden dive to the other lane
+  // every few seconds on a street with two lanes its way, and stuck behind somebody, out into the oncoming lane to
+  // get round them (a couple of seconds, then it cuts back in)
+  private recklessLane(c: RCar, rk: Reckless, road: RealData['roads'][number], dt: number) {
+    rk.ph += dt; rk.swapT -= dt; rk.pass = Math.max(0, rk.pass - dt);
+    const room = road.w / 2 - 1.1; // the farthest from the middle it can go and still be on the street
+    const wide = road.o ? road.l >= 2 : road.l >= 4;
+    if (rk.swapT <= 0) {
+      rk.swapT = 2.5 + R() * 4;
+      // two lanes its way: swap between them; a one-way: anywhere across it
+      rk.lane = wide ? (road.o ? (R() < 0.5 ? -1 : 1) * road.w / 4 - c.off : (Math.abs(c.off - road.w * 0.36) < 0.1 ? road.w * 0.14 : road.w * 0.36) - c.off) : 0;
+    }
+    if (rk.stuck > 0.5 && !rk.pass && !road.o && road.l < 4 && road.w > 5) { rk.pass = 1.8 + R() * 1.2; rk.stuck = 0; }
+    let want = c.off + rk.lane;
+    if (rk.pass > 0) want = -c.off * 0.9; // over the line
+    want += Math.sin(rk.ph * 1.9) * 0.35 + Math.sin(rk.ph * 4.3) * 0.12; // never quite straight
+    const lo = road.o ? -room : -Math.max(room, c.off), hi = room;
+    return Math.max(lo, Math.min(hi, want));
+  }
   // which of two cars in each other's way goes first: the one that's been waiting longer, then the lower number
   private first(c: Car, o: Car) {
     const wc = (c as { wait?: number }).wait ?? 0, wo = (o as { wait?: number }).wait ?? 0;
@@ -649,9 +788,10 @@ export class RealTraffic extends Traffic implements StreetNav {
       const pen = overlap(a, b); if (pen <= 0) continue;
       // a wild driver into somebody at speed: a wreck. Each car takes a shove from the other's momentum and spins
       // off its lane, then the two sit there a few seconds before limping on
-      if ((a.wild || b.wild) && !a.crashT && !b.crashT && !a.kick && !b.kick && a.speed + b.speed > 5) {
-        const avx = Math.sin(a.yaw) * a.speed, avz = Math.cos(a.yaw) * a.speed, bvx = Math.sin(b.yaw) * b.speed, bvz = Math.cos(b.yaw) * b.speed;
-        const rvx = avx - bvx, rvz = avz - bvz, sp = Math.hypot(rvx, rvz);
+      // (a paper tag too: when it really hits somebody, not just kisses a bumper in a queue)
+      const avx = Math.sin(a.yaw) * a.speed, avz = Math.cos(a.yaw) * a.speed, bvx = Math.sin(b.yaw) * b.speed, bvz = Math.cos(b.yaw) * b.speed;
+      const rvx = avx - bvx, rvz = avz - bvz, sp = Math.hypot(rvx, rvz);
+      if ((a.wild || b.wild || ((a.rk || b.rk) && sp > 6)) && !a.crashT && !b.crashT && !a.kick && !b.kick && a.speed + b.speed > 5) {
         const [ux, uz] = sepAxis(a, b), sg = (b.x - a.x) * ux + (b.z - a.z) * uz >= 0 ? 1 : -1;
         const hitA = { vx: (avx + bvx) * 0.5 - ux * sg * (2 + sp * 0.15), vz: (avz + bvz) * 0.5 - uz * sg * (2 + sp * 0.15) };
         const hitB = { vx: (avx + bvx) * 0.5 + ux * sg * (2 + sp * 0.15), vz: (avz + bvz) * 0.5 + uz * sg * (2 + sp * 0.15) };
@@ -669,7 +809,7 @@ export class RealTraffic extends Traffic implements StreetNav {
       if (Math.hypot(a.x - b.x, a.z - b.z) < (al + bl) * 0.35 && !a.kick && !b.kick) {
         const far = (c: RCar) => (c.x - this.fx) ** 2 + (c.z - this.fz) ** 2 > 70 * 70;
         const mv = far(b) ? b : far(a) ? a : null;
-        const l = mv && this.pick(this.grid, this.fx, this.fz, this.carR[1] * 0.42, this.carR[1]);
+        const l = mv && (mv.rig ? this.semiSpot(mv, this.carR[1] * 0.42, this.carR[1]) : this.pick(this.grid, this.fx, this.fz, this.carR[1] * 0.42, this.carR[1]));
         if (mv && l && this.clearAt(l, mv)) { this.place(mv, l); continue; }
         a.hold = Math.min(a.hold, 0); b.hold = Math.min(b.hold, 0);
         continue;

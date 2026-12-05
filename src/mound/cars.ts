@@ -408,7 +408,8 @@ export function makeCar2(style: CarStyle, P: Prof, base: { top: number; accel: n
 
   // the cabin: dash, wheel, seats with headrests, the rear bench (seen through the glass)
   if (!open) {
-    const cy = P.base + 0.25;
+    // (sunk to fit under the roof: on the low coupes the headrests poked up through it as black blocks)
+    const cy = P.base + 0.25 - Math.max(0, P.base + 0.25 + 0.97 - (P.roof - 0.1));
     box(P.W - 0.4, 0.22, 0.4, M.cabin, 0, P.belt - 0.08, c[3] - 0.3);
     const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.02, 6, 18), M.cabin); wheel.position.set(0.38, P.belt + 0.06, c[3] - 0.52); wheel.rotation.x = -0.9; root.add(wheel);
     for (const sx of [1, -1]) {

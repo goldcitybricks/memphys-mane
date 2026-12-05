@@ -11,7 +11,8 @@ import type { Host } from '../net/link';
 // R3 in a car starts the ride's job (taxi fare, gate shuttle, ice cream chime), Select steps the camera distance, L2/R2 grab on the skateboard.
 // The map is in the Start menu.
 type Table = [number, Btn[]][];
-const SHARED: Table = [[B.TRI, ['action']], [B.START, ['menu']], [B.SELECT, ['camView']]];
+// SELECT: a tap steps the camera distance, held it's CLIP IT (handled in update())
+const SHARED: Table = [[B.TRI, ['action']], [B.START, ['menu']]];
 const FOOT: Table = [
   ...SHARED, [B.X, ['sprint']], [B.SQ, ['jump']], [B.O, ['fire']], [B.R1, ['board']],
   [B.L1, ['aim']], [B.L2, ['prevW']], [B.R2, ['nextW']], [B.R3, ['behind']],
@@ -24,13 +25,13 @@ const CAR: Table = [
   ...SHARED, [B.O, ['fire']], [B.R1, ['brake']],
   [B.L2, ['lookL']], [B.R2, ['lookR']], [B.L3, ['horn']], [B.R3, ['job']],
 ];
-export const PAD_HELP = 'ON FOOT: STICK OR D-PAD MOVE · X SPRINT · SQUARE JUMP · CIRCLE FIRE · TRIANGLE GET IN, TALK · R1 SKATEBOARD · L1 HOLD TO AIM AND LOCK ON (TAP TO CENTER CAMERA, FLICK RIGHT STICK FOR NEXT TARGET, R3 SWAPS SHOULDER) · L2/R2 PREVIOUS/NEXT BLASTER (GRAB ON THE BOARD) · R3 LOOK BEHIND. IN A CAR: X GAS · SQUARE BRAKE/REVERSE · TRIANGLE GET OUT · CIRCLE DRIVE-BY · R1 HANDBRAKE · L1 NEXT STATION (HOLD L1 + D-PAD LEFT/RIGHT FOR PREVIOUS/NEXT) · L2/R2 LOOK LEFT/RIGHT · L3 HORN · R3 START THE RIDE\'S JOB. SELECT CAMERA · START PAUSE AND MAP · RIGHT STICK LOOKS AROUND';
+export const PAD_HELP = 'ON FOOT: STICK OR D-PAD MOVE · X SPRINT · SQUARE JUMP · CIRCLE FIRE · TRIANGLE GET IN, TALK · R1 SKATEBOARD · L1 HOLD TO AIM AND LOCK ON (TAP TO CENTER CAMERA, FLICK RIGHT STICK FOR NEXT TARGET, R3 SWAPS SHOULDER) · L2/R2 PREVIOUS/NEXT BLASTER (GRAB ON THE BOARD) · R3 LOOK BEHIND. IN A CAR: X GAS · SQUARE BRAKE/REVERSE · TRIANGLE GET OUT · CIRCLE DRIVE-BY · R1 HANDBRAKE · L1 NEXT STATION (HOLD L1 + D-PAD LEFT/RIGHT FOR PREVIOUS/NEXT) · L2/R2 LOOK LEFT/RIGHT · L3 HORN · R3 START THE RIDE\'S JOB. IN THE SKYMANE: X CLIMB · SQUARE DESCEND · STICK TILTS AND TURNS. SELECT CAMERA (HOLD SELECT: CLIP IT) · START PAUSE AND MAP · RIGHT STICK LOOKS AROUND';
 
 const DEAD = 0.18;
 const dz = (v: number) => (Math.abs(v) < DEAD ? 0 : (v - Math.sign(v) * DEAD) / (1 - DEAD));
 const $ = (id: string) => document.getElementById(id);
 // the menus, top-most first
-const OVERLAYS = ['shopBox', 'padRoom', 'menu', 'start', 'locked'];
+const OVERLAYS = ['clipBox', 'shopBox', 'padRoom', 'menu', 'start', 'locked'];
 
 class PadsImpl {
   private phones = new Map<number, PadState>();
@@ -42,6 +43,7 @@ class PadsImpl {
   private focus: HTMLElement | null = null;
   private navT = 0;
   private l1 = { held: false, used: false }; // the car radio on L1
+  private sel = { t: 0, used: false }; // SELECT: tap = camera distance, hold = CLIP IT
   private mask = 0; // buttons still held from a menu pick: ignored until let go, so PLAY doesn't also jump
   private host: Host | null = null;
   private sentMode = '';
@@ -94,6 +96,8 @@ class PadsImpl {
         if (edge & (1 << B.RIGHT)) tap('radio');
         rdx = 0; rdy = 0;
       } else if (this.l1.held) { if (!this.l1.used && car) { Input.press('radio'); Input.release('radio'); } this.l1.held = false; }
+      if (live & (1 << B.SELECT)) { this.sel.t += dt; if (this.sel.t >= 0.55 && !this.sel.used) { this.sel.used = true; Input.press('clip'); Input.release('clip'); } }
+      else { if (this.sel.t > 0 && !this.sel.used) { Input.press('camView'); Input.release('camView'); } this.sel = { t: 0, used: false }; }
       const mx = Math.max(-1, Math.min(1, lx + rdx));
       let my = Math.max(-1, Math.min(1, ly + rdy));
       // in a car, X is the gas and Square the brake/reverse; the stick's up/down still works if neither is held
@@ -138,6 +142,7 @@ class PadsImpl {
     if (!this.active) this.focus?.classList.remove('padfocus');
     if (edge & ((1 << B.X) | (1 << B.TRI))) this.focus?.click();
     if (edge & ((1 << B.O) | (1 << B.START)) && menu.id === 'shopBox') $('shopLeave')?.click();
+    if (edge & ((1 << B.O) | (1 << B.START)) && menu.id === 'clipBox') $('clipBack')?.click();
     if (edge & (1 << B.O)) { if (menu.id === 'padRoom') $('padClose')?.click(); else if (menu.id === 'menu') ($('sndBack')?.offsetParent ? $('sndBack') : $('mResume'))?.click(); }
     if (edge & (1 << B.START)) { if (menu.id === 'start') $('go')?.click(); else if (menu.id === 'menu') $('mResume')?.click(); else if (menu.id === 'padRoom') $('padClose')?.click(); }
     if (edge & (1 << B.SELECT) && menu.id === 'menu') $('mResume')?.click();

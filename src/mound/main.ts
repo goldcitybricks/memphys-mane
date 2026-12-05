@@ -8,7 +8,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { buildWorld, MAP_SCALE, setMapScale } from './world';
-import { footprint, RealTraffic } from './realtraffic';
+import { footprint, pushOutBox, RealTraffic } from './realtraffic';
 import { WetLook } from './wetlook';
 import { dropFrame, liftFrame, slopeAt, loadTerrain, surfaceY, groundY, railGround, railDug, decksAt, standY as terrainStand, curbY, roofed } from './terrain';
 import { bridgeKeep, bridgeOpen, bridgeStrike, nearBridge, onDeck, toSU, PW, deckY, DX, DZ, QX, QZ, STOP } from './bridge';
@@ -25,6 +25,8 @@ import { PAD_HELP, Pads } from './pads';
 import { Sound } from './sound';
 import { dressMane, FACE, ITEMS, NO_WEAR, SHOP_LINE, SHOP_NAME, ShopUI, type Wear } from './wardrobe';
 import { soundMenu } from './soundmenu';
+import { Baker, ClipRecorder, loadPrefs, savePrefs, type ClipPrefs } from './clips';
+import { ClipUI } from './clipui';
 import { jostle, Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { signTex as signTexture } from './textures';
 import { useCars2 } from './models';
@@ -59,7 +61,7 @@ import { streetClock } from './traffic';
 import { Crews } from './crews';
 import { Potholes, classicPotholes, realPotholes } from './potholes';
 import { PARTNERS, REAL_WASHES, SAVE_SPOTS, roadSpot, sideToward } from './places';
-import { Explore, MAP_CATS, type MapCat } from './explore';
+import { Explore, MAP_CATS, MURALS_ON, type MapCat } from './explore';
 import { VINYL } from './explore/vinyl';
 import type { ExSave } from './explore/state';
 import { jumpRamps } from './explore/jumps';
@@ -550,6 +552,8 @@ async function boot() {
   const lineupObjs: THREE.Object3D[] = [], lineupRigs: Rig[] = [];
   if (new URLSearchParams(location.search).has('dev')) (window as unknown as { __dev: unknown }).__dev = {
     P, mane, moves, guns, handL, handR, zones: REAL_ZONES,
+    // CLIP IT: keep a clip now (why = an auto clip's reason), open the review screen
+    clip: (why = '') => clipIt(why), review: () => clipUI.review(), clipUI: () => clipUI, clipRec: () => clipRec,
     // a spot out in a street's lanes (lanes.ts), for the drive-around sweep
     inLanes: (x: number, z: number, inset = 0.4, maxK = 5) => !!realData && inLanes(realData, x, z, inset, maxK),
     freeze: (on: boolean) => { devFreeze = on; },
@@ -697,7 +701,7 @@ async function boot() {
   }
   // ---------- Memphis Radio (radio/: Jack's stations, songs/drops/ads/talk from public/radio/<id>/manifest.json)
   const radio = new Radio($('radio'));
-  let heatWas = 0, heatGoneAt = -1e9; // for "heading home after a chaotic night"
+  let heatWas = 0, heatGoneAt = -1e9, heatCooling = false; // for "heading home after a chaotic night"
   function stats() {
     const bits = explore ? [`VINYL ${explore.vinylCount}/${VINYL.length}`, `CARDS ${explore.cardCount}/50`] : [];
     if (save.bestRun) bits.push(`BEST RUN $${save.bestRun}`);
@@ -834,6 +838,48 @@ async function boot() {
   $('mapwrap').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (!paused) openMenu(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && !paused) openMenu(); });
 
+  // ---------- CLIP IT (clips.ts + clipui.ts): the last few seconds are always being recorded; keep them, trim, share
+  const clipPrefs: ClipPrefs = loadPrefs(lowSpec);
+  const clipRec = new ClipRecorder(renderer.domElement, () => Sound.tap(), lowSpec, clipPrefs.hq);
+  let clipBusy = false, clipCd = 0, autoAt = 0, autoWhy = '', autoCd = 0;
+  const clipUI = new ClipUI({
+    baker: new Baker(() => Sound.context, () => Sound.out), prefs: clipPrefs, type: clipRec.type, phone: lowSpec,
+    bps: () => clipRec.settings.bps * 1.3, keep: () => clipRec.settings.keep,
+    setPrefs: (p) => { savePrefs(p); clipRec.quality(p.hq); },
+    onOpen: () => { paused = true; Input.resetStick(); $('menu').style.display = 'none'; Sound.engine(false); Sound.siren(0); Sound.rain(0); Sound.squeal(0); radio.pause(true); },
+    onClose: () => { paused = false; Input.clearPressed(); radio.pause(false); },
+    toast: (big, small = '', ms = 2000) => toast(big, small, ms),
+  });
+  if (clipRec.ok) {
+    $('bClip').classList.add('on');
+    Input.bindButton($('bClip'), 'clip');
+  }
+  $('mClips').addEventListener('click', () => clipUI.review());
+  // keep the last few seconds: why = what happened (an auto clip), '' = the player asked
+  async function clipIt(why = '') {
+    if (!clipRec.ok || clipBusy) return;
+    if (clipRec.have < 2) { if (!why) toast('NOTHING TO CLIP YET', 'PLAY A FEW SECONDS FIRST', 1200); return; }
+    clipBusy = true;
+    const c = await clipRec.take(why).catch(() => null);
+    clipBusy = false;
+    if (c) { clipUI.kept(c); Sound.sfx('blip', 0.4, 1.4); }
+    else if (!why) toast('COULD NOT CLIP THAT', '', 1200);
+  }
+  // a big moment clips itself a couple of seconds later (so the landing, the wreck, the getaway is in it)
+  function autoClip(why: string) {
+    const now = performance.now();
+    if (!clipRec.ok || !clipPrefs.auto || clipUI.open || now < autoCd || autoAt) return;
+    autoAt = now + 2200; autoWhy = why;
+  }
+  function clipStep(now: number) {
+    clipRec.tick(paused || document.hidden || clipUI.open);
+    if (Input.consume('clip') && now > clipCd) {
+      clipCd = now + 1200;
+      if (clipUI.noteUp) clipUI.review(); else { autoAt = 0; void clipIt(); }
+    }
+    if (autoAt && now >= autoAt && !paused) { autoAt = 0; autoCd = now + 25000; void clipIt(autoWhy); }
+  }
+
   // ---------- camera
   let camYaw = P.yaw + Math.PI, camPitch = 0.28;
   const CAM_VIEWS = [{ name: 'CAMERA: NORMAL', d: 1 }, { name: 'CAMERA: FAR', d: 1.45 }, { name: 'CAMERA: CLOSE', d: 0.72 }];
@@ -883,13 +929,26 @@ async function boot() {
     if (stuntSlow()) timeScale *= 0.45;
     if (paused || mode !== 'car') Sound.squeal(0);
     if (!paused) step(devFreeze ? 0 : dt * timeScale, now);
+    if (!paused) faceStep(devFreeze ? 0 : dt * timeScale);
+    clipStep(now);
     peopleDt = paused ? 0 : dt * timeScale;
     realWorld?.stream(camera.position.x, camera.position.z, heliAlt() > 25);
-    render(now);
+    // the clip review covers the screen: no need to draw the city behind it (and it frees the phone to make the video)
+    if (!clipUI.open) render(now);
     // on a struggling phone, drop the resolution a notch once
     // a desktop that can't keep up on High steps down to Normal first
     if (gfx.high && !keepHigh && now > 12000 && fps < 30 && !paused) { gfx.set(false, false); gfxLabel(); fps = 45; toast('GRAPHICS: NORMAL', 'HIGH WAS TOO HEAVY HERE. YOU CAN TURN IT BACK ON IN THE MENU', 2600); }
     else if (quality === 1 && now > 8000 && fps < 28 && !paused) { quality = 0; renderer.setPixelRatio(Math.min(window.devicePixelRatio, lowSpec ? 1 : 1.1)); resize(); }
+  }
+
+  // ---------- Mane's face (maneface.ts): what he's going through, read off the game each frame
+  function faceStep(dt: number) {
+    mane.face!.step(dt, {
+      down: downT > 0 || dry.on, busted: bust.on, hyd, heat: heat.level, sip: sip.on, glow: maneMode > 0,
+      aim: mode === 'foot' && (aimT > 0 || aimMode), fight: fistL || fistR,
+      fall: mode !== 'car' && !P.grounded && !swimming && P.vy < -9, air: mode === 'car' && cur.air && cur.airT > 0.5,
+      cash: save.cash, shake,
+    });
   }
 
   // ---------- Unique Stunt Jumps: slow motion for the flight
@@ -1029,6 +1088,7 @@ async function boot() {
       const myY = ((mane.root.userData.standY as number | undefined) ?? 0) + P.y;
       const level = (o: THREE.Object3D, y = 0) => !REAL || Math.abs(((o.userData.standY as number | undefined) ?? myY) + y - myY) < 2.6;
       for (const c of traffic.cars) if (level(c.model.root)) pushOut(P, c.x, c.z, c.yaw, 0.42, c.model);
+      if (realTraffic) for (const t of realTraffic.trailers) if (level(t.car.model.root)) pushOutBox(P, t.x, t.z, t.yaw, t.hl, t.hw, 0.42); // an 18-wheeler's trailer
       for (const v of vehicles) if (v.model.root.visible && level(v.model.root, v.y)) pushOut(P, v.x, v.z, v.yaw, 0.42, v.model);
       for (const u of heat.units) if (level(u.model.root)) pushOut(P, u.x, u.z, u.yaw, 0.42, u.model);
       // people are solid: Mane bumps into them and slides around instead of walking through
@@ -2365,7 +2425,8 @@ async function boot() {
   }
   const hosed = { k: 0, said: 0 };
   function radioStep(dt: number, now: number) {
-    if (heatWas > 0 && heat.level === 0) heatGoneAt = now;
+    if (heatWas > 0 && heat.level === 0) { heatGoneAt = now; if (heatWas >= 2 && heatCooling && !bust.on && !dry.on) autoClip('LOST THE PATROL'); }
+    heatCooling = heat.cooling;
     heatWas = heat.level;
     const x = mode === 'car' ? cur.x : P.x, z = mode === 'car' ? cur.z : P.z;
     radio.step(dt, { zone: zoneHere(x, z), hour: streetClock.hour, rain: weather === 'rain', heat: heat.level, afterHeat: now - heatGoneAt < 60000 });
@@ -2609,7 +2670,7 @@ async function boot() {
   $('zIn').addEventListener('click', () => bigmap.setZoom(bigmap.zoom * 1.5));
   $('zOut').addEventListener('click', () => bigmap.setZoom(bigmap.zoom / 1.5));
   $('zMe').addEventListener('click', () => { const a = actorPos(); if (bigmap.zoom < 2) bigmap.zoom = 2.5; bigmap.center(a.x, a.z); bigmap.draw(); });
-  const LEGEND: [string, string, string][] = [['#fff1a8', '', 'YOU'], ['#d43a3a', 'T', "UNCLE T'S PIT"], ['#b07cff', 'S', 'SKATE JAM'], ['#5ca0ff', 'B', 'BIG BLUE'], ['#5ce1ff', 'M', 'MEMPHYS MACHINE'], ['#ffffff', '+', 'BLASTER'], ['#3a7ae0', 'W', 'CAR WASH'], ['#ff8ad8', 'F', 'FRESH FIT'], ['#3ae07a', 'H', 'HOME'], ['#9fe0ff', '$', 'FOR SALE'], ['#ff7a1a', '^', 'STUNT SPOT'], ['#ff5a1a', '!', 'CALL FOR HELP'], ['#b8e05a', '!', 'LITTERBUG'], ['#c8202a', '9', 'ENGINE 9'], ['#1c9f98', 'L', 'CITY LOOP BUS'], ['#2a6a3a', '~', 'MUD ISLAND LAUNCH'], ['#ff2a2a', '', 'PATROL'], ['#7fe6ff', 'G', 'SPLASHGATE · LOSES THE HEAT'], ['#ff3a2a', '!', 'MAYHEM'], ['#3ae0a0', 'C', 'GAMESOVER CARDS'], ['#e8c070', '', 'HISTORICAL MARKER'], ['#ff6ad5', '', 'MURAL'], ['#6a6a72', '', 'FOUND']];
+  const LEGEND: [string, string, string][] = [['#fff1a8', '', 'YOU'], ['#d43a3a', 'T', "UNCLE T'S PIT"], ['#b07cff', 'S', 'SKATE JAM'], ['#5ca0ff', 'B', 'BIG BLUE'], ['#5ce1ff', 'M', 'MEMPHYS MACHINE'], ['#ffffff', '+', 'BLASTER'], ['#3a7ae0', 'W', 'CAR WASH'], ['#ff8ad8', 'F', 'FRESH FIT'], ['#3ae07a', 'H', 'HOME'], ['#9fe0ff', '$', 'FOR SALE'], ['#ff7a1a', '^', 'STUNT SPOT'], ['#ff5a1a', '!', 'CALL FOR HELP'], ['#b8e05a', '!', 'LITTERBUG'], ['#c8202a', '9', 'ENGINE 9'], ['#1c9f98', 'L', 'CITY LOOP BUS'], ['#2a6a3a', '~', 'MUD ISLAND LAUNCH'], ['#ff2a2a', '', 'PATROL'], ['#7fe6ff', 'G', 'SPLASHGATE · LOSES THE HEAT'], ['#ff3a2a', '!', 'MAYHEM'], ['#3ae0a0', 'C', 'GAMESOVER CARDS'], ['#e8c070', '', 'HISTORICAL MARKER'], ...(MURALS_ON ? [['#ff6ad5', '', 'MURAL'] as [string, string, string]] : []), ['#6a6a72', '', 'FOUND']];
   // category toggles on the big map, saved
   function mapCats() {
     const hide = save.mapHide ?? [];
@@ -2822,6 +2883,7 @@ async function boot() {
     car.roll = tr * 0.15; car.rv = 0; car.pv = (car.pv ?? 0) + tp * 2;
     if (tilt > 2.1) {
       Sound.sfx('crash', 0.7); feelHit(1); damage(car, 30 / tough); car.v *= 0.15; car.lat *= 0.2;
+      if (car === cur) autoClip('BIG CRASH');
       toast('ON THE ROOF!', 'LAND IT WHEELS DOWN. IT ROCKS BACK ONTO ITS TIRES, BARELY.', 1800);
       return { rough: true, trick: '', pay: 0 };
     }
@@ -2862,6 +2924,7 @@ async function boot() {
     save.cash += bonus; save.earned += bonus; writeSave(save);
     toast(!REAL && save.stunts.length === RAMPS.length && first ? 'EVERY STUNT SPOT CLEARED!' : how?.trick ? `BIG AIR · ${how.trick}!` : clean ? 'BIG AIR, CLEAN LANDING!' : how?.rough ? 'BIG AIR, ROUGH LANDING' : 'BIG AIR!', `${air.toFixed(1)} S IN THE AIR · ${Math.round(dist)} M · +$${bonus}${first}`, first ? 3600 : 2400);
     Sound.sfx(first ? 'ding' : 'pickup', 0.6);
+    if (car === cur && (unique || air >= 1.2 || how?.trick)) autoClip('STUNT JUMP');
   }
 
   // ---------- living streets: siren trucks on call, Engine 9, shop clerks and street vendors, the litterbug,
@@ -4208,7 +4271,7 @@ async function boot() {
         ...((REAL ? [['UNIQUE STUNT JUMPS', `${e?.jumpCount ?? 0}/${RAMPS.length}`], ['STUNT TRIES / MISSES', `${js?.tries ?? 0} / ${js?.fails ?? 0}`], ['STUNT BESTS', `${js?.bestDist ?? 0} M · ${js?.bestHeight ?? 0} M UP · ${js?.bestAir ?? 0} S`]] : [['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`]]) as [string, string][]),
         ['RIB RUNS', String(save.runs)], ['BEST RIB RUN', `$${save.bestRun}`], ['BEST SKATE JAM', save.bestJam.toLocaleString()], ['BEST COMBO', save.bestCombo.toLocaleString()],
         ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`]]],
-      ['EDUCATION', [['AQUIFER CARDS', `${e?.cardCount ?? 0}/50`], ['KNOWLEDGE', `${Math.round(((e?.cardCount ?? 0) / 50) * 100)}%`], ['HISTORICAL MARKERS', `${e?.markerCount ?? 0}/${e?.markers.length ?? 0}`], ['MURALS SEEN', `${e?.muralCount ?? 0}/${e?.murals.length ?? 0}`]]],
+      ['EDUCATION', [['AQUIFER CARDS', `${e?.cardCount ?? 0}/50`], ['KNOWLEDGE', `${Math.round(((e?.cardCount ?? 0) / 50) * 100)}%`], ['HISTORICAL MARKERS', `${e?.markerCount ?? 0}/${e?.markers.length ?? 0}`], ...(MURALS_ON ? [['MURALS SEEN', `${e?.muralCount ?? 0}/${e?.murals.length ?? 0}`] as [string, string]] : [])]],
       ['ECONOMY', [['CASH ON HAND', `$${save.cash}`], ['CASH EARNED', `$${save.earned}`], ['TIPS PICKED UP', `$${save.tips}`], ['STUNT MONEY', `$${(money.jumps ?? 0).toLocaleString()}`], ['MAYHEM MONEY', `$${(money.mayhem ?? 0).toLocaleString()}`]]],
       ['GENERAL', [['TIME IN THE CITY', `${hh}H ${String(mm).padStart(2, '0')}M`], ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)],
         ['HIGHEST HEAT', String(save.maxHeat)], ['TIMES WRITTEN UP', String(save.writeups)], ['CAR WASHES', String(save.washes)], ['CLOTHES OWNED', `${ITEMS.filter((i) => i.price && save.closet?.includes(i.id)).length}/${ITEMS.filter((i) => i.price).length}`]]],
@@ -4226,6 +4289,7 @@ async function boot() {
   // the AQUIFER CARD ALBUM (pause menu)
   $('mCards').addEventListener('click', () => { if (explore) explore.openAlbum(); else toast('CARDS', 'THE CARD ALBUM IS ON THE REAL MAP', 1600); });
   $('mJournal').addEventListener('click', () => { if (explore) explore.openJournal(); else toast('JOURNAL', 'THE HISTORY JOURNAL IS ON THE REAL MAP', 1600); });
+  if (!MURALS_ON) $('mMurals').style.display = 'none'; // shelved until the real photos are in (murals.ts)
   $('mMurals').addEventListener('click', () => { if (explore) explore.openMurals(); else toast('MURAL MAP', 'THE MURALS ARE ON THE REAL MAP', 1600); });
 
   // ---------- the blaster wheel
@@ -5277,10 +5341,12 @@ async function boot() {
     return best;
   }
   function takeRide(c: Car) {
+    const semi = !!realTraffic?.isSemi(c); realTraffic?.unhitch(c); // an 18-wheeler off Lamar: bolted into one ride
     traffic.remove(c);
     (c.model.root.userData.rider as THREE.Object3D | undefined)?.removeFromParent(); c.model.root.userData.rider = undefined;
     const v = addVeh(c.model, c.x, c.z, c.yaw, c.model.style.name ?? FAMILY_NAMES[c.model.style.kind]); save.rides++;
     v.taken = performance.now();
+    if (semi) { v.door.position.set(c.model.width / 2 - 0.02, 2.0, SEMI_DOOR_Z); v.door.scale.set(1, 1.6, 1.2); } // the cab door, way up front
     const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
     if (c.aether) say('AETHERCAR', AETHER_RIDE[rIdx++ % AETHER_RIDE.length], () => new THREE.Vector3(v.x, 2.4, v.z), 2600);
     else if (c.spill) { c.spill = 0; c.model.root.rotation.z = 0; c.model.root.position.y = 0; } // a bike lying in the road: its rider is still picking themselves up
@@ -6076,7 +6142,10 @@ async function boot() {
       } else if (!(c.spill ?? 0)) { c.spill = 6; }
     }
     for (const c of traffic.cars) if (!plowed.has(c) && level(c.model.root)) bump(c.x, c.z, c.yaw, () => { if (hard && c.bump <= 0) { addHeat(1); if (!c.aether) say('DRIVER', RAMMED[Math.floor(Math.random() * RAMMED.length)], () => new THREE.Vector3(c.x, 2.4, c.z), 1800); } c.bump = 0.5; c.speed = 0; c.hold = Math.max(c.hold, hard ? 2.5 : 0); },
-      { mass: feelOf(c.model).mass, oyaw: c.yaw, vx: Math.sin(c.yaw) * c.speed, vz: Math.cos(c.yaw) * c.speed, shove: (dvx, dvz, w) => knockCar(c, dvx, dvz, w) });
+      { mass: feelOf(c.model).mass, oyaw: c.yaw, vx: Math.sin(c.yaw) * c.speed, vz: Math.cos(c.yaw) * c.speed, shove: (dvx, dvz, w) => knockCar(c, dvx, dvz, w) }, c.model.length);
+    // an 18-wheeler's trailer: a wall of a thing, it doesn't budge for you
+    if (realTraffic) for (const t of realTraffic.trailers) if (level(t.car.model.root)) bump(t.x, t.z, t.yaw, () => { t.car.hold = Math.max(t.car.hold, hard ? 2 : 0); },
+      { mass: 8, oyaw: t.yaw, vx: Math.sin(t.yaw) * t.car.speed, vz: Math.cos(t.yaw) * t.car.speed }, t.hl * 2);
     for (const u of heat.units) if (level(u.model.root)) bump(u.x, u.z, u.yaw, () => { if (hard && !u.leave && performance.now() > rammed) { rammed = performance.now() + 1500; addHeat(3); say('OFFICER', 'THAT\'S A CITY VEHICLE!', () => new THREE.Vector3(u.x, 2.6, u.z), 1600); }
       // a knock takes its speed once; while the two stay touching it only bleeds off (cutting it to 30% every frame of
       // contact stopped it dead, then it pulled up into you again: the pulsing on your bumper)
@@ -6134,6 +6203,7 @@ async function boot() {
       for (const c of contacts) { const vn = (wvx - (c.vx ?? 0)) * c.nx + (wvz - (c.vz ?? 0)) * c.nz; if (vn < bvn) { bvn = vn; best = c; } }
       const impact = best ? -bvn + 0.2 * Math.max(0, Math.hypot(car.v, car.lat) + bvn) : Math.hypot(car.v, car.lat);
       if (impact > 7) { Sound.sfx('crash', Math.min(0.7, impact / 30)); feelHit(Math.min(1, impact / 22), best ? best.nx : -fx, best ? best.nz : -fz); if (run.on) run.fresh = Math.max(0, run.fresh - Math.min(15, impact / 2)); }
+      if (impact > 24 && car === cur) autoClip('BIG CRASH');
       if (impact > 12) { hurt((impact - 12) * 0.8); react(car.x, car.z, null, WHOA); }
       if (impact > 6) damage(car, (impact - 6) * 2.4 / H.tough);
       if (impact > 13 && side > 0.5 && car.flat < 0 && !two && !boat && Math.random() < 0.3) flatTire(car, -1);
