@@ -34,7 +34,7 @@ for (const [name, x, z, yaw, cam] of spots) {
     const url = await page.evaluate(() => { const c = window.__mound.camera.position; window.__dev.stream(c.x, c.z); window.__dev.draw(); return window.__mound.renderer.domElement.toDataURL('image/png'); });
     (await import('node:fs')).writeFileSync(`${out}/${name}.png`, Buffer.from(url.split(',')[1], 'base64'));
   } else await page.screenshot({ path: `${out}/${name}.png`, timeout: 180000 });
-  const info = await page.evaluate(() => { const r = window.__mound.renderer?.info?.render; const o = window.__mound.scene.getObjectByName('overton-park'); return { calls: r?.calls, tris: r?.triangles, overton: o?.userData.stats }; }).catch(() => null);
+  const info = await page.evaluate(() => { const r = window.__mound.renderer?.info?.render; const o = window.__mound.scene.getObjectByName('overton-grounds'); return { calls: r?.calls, tris: r?.triangles, overton: o?.userData.stats }; }).catch(() => null);
   console.log(name, JSON.stringify(info));
 }
 await browser.close();

@@ -33,7 +33,7 @@ export interface OvertonPark { root: THREE.Group; skip: Set<number>; setNight(n:
 interface Tree { x: number; z: number; y: number; s: number; yaw: number; tint: number; key: number; under: boolean }
 
 export function buildOvertonPark(D: RealData, C: Colliders, lowSpec: boolean): OvertonPark {
-  const root = new THREE.Group(); root.name = 'overton-park';
+  const root = new THREE.Group(); root.name = 'overton-grounds';
   const skip = overtonParkIds(D);
   if (!PARK.length || !D.roads.some((r) => r.n === 'Veterans Plaza Drive')) return { root, skip, setNight() {}, update() {} };
   const R = rng(1926), shadow = !lowSpec;
