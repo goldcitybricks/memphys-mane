@@ -51,7 +51,9 @@ import { setupGraphics } from './graphics';
 import { GearUI, STASH_BACK, STASH_CASH, SCANNER_R, WATERWORKS, makeStash, makeWaterworks, stashSpots } from './gear';
 import { AMMO, BLASTERS, CARRY, FOREGRIP, WHEEL_GROUPS, Water, blasterIcons, holdInHand, makeAmmoCan, makeBlaster, makePack, type AmmoType, type WetHit } from './blasters';
 import { BAT_DUR, CHOP_DUR, ManeMoves, poseSwim, reach, relaxHand, setFist, swimSurge } from './hands';
-import { JAM_SPOT, Skater, heightAt, makeBoard, setSkateGround } from './skate';
+import { JAM_SPOT, Skater, heightAt, makeBoard, setSkateGround, type SkateEvent } from './skate';
+import { ParkJams } from './skatejam';
+import { PARKS, addEdges, addPark, edgesNear, removeEdges } from './skatespots';
 import { alongPath, giveWay, HEAT_MAX, HEAT_TITLES, Heat, nearestRoad, type Officer, type Unit } from './heat';
 import { BigMap, type MapIcon } from './bigmap';
 import { ROADS, SIDEWALK, type Road } from './layout';
@@ -562,6 +564,8 @@ async function boot() {
     // a spot out in a street's lanes (lanes.ts), for the drive-around sweep
     inLanes: (x: number, z: number, inset = 0.4, maxK = 5) => !!realData && inLanes(realData, x, z, inset, maxK),
     freeze: (on: boolean) => { devFreeze = on; },
+    // skate: tag edges / parks from a test, and every skate event since the last read (check-skate.mjs)
+    skate: { addEdges, removeEdges, addPark, PARKS, edgesNear, log: () => skateLog.splice(0) },
     // a row of people (by type) or rides (roster ids) standing in front of Mane, for look checks; [] clears it
     lineup: (items: string[], gap = 1.1, d = 4) => {
       for (const o of lineupObjs) o.removeFromParent();
@@ -656,6 +660,8 @@ async function boot() {
   const runTag = makeTag('RIB RUN', '#ff9a7a'); runTag.position.set(runMarker.position.x, 3.2, runMarker.position.z); scene.add(runTag);
   const jamMarker = makeBeam('#b07cff'); jamMarker.position.set(JAM_SPOT.x, 0, JAM_SPOT.z); scene.add(jamMarker);
   const jamTag = makeTag('SKATE JAM', '#d8b8ff'); jamTag.position.set(JAM_SPOT.x, 3.2, JAM_SPOT.z); scene.add(jamTag);
+  // the plaza is only on the old map: on the real map the skate parks hold the jams (skatejam.ts)
+  if (REAL) { jamMarker.visible = false; jamTag.visible = false; }
   const dropBeam = makeBeam('#f5c542'); dropBeam.visible = false; scene.add(dropBeam);
   // the exploration layer (Vinyl Records and the systems after it): real map only. Built further down, once the
   // home rewards it hands out are ready (see VINYL TIERS)
@@ -750,7 +756,7 @@ async function boot() {
     dropBeam.position.set(s.x, 0, s.z); dropBeam.visible = true;
     $('obj').textContent = `RIB RUN ${run.i + 1}/5: ${s.name}`;
   }
-  const IDLE_OBJ = 'RIB RUN AT UNCLE T\'S PIT · SKATE JAM AT THE FAIRGROUNDS';
+  const IDLE_OBJ = REAL ? 'RIB RUN AT UNCLE T\'S PIT · SKATE JAMS AT TOBEY AND AL TOWN' : 'RIB RUN AT UNCLE T\'S PIT · SKATE JAM AT THE FAIRGROUNDS';
   function endRun(done: boolean) {
     run.on = false; dropBeam.visible = false; $('timer').style.display = 'none';
     runMarker.visible = true; runTag.visible = true;
@@ -791,7 +797,7 @@ async function boot() {
     $('obj').textContent = 'SKATE JAM: 5,000 LOCAL · 15,000 BLUFF CITY · 30,000 LEGEND';
   }
   function endJam() {
-    jam.on = false; $('timer').style.display = 'none'; jamMarker.visible = true; jamTag.visible = true;
+    jam.on = false; $('timer').style.display = 'none'; jamMarker.visible = !REAL; jamTag.visible = !REAL;
     const pay = Math.floor(jam.score / 50); save.cash += pay; save.earned += pay;
     const best = jam.score > save.bestJam; if (best) save.bestJam = jam.score; writeSave(save); stats();
     const tier = jam.score >= 30000 ? 'LEGEND OF THE BLUFF' : jam.score >= 15000 ? 'BLUFF CITY PRO' : jam.score >= 5000 ? 'LOCAL HERO' : 'KEEP PUSHING';
@@ -799,10 +805,20 @@ async function boot() {
     Sound.sfx(jam.score >= 5000 ? 'ding' : 'whiff', 0.7);
     $('obj').textContent = IDLE_OBJ;
   }
+  // park sessions: a timed Skate Jam with goals at each skate park on the real map (skatejam.ts, parks from skatespots.ts)
+  const parks = new ParkJams({
+    scene, actor: () => { const a = mode === 'board' ? sk : P; return { x: a.x, z: a.z, y: a.y, mode }; },
+    busy: () => run.on || jam.on || !!explore?.mayhemOn || bust.on || dry.on,
+    boardOn: () => boardOn(), beam: (c) => makeBeam(c), tag: (t, c) => makeTag(t, c),
+    toast: (a, b, ms) => toast(a, b, ms), sfx: (n, v, r) => void Sound.sfx(n, v, r), jingle: (k, v) => Sound.jingle(k, v),
+    pay: (n) => { save.cash += n; save.earned += n; writeSave(save); stats(); },
+    timer: (on, big = '', small = '') => { $('timer').style.display = on ? 'block' : 'none'; if (on) { $('timerT').textContent = big; $('timerS').textContent = small; $('fresh').style.display = 'none'; } },
+    obj: (t) => { $('obj').textContent = t ?? IDLE_OBJ; },
+  });
 
   // ---------- talk lines
   const UNCLE_T = ['Smoker been goin\' since four this morning.', 'You find all them records yet? Malik say there\'s ninety-nine.', 'Orange Mound been here since 1890. Built it ourselves.', 'Bring Big Blue back without a scratch. I mean it.', 'Hydrants on every corner if your blaster run dry. Don\'t tell the city.'];
-  const MALIK = ['Records turn up under the overpasses. Look in the shade.', 'Somebody left a record out on Mud Island, by the river.', 'Check the alleys behind Beale. Musicians drop stuff back there.', 'Ninety-nine records, mane. A grand a piece.', 'Pothole found one in a parking lot. He won\'t share.', 'Skate plaza at the Fairgrounds. Hold left in the air to spin.'];
+  const MALIK = ['Records turn up under the overpasses. Look in the shade.', 'Somebody left a record out on Mud Island, by the river.', 'Check the alleys behind Beale. Musicians drop stuff back there.', 'Ninety-nine records, mane. A grand a piece.', 'Pothole found one in a parking lot. He won\'t share.', 'Skate jams at Tobey and Al Town. Fill your Mane Meter, then flip while you grab.'];
   const DODGE = ['AYE, WATCH IT!', 'MANE!', 'SLOW DOWN, CAN!', 'I SAW THAT!', 'IS THAT BIG BLUE?!', 'NOT TODAY!', 'BOY!'];
   const SOAKED = ['AYE! I JUST GOT MY HAIR DID!', 'IT\'S A HUNDRED DEGREES. THANK YOU!', 'NOT THE NEW SHOES, MANE!', 'OK... THAT FELT GOOD.', 'I\'M TELLING YOUR UNCLE!', 'STAY HYDRATED, I GUESS!', 'COLD! COLD! COLD!', 'YOU GOT JOKES, HUH?'];
   const RIDE = ['Take it, Mane! Just bring it back with gas in it.', 'You need it more than me. Go \'head!', 'Long as you don\'t touch my radio presets.', 'Mane on a mission? Say less.', 'Keys in it. I was walkin\' to get wings anyway.', 'Drive it like it\'s yours. It\'s not, but still.'];
@@ -819,8 +835,8 @@ async function boot() {
   Input.bindButton($('bSprint'), 'sprint'); Input.bindButton($('bRadio'), 'radio'); Input.bindButton($('bRadioPrev'), 'radioPrev'); Input.bindButton($('bLookL'), 'lookL'); Input.bindButton($('bLookR'), 'lookR'); Input.bindButton($('bMenu'), 'menu');
   Input.bindButton($('bFire'), 'fire'); Input.bindAim($('bFire')); Input.bindButton($('bAim'), 'aimTog'); Input.bindButton($('bShoulder'), 'shoulder'); Input.bindButton($('bSwap'), 'swap'); Input.bindButton($('bBoard'), 'board');
   const help = isTouch
-    ? 'LEFT THUMB MOVES (AND DRIVES). DRAG THE RIGHT SIDE TO LOOK. ACTION GETS IN CARS AND TALKS. FIRE SOAKS (SLIDE YOUR THUMB OFF FIRE TO SHOOT ANY WAY), AIM LOCKS ON (SWIPE FOR THE NEXT TARGET, ⇄ SWAPS SHOULDER), SWAP CHANGES BLASTERS. BOARD HOPS ON YOUR SKATEBOARD: JUMP TO OLLIE, FLIP AND GRAB IN THE AIR, LAND ON RAILS TO GRIND. OFF A STUNT RAMP: STEER SPINS THE CAR, GAS AND BRAKE FLIP IT, HAND BRAKE + STEER ROLLS IT; LAND IT WHEELS DOWN. IN A CAR, RADIO ▶ AND ◀ CHANGE STATIONS. TAP THE LITTLE MAP FOR THE CITY MAP.'
-    : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · CLICK OR F FIRE (AT THE MOUSE) · HOLD RIGHT MOUSE TO AIM AND LOCK ON (WHEEL OR FLICK FOR THE NEXT TARGET, TAB LOCK OFF/ON, X SWAP SHOULDER) · Q SWAP BLASTER, HOLD Q FOR THE WEAPON WHEEL (MOUSE WHEEL PICKS INSIDE A SLOT), 1-8 STRAIGHT TO A SLOT · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP, HOLD Q GRAB (Q ON THE GROUND = MANUAL), A/D IN THE AIR SPIN · CAR IN THE AIR: A/D SPIN, W/S FLIP, SPACE + A/D ROLL, LAND WHEELS DOWN · SHIFT RUN · R / T RADIO NEXT / PREVIOUS STATION · H HORN · RIGHT-DRAG TO LOOK (LEFT-DRAG IN A CAR) · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
+    ? 'LEFT THUMB MOVES (AND DRIVES). DRAG THE RIGHT SIDE TO LOOK. ACTION GETS IN CARS AND TALKS. FIRE SOAKS (SLIDE YOUR THUMB OFF FIRE TO SHOOT ANY WAY), AIM LOCKS ON (SWIPE FOR THE NEXT TARGET, ⇄ SWAPS SHOULDER), SWAP CHANGES BLASTERS. BOARD HOPS ON YOUR SKATEBOARD: JUMP TO OLLIE, FLIP (WITH THE STICK FOR OTHER FLIPS; TAP AGAIN FOR A DOUBLE) AND HOLD GRAB IN THE AIR, LAND ON RAILS, LEDGES AND BENCHES TO GRIND (THE STICK PICKS THE GRIND, GRAB ON THE RAIL SWITCHES), GRAB ON THE GROUND MANUALS. A FULL MANE METER: FLIP WHILE HOLDING GRAB FOR A SPECIAL. SKATE JAMS AT TOBEY SKATE PARK AND AL TOWN. OFF A STUNT RAMP: STEER SPINS THE CAR, GAS AND BRAKE FLIP IT, HAND BRAKE + STEER ROLLS IT; LAND IT WHEELS DOWN. IN A CAR, RADIO ▶ AND ◀ CHANGE STATIONS. TAP THE LITTLE MAP FOR THE CITY MAP.'
+    : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · CLICK OR F FIRE (AT THE MOUSE) · HOLD RIGHT MOUSE TO AIM AND LOCK ON (WHEEL OR FLICK FOR THE NEXT TARGET, TAB LOCK OFF/ON, X SWAP SHOULDER) · Q SWAP BLASTER, HOLD Q FOR THE WEAPON WHEEL (MOUSE WHEEL PICKS INSIDE A SLOT), 1-8 STRAIGHT TO A SLOT · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP (WASD + F FOR OTHER FLIPS, F AGAIN FOR A DOUBLE), HOLD Q GRAB (WASD PICKS IT), Q ON THE GROUND = MANUAL, A/D IN THE AIR SPIN, LAND ON A RAIL, LEDGE OR BENCH TO GRIND (WASD PICKS IT, Q SWITCHES), FULL MANE METER: HOLD Q + F = SPECIAL · CAR IN THE AIR: A/D SPIN, W/S FLIP, SPACE + A/D ROLL, LAND WHEELS DOWN · SHIFT RUN · R / T RADIO NEXT / PREVIOUS STATION · H HORN · RIGHT-DRAG TO LOOK (LEFT-DRAG IN A CAR) · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
   $('menuHelp').textContent = help; // the controls live in the pause menu; the start screen is just the art + PLAY
   // phones and Bluetooth controllers (a TV has no keyboard: a remote's OK button is the tap browsers want before sound plays)
   Pads.init(); Pads.note = (big, small = '') => toast(big, small, 2600); Pads.mode = () => (mode === 'car' && isHeli(cur) ? 'heli' : mode);
@@ -1258,7 +1274,7 @@ async function boot() {
         water.splashAt(P.x, 0.2, P.z, 8);
         toast('SPLASH!', 'BOARDS DON\'T FLOAT, MANE. SWIM FOR THE BANK.', 1800); swimSaid = now + 20000;
       }
-      $('trick').innerHTML = sk.combo.names.length ? `<b>${sk.comboValue.toLocaleString()}</b>${sk.comboText}` : '';
+      $('trick').innerHTML = parks.hud(sk); // the combo (base X multiplier) and the MANE METER
       const bal = sk.balance;
       $('bal').style.display = bal === null ? 'none' : 'block';
       if (bal !== null) ($('bal').firstElementChild as HTMLElement).style.left = (50 + Math.max(-1, Math.min(1, bal)) * 48) + '%';
@@ -1315,7 +1331,7 @@ async function boot() {
     mane.body.scale.set(1 - sq * 0.45, 1 + sq, 1 - sq * 0.45);
     dustStep(dt); hitFadeStep(dt);
     Input.consume('jump'); Input.consume('radio'); Input.consume('radioPrev'); Input.consume('horn'); Input.consume('swap'); Input.consume('board'); Input.consume('job'); Input.consume('prevW'); Input.consume('nextW');
-    if (mode !== 'board') { $('trick').innerHTML = ''; $('bal').style.display = 'none'; }
+    if (mode !== 'board') { $('trick').innerHTML = ''; $('bal').style.display = 'none'; parks.hud(null); }
     stage3cStep(dt);
     // cars sit where they were left
     for (const v of vehicles) { const hy_ = v.model.root.userData.hopY ?? 0; v.model.root.position.set(v.x, v.y + hy_ - (v.model.root.userData.low ?? 0), v.z); v.model.root.rotation.set(v.pitch, v.yaw, v.roll + hy_ * 0.12, 'YXZ'); if (v.hy) liftBody(v, dt); }
@@ -1341,8 +1357,8 @@ async function boot() {
       else if (run.time <= 0) endRun(false);
     }
     // Skate Jam
-    const inJam = Math.hypot(actor.x - JAM_SPOT.x, actor.z - JAM_SPOT.z) < 3 && mode !== 'car';
-    if (!jam.on && !run.on && inJam && !jamLatch) startJam();
+    const inJam = !REAL && Math.hypot(actor.x - JAM_SPOT.x, actor.z - JAM_SPOT.z) < 3 && mode !== 'car';
+    if (!jam.on && !run.on && !parks.on && inJam && !jamLatch) startJam();
     jamLatch = inJam;
     if (jam.on) {
       jam.time -= dt;
@@ -1350,6 +1366,7 @@ async function boot() {
       $('timerS').textContent = `SCORE ${jam.score.toLocaleString()}`;
       if (jam.time <= 0) endJam();
     }
+    parks.step(dt, now);
 
     // Vinyl Records and the rest of the exploration layer
     explore?.step(dt);
@@ -1564,7 +1581,7 @@ async function boot() {
   function thirsty() {
     const lost = Math.min(save.cash, 20); save.cash -= lost; writeSave(save);
     if (mode === 'car') exitCar(); if (mode === 'board') boardOff();
-    if (run.on) endRun(false); if (jam.on) endJam();
+    if (run.on) endRun(false); if (jam.on) endJam(); parks.end();
     // wake up at the nearest hospital, or at Uncle T's (the safehouse) when that's closer
     const home = { name: 'UNCLE T', x: world.playerSpawn.x, z: world.playerSpawn.z };
     const hs = REAL ? nearestOf([...HOSPITALS, home], P.x, P.z) : home;
@@ -2097,7 +2114,7 @@ async function boot() {
     const fine = Math.min(save.cash, 20 + heat.level * 15);
     save.cash -= fine; save.writeups++; writeSave(save);
     if (mode === 'car') exitCar(); if (mode === 'board') boardOff();
-    if (run.on) endRun(false); if (jam.on) endJam();
+    if (run.on) endRun(false); if (jam.on) endJam(); parks.end();
     for (const i of carried) ammo[i] = Math.floor(ammo[i] / 2);
     heat.clear(); showWeapon();
     // released outside the nearest station: 201 Poplar whenever you're caught Downtown
@@ -2814,7 +2831,8 @@ async function boot() {
     const show = (c: MapCat) => !REAL || !(save.mapHide ?? []).includes(c), places = show('PLACES');
     const out: MapIcon[] = [];
     if (places) out.push({ x: world.pitCounter.x, z: world.pitCounter.z, color: '#d43a3a', letter: 'T', r: 8 });
-    if (places) out.push({ x: JAM_SPOT.x, z: JAM_SPOT.z, color: '#b07cff', letter: 'S', r: 8 });
+    if (places && !REAL) out.push({ x: JAM_SPOT.x, z: JAM_SPOT.z, color: '#b07cff', letter: 'S', r: 8 });
+    if (places) for (const k of parks.icons()) out.push({ x: k.x, z: k.z, color: k.done ? '#f5c542' : '#b07cff', letter: 'S', r: 8 });
     if (places) for (const w of washes) out.push({ x: w.x, z: w.z, color: '#3a7ae0', letter: 'W', r: 7 });
     if (places) for (const b of modBays) out.push({ x: b.x, z: b.z, color: '#b040ff', letter: 'K', r: 7 });
     if (places) for (const h of homes) out.push({ x: h.door.x, z: h.door.z, color: save.owned.includes(h.id) ? '#3ae07a' : '#9fe0ff', letter: save.owned.includes(h.id) ? 'H' : '$', r: 8 });
@@ -5725,7 +5743,7 @@ async function boot() {
     board.root.visible = true; guns.forEach((g) => (g.visible = false)); pack.visible = false; charge = 0; jet = 0;
     camYaw = P.yaw + Math.PI;
     Sound.sfx('tonk', 0.4);
-    if (!jam.on) toast('ON THE BOARD', isTouch ? 'OLLIE TO JUMP · FLIP AND GRAB IN THE AIR · LAND ON A RAIL TO GRIND' : 'SPACE OLLIE · F FLIP · HOLD Q GRAB · A/D SPIN IN THE AIR · Q ON THE GROUND = MANUAL', 2600);
+    if (!jam.on) toast('ON THE BOARD', isTouch ? 'OLLIE · FLIP AND GRAB IN THE AIR (THE STICK PICKS THE TRICK) · LAND ON A RAIL TO GRIND' : 'SPACE OLLIE · F FLIP · HOLD Q GRAB · A/D SPIN · Q ON THE GROUND = MANUAL · WASD PICKS THE TRICK', 2600);
   }
   function boardOff() {
     mode = 'foot'; board.root.visible = false;
@@ -5737,15 +5755,21 @@ async function boot() {
     for (const l of [mane.legL, mane.legR, mane.armL, mane.armR]) l.rotation.set(0, 0, l.userData.rz ?? 0);
     showWeapon();
   }
+  const skateLog: { kind: string; text: string; pts?: number }[] = [];
   function skateEvent(e: { kind: string; text: string; pts?: number }) {
+    if (skateLog.length < 500) skateLog.push(e);
+    if (e.kind !== 'land') parks.event(e as SkateEvent);
     if (e.kind === 'land') {
       const pts = e.pts ?? 0;
       if (jam.on) jam.score += pts;
+      parks.event(e as SkateEvent);
       if (pts > save.bestCombo) { save.bestCombo = pts; writeSave(save); }
       if (pts >= 200) { toast(`+${pts.toLocaleString()}`, e.text, 1300); Sound.sfx(pts > 2000 ? 'ooh' : 'ding', 0.4); }
       Sound.sfx('land', 0.35);
     } else if (e.kind === 'bail') { toast('BAIL!', 'COMBO LOST. DUST IT OFF.', 1300); Sound.sfx('crash', 0.35); shake = 0.4; hurt(6); }
     else if (e.kind === 'grind') Sound.sfx('skid', 0.3, 1.4);
+    else if (e.kind === 'special') { toast(e.text, 'SPECIAL!', 1300); Sound.sfx('maneMode', 0.4); }
+    else if (e.kind === 'gap') { toast(`+${(e.pts ?? 0).toLocaleString()}`, e.text, 1300); Sound.sfx('ooh', 0.35); }
     else if (e.kind === 'bonk') Sound.sfx('tonk', 0.4);
     else if (e.kind === 'trick') { if (/FLIP|SHOVE|DRIP/.test(e.text)) Sound.sfx('spin', 0.3, 1.3); else if (/GRAB/.test(e.text)) Sound.sfx('whiff', 0.25); else if (e.text === 'MANUAL') Sound.sfx('tonk', 0.25); }
   }
@@ -7376,7 +7400,8 @@ async function boot() {
     mapG.drawImage(world.minimap, -(tx - BOUNDS.x0) * MAP_SCALE, -(tz - BOUNDS.z0) * MAP_SCALE);
     const dot = (x: number, z: number, c: string, r = 3) => { mapG.fillStyle = c; mapG.beginPath(); mapG.arc((x - tx) * MAP_SCALE, (z - tz) * MAP_SCALE, r, 0, Math.PI * 2); mapG.fill(); };
     dot(world.pitCounter.x, world.pitCounter.z, '#d43a3a', 3.5);
-    dot(JAM_SPOT.x, JAM_SPOT.z, '#b07cff', 3.5);
+    if (!REAL) dot(JAM_SPOT.x, JAM_SPOT.z, '#b07cff', 3.5);
+    for (const k of parks.icons()) dot(k.x, k.z, k.done ? '#f5c542' : '#b07cff', 3.5);
     for (const k of picks) if (k.kind === 'stand') dot(k.x, k.z, '#5ce1ff', 3); else if (k.kind === 'blaster' && !carried.includes(k.b!)) dot(k.x, k.z, '#ffffff', 2.2);
     if (mode !== 'car' || cur !== blue) dot(blue.x, blue.z, '#5ca0ff', 3);
     for (const w of washes) dot(w.x, w.z, '#3a7ae0', 3);
@@ -7422,7 +7447,7 @@ async function boot() {
   requestAnimationFrame((t) => { last = t; frame(t); });
   // a hook for testing
   (window as unknown as { __mound: unknown }).__mound = {
-    P, get car() { return cur; }, heli, skyH: SKY_H, run, jam, get explore() { return explore; }, sk, vehicles, traffic, ammo, picks, save, get carried() { return carried; }, get wpn() { return wpn; }, get hyd() { return hyd; }, set hyd(v: number) { hyd = v; }, get wheelOpen() { return wheelOpen; }, get mode() { return mode; },
+    P, get car() { return cur; }, heli, skyH: SKY_H, run, jam, parks, get explore() { return explore; }, sk, vehicles, traffic, ammo, picks, save, get carried() { return carried; }, get wpn() { return wpn; }, get hyd() { return hyd; }, set hyd(v: number) { hyd = v; }, get wheelOpen() { return wheelOpen; }, get mode() { return mode; },
     give: (b: number) => { if (!carried.includes(b)) carried.push(b); ammo[b] = BLASTERS[b].max; equip(b, false); },
     gear: { shops: wworks.map((w) => ({ id: w.id, x: Math.round(w.x), z: Math.round(w.z), fx: w.fx, fz: w.fz, yaw: w.yaw })), stashes: stashes.map((s) => ({ id: s.id, zone: s.zone, x: s.x, z: s.z, gun: s.gun })), open: (i = 0) => openGear(wworks[i]), get wheel() { return { open: wheelOpen, sel: wheelSel, pick: [...slotPick] }; }, openWheel: () => openWheel(), closeWheel: (apply = true) => closeWheel(apply), sel: (i: number) => { wheelSel = i; renderWheel(); }, cycle: (d: number) => slotCycle(d), get booms() { return booms; }, get drops() { return water.drops.length; } },
     get thrown() { return thrown.length; }, get dropped() { return dropped.length; }, get scope() { return scope; }, get lock() { return lockOn; },
