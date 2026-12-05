@@ -15,7 +15,7 @@ import { VINYL, VINYL_TIERS, VinylField } from './vinyl';
 import { CARDS, CARD_ECON, CARD_ENTRIES, CardField, KNOW_TIERS, MERCHANTS, RARITIES, cardNo, emptyBook, knowledge, rankOf, restock, type CardBook, type Merchant } from './cards';
 import { RARITY } from './cardfacts';
 import { CardUI } from './ui';
-import { HERO_MARKERS, JournalUI, MARKERS, MARKER_CASH, MarkerField } from './markers';
+import { HERO_MARKERS, PLACED_MARKERS, JournalUI, MARKERS, MARKER_CASH, MarkerField } from './markers';
 import { MURALS, MURALS_ON, MURAL_ALL, MURAL_CASH, MuralField, MuralUI } from './murals';
 export { MURALS_ON } from './murals';
 import { BoltField, LIVE, MAYHEM, MAYHEM_ALL, MAYHEM_ENTRIES, MAYHEM_STEP, emptyMayhemStats, type MayhemStats } from './mayhem';
@@ -122,6 +122,8 @@ export class Explore {
       // one a landmark models itself (the Dr. King slab at the Lorraine) stands where the landmark put it
       const hero = HERO_MARKERS[e.meta!.db as number];
       if (hero) return { ...e, x: hero.x, z: hero.z, i, y: 0, yaw: hero.yaw };
+      const placed = PLACED_MARKERS[e.meta!.db as number];
+      if (placed) return { ...e, x: placed.x, z: placed.z, i, y: 0, yaw: placed.yaw };
       const w = this.onWalk(e.x, e.z);
       if (w.curbed) this.curbed.add(e.id);
       return { ...e, x: w.x, z: w.z, i, y: 0, yaw: w.yaw };
