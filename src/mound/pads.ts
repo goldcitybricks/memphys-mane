@@ -25,7 +25,7 @@ const CAR: Table = [
   ...SHARED, [B.O, ['fire']], [B.R1, ['brake']],
   [B.L2, ['lookL']], [B.R2, ['lookR']], [B.L3, ['horn']], [B.R3, ['job']],
 ];
-export const PAD_HELP = 'ON FOOT: STICK OR D-PAD MOVE · X SPRINT · SQUARE JUMP · CIRCLE FIRE · TRIANGLE GET IN, TALK · R1 SKATEBOARD · L1 HOLD TO AIM AND LOCK ON (TAP TO CENTER CAMERA, FLICK RIGHT STICK FOR NEXT TARGET, R3 SWAPS SHOULDER) · L2/R2 PREVIOUS/NEXT BLASTER (GRAB ON THE BOARD) · R3 LOOK BEHIND. IN A CAR: X GAS · SQUARE BRAKE/REVERSE · TRIANGLE GET OUT · CIRCLE DRIVE-BY · R1 HANDBRAKE · L1 NEXT STATION (HOLD L1 + D-PAD LEFT/RIGHT FOR PREVIOUS/NEXT) · L2/R2 LOOK LEFT/RIGHT · L3 HORN · R3 START THE RIDE\'S JOB. IN THE SKYMANE: X CLIMB · SQUARE DESCEND · STICK TILTS AND TURNS. SELECT CAMERA (HOLD SELECT: CLIP IT) · START PAUSE AND MAP · RIGHT STICK LOOKS AROUND';
+export const PAD_HELP = 'ON FOOT: STICK OR D-PAD MOVE · X SPRINT · SQUARE JUMP · CIRCLE FIRE · TRIANGLE GET IN, TALK · R1 SKATEBOARD · L1 HOLD TO AIM AND LOCK ON (TAP TO CENTER CAMERA, FLICK RIGHT STICK FOR NEXT TARGET, R3 SWAPS SHOULDER) · L2/R2 PREVIOUS/NEXT BLASTER (GRAB ON THE BOARD) · R3 LOOK BEHIND. IN A CAR: X GAS · SQUARE BRAKE/REVERSE · TRIANGLE GET OUT · CIRCLE DRIVE-BY · R1 HANDBRAKE · L1 NEXT STATION (HOLD L1 + D-PAD LEFT/RIGHT FOR PREVIOUS/NEXT) · L2/R2 LOOK LEFT/RIGHT · L3 HORN · R3 START THE RIDE\'S JOB. IN THE SKYMANE: X CLIMB · SQUARE DESCEND · STICK TILTS AND TURNS. SELECT CAMERA (IN A CAR IT STEPS ON TO THE CINEMATIC CAMERA; HOLD SELECT: CLIP IT) · L1 + UP WATCHES AN INSTANT REPLAY WHEN ONE IS OFFERED · START PAUSE AND MAP · RIGHT STICK LOOKS AROUND';
 
 const DEAD = 0.18;
 const dz = (v: number) => (Math.abs(v) < DEAD ? 0 : (v - Math.sign(v) * DEAD) / (1 - DEAD));
@@ -94,6 +94,7 @@ class PadsImpl {
         const tap = (x: Btn) => { Input.press(x); Input.release(x); this.l1.used = true; };
         if (edge & (1 << B.LEFT)) tap('radioPrev');
         if (edge & (1 << B.RIGHT)) tap('radio');
+        if (edge & (1 << B.UP)) tap('replay'); // the INSTANT REPLAY offer (cinema.ts)
         rdx = 0; rdy = 0;
       } else if (this.l1.held) { if (!this.l1.used && car) { Input.press('radio'); Input.release('radio'); } this.l1.held = false; }
       if (live & (1 << B.SELECT)) { this.sel.t += dt; if (this.sel.t >= 0.55 && !this.sel.used) { this.sel.used = true; Input.press('clip'); Input.release('clip'); } }

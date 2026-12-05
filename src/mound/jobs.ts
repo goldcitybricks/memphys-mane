@@ -4,7 +4,7 @@
 //   VIGILANTE   any patrol car: a paper-tag speeder runs, ram it or soak it till it gives up.
 //   WATER RUN   Big Blue (or a delivery van / box truck): cases of MEMPHYS Water to doors across town; crashes break bottles.
 //   STREET RACE the checkered beams: stop in one in any car, three rivals, checkpoints along real streets.
-// Start: G on a keyboard, R3 on a pad, the JOB button on a phone; the sirens in Medic One, Engine 9 or a patrol car
+// Start: N on a keyboard, R3 on a pad, the JOB button on a phone; the sirens in Medic One, Engine 9 or a patrol car
 // start that one too. The same button quits. Out of the ride for ten seconds and the job's over.
 // Everything lives here; main.ts passes a JobHost and calls step / wet / key / sirens / icons.
 import * as THREE from 'three';
@@ -154,8 +154,8 @@ export class Jobs {
   }
   hint(c: JobCar): string {
     const k = this.kindFor(c);
-    return k === 'medic' ? 'SIRENS ON (OR G / R3 / JOB) FOR PARAMEDIC CALLS' : k === 'fire' ? 'SIRENS ON (OR G / R3 / JOB) FOR FIRE CALLS. HOLD FIRE FOR THE CANNON'
-      : k === 'vigil' ? 'G / R3 / JOB FOR VIGILANTE: RUN DOWN THE PAPER-TAG SPEEDERS' : k === 'deliver' ? 'G / R3 / JOB FOR A MEMPHYS WATER RUN' : '';
+    return k === 'medic' ? 'SIRENS ON (OR N / R3 / JOB) FOR PARAMEDIC CALLS' : k === 'fire' ? 'SIRENS ON (OR N / R3 / JOB) FOR FIRE CALLS. HOLD FIRE FOR THE CANNON'
+      : k === 'vigil' ? 'N / R3 / JOB FOR VIGILANTE: RUN DOWN THE PAPER-TAG SPEEDERS' : k === 'deliver' ? 'N / R3 / JOB FOR A MEMPHYS WATER RUN' : '';
   }
   get on() { return this.kind !== null; }
 
@@ -519,7 +519,7 @@ export class Jobs {
       if (this.stopI >= this.stops.length) {
         const bonus = this.cargo >= 90 ? 75 : 0;
         this.payOut(bonus); this.h.save.runs++; this.h.write();
-        this.end('RUN COMPLETE', `${this.stops.length} ORDERS · $${this.cash} EARNED${bonus ? ' · +$75 NOT A BOTTLE BROKEN' : ''} · G / R3 / JOB FOR ANOTHER`);
+        this.end('RUN COMPLETE', `${this.stops.length} ORDERS · $${this.cash} EARNED${bonus ? ' · +$75 NOT A BOTTLE BROKEN' : ''} · N / R3 / JOB FOR ANOTHER`);
         return;
       }
       const n = this.stops[this.stopI]; n.beam.visible = n.tag.visible = n.rig.root.visible = true;
