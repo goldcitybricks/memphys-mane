@@ -1,10 +1,10 @@
-// The MEMPHYS roster: 62 vehicle slots in 12 categories (Jack's list, 2026-11-29). Every slot has an original
+// The MEMPHYS roster: 64 vehicle slots in 12 categories (Jack's list, 2026-11-29). Every slot has an original
 // MEMPHYS name, its own look, a job (how it drives, or what it does) and the places and hours it turns up.
 // The slots fill in stage by stage: `built` ones are in the game, the rest are planned and stay out of the streets.
 // Shared bases are fine (Backbeat → Backbeat Six), but each variant gets one difference you can see or feel.
 import * as THREE from 'three';
 import { makeCar, optimizeCar, type CarModel, type CarStyle } from './models';
-import { rng, signTex } from './textures';
+import { canvasTex, rng, signTex } from './textures';
 
 export type Cat = 'SPORTS' | 'SUV' | 'VAN' | 'COMPACT' | 'SEDAN' | 'INDUSTRIAL' | 'SERVICE' | 'MISC' | 'EMERGENCY' | 'BOAT' | 'CREW' | 'AIR';
 export const CAT_NAMES: Record<Cat, string> = {
@@ -29,6 +29,7 @@ export interface Spec {
   hidden?: boolean; // a technical slot: never in traffic or on the RIDES list
   ride?: boolean; // false for the ones you can't drive (background aircraft, the wrecked plane)
   make?: (style: CarStyle, seed: number) => CarModel; // the model, when it's more than its base with a coat of paint
+  reckless?: boolean; // the paper-tag cars: the wildest drivers in traffic (realtraffic.ts)
 }
 
 // ---------- the models
@@ -51,6 +52,106 @@ function mismatchedCaps(c: CarModel, seed: number) {
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.3, 14).rotateZ(Math.PI / 2), caps[order[i % 4]]);
     w.add(cap);
   });
+}
+
+// ---------- the paper-tag cars (Jack, 2026-12-05): a mid-size sedan and a sport coupe, both on paper drive-out
+// tags, the craziest drivers in the city (realtraffic.ts reads `reckless`). Original names, no maker's marks, and
+// the tag text is made up (never a real plate)
+const tagMs: THREE.MeshStandardMaterial[] = [];
+function paperTagMat(seed: number) {
+  if (!tagMs.length) {
+    const R = rng(7331), L = 'ABCDEFGHJKLMNPRSTVWXYZ', N = '0123456789';
+    const pick = (s: string) => s[Math.floor(R() * s.length)];
+    const tops = ['TEMPORARY TAG', 'TEMPORARY TAG', 'BUY HERE PAY HERE', 'TEMP OPERATING PERMIT'];
+    for (let i = 0; i < 6; i++) {
+      // a printed paper sheet behind a plastic sleeve: a dealer line, the number, an expiry date long gone
+      const code = `${pick(L)}${pick(N)}${pick(L)}${pick(L)}${pick(N)}${pick(N)}${pick(L)}`;
+      const mo = 1 + Math.floor(R() * 12), dy = 1 + Math.floor(R() * 28), yr = 2019 + Math.floor(R() * 6);
+      const t = canvasTex(256, 128, (g) => {
+        g.fillStyle = i % 3 === 2 ? '#efe6c8' : '#f6f4ec'; g.fillRect(0, 0, 256, 128); // some sun-yellowed
+        g.fillStyle = '#9aa0a8'; g.fillRect(14, 12, 40, 18); // the barcode block
+        g.fillStyle = '#2a2a30'; for (let k = 0; k < 14; k++) g.fillRect(16 + k * 2.7, 14, 1.4, 14);
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.font = 'bold 13px Arial, sans-serif'; g.fillStyle = '#3a3a44'; g.fillText(tops[i % tops.length], 150, 22);
+        g.font = 'bold 50px "Arial Narrow", Arial, sans-serif'; g.fillStyle = '#16161c'; g.fillText(code, 128, 68);
+        g.font = 'bold 13px Arial, sans-serif'; g.fillStyle = '#7a1a1a';
+        g.fillText(`EXPIRES ${String(mo).padStart(2, '0')}-${String(dy).padStart(2, '0')}-${yr}`, 150, 108);
+        g.fillStyle = '#9aa0a8'; g.fillRect(14, 100, 50, 14);
+        g.strokeStyle = '#b8bcc4'; g.lineWidth = 3; g.strokeRect(1.5, 1.5, 253, 125);
+      });
+      tagMs.push(new THREE.MeshStandardMaterial({ map: t, roughness: 0.85 }));
+    }
+  }
+  return tagMs[seed % tagMs.length];
+}
+// the paper tag goes where the back plate was; drive-out cars have no front plate at all
+function paperTags(c: CarModel, seed: number) {
+  const plates: THREE.Mesh[] = [];
+  c.root.traverse((o) => { const m = o as THREE.Mesh, p = (m.geometry as THREE.PlaneGeometry | undefined)?.parameters; if (m.isMesh && p && p.width === 0.31 && p.height === 0.155) plates.push(m); });
+  let back = false;
+  for (const m of plates) {
+    if (Math.abs(Math.abs(m.rotation.y) - Math.PI) < 0.01) { m.material = paperTagMat(seed); m.scale.set(1.08, 1.12, 1); m.position.y += 0.01; back = true; }
+    else m.removeFromParent();
+  }
+  // (?oldcars bodies have no plates: hang one on the tail)
+  if (!back) { const t = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.17), paperTagMat(seed)); t.rotation.y = Math.PI; t.position.set(0, 0.6, -c.length / 2 - 0.115); c.root.add(t); }
+}
+// a mesh placed in the car's own frame, hung on one of its parts if it has it (so it swings with that door or lid)
+function onPart(c: CarModel, m: THREE.Object3D, part?: THREE.Object3D) {
+  if (part) { c.root.updateMatrixWorld(true); part.worldToLocal(m.position); part.add(m); } else c.root.add(m);
+}
+// the rear glass wrapped in plastic sheeting and red tape after somebody smashed it out (Jack's photo)
+function taped(c: CarModel, P: { belt: number; roof: number; cabin: [number, number, number, number] }) {
+  const [z0, z1] = [P.cabin[0], P.cabin[1]], dz = z1 - z0, dy = P.roof - P.belt, len = Math.hypot(dz, dy);
+  const g = new THREE.Group(); g.position.set(0, (P.belt + P.roof) / 2 + 0.05, (z0 + z1) / 2 - 0.02); g.rotation.x = Math.atan2(dz, dy); // local +y runs up the glass
+  const sheet = new THREE.MeshStandardMaterial({ color: '#e8eef2', transparent: true, opacity: 0.62, roughness: 0.25, metalness: 0.05, side: THREE.DoubleSide, depthWrite: false });
+  // two crinkled layers, a little off each other, running up onto the roof
+  for (const [w, h, y, r] of [[1.36, len + 0.2, 0.05, 0.03], [1.2, len * 0.7, -0.12, -0.05]] as const) {
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(w, h), sheet); s.position.set(0, y, 0.004); s.rotation.z = r; g.add(s);
+  }
+  const tape = lam('#c8202a', { roughness: 0.5 });
+  for (const y of [-len / 2 + 0.06, -0.1, 0.18, len / 2 + 0.04]) g.add(box(1.42, 0.05, 0.008, tape, 0, y, 0.01));
+  for (const x of [-0.66, 0.66]) g.add(box(0.05, len + 0.15, 0.008, tape, x, 0, 0.01));
+  const d = box(1.2, 0.045, 0.008, tape, 0, 0, 0.012); d.rotation.z = 0.5; g.add(d);
+  c.root.add(g);
+}
+// beat up: the rear bumper hanging off one corner, a junkyard door in another color, a hubcap gone
+function beatUp(c: CarModel, style: CarStyle, seed: number, door: boolean) {
+  const b = c.parts?.bumperR;
+  if (b?.children[0]) { const m = b.children[0]; m.rotation.set(-0.08, 0, (seed % 2 ? 1 : -1) * 0.07); m.position.y -= 0.05; }
+  else c.root.add(box(c.width * 0.8, 0.14, 0.06, lam('#2a2a2e', { roughness: 0.8 }), 0.06, 0.3, -c.length / 2 - 0.05));
+  if (door) {
+    const col = ['#9aa0a8', '#4a4a50', '#e8e8ea', '#7a2a2a', '#2a3a5a'].find((k) => k !== style.body)!;
+    const p = box(0.025, 0.36, 0.98, lam(col, { metalness: 0.3, roughness: 0.45 }), -(c.width / 2 + 0.006), 0.68, 0.6);
+    onPart(c, p, c.parts?.doorR);
+  }
+}
+// ALTERCATION: the paper-tag mid-size sedan. Long, smooth, a fastback-ish rear glass over a short deck, a wide
+// chrome bar across the grille and the trunk. About a third come beat up, a few with the back glass taped over
+function makeAltercation(style: CarStyle, seed: number) {
+  const prof = { L: 4.86, W: 1.83, base: 0.31, belt: 0.98, hood: [0.9, 0.86] as [number, number], cabin: [-1.6, -0.95, 0.35, 1.38] as [number, number, number, number], roof: 1.46, trunk: 1.0 };
+  const c = makeCar({ ...style, kind: 'sedan', prof, wheel: 0.35 });
+  const chrome = lam('#e0e0e8', { metalness: 1, roughness: 0.18 });
+  // the chrome bar sweeping across the grille (its own shape, no badge) and the one across the trunk lid
+  for (const sx of [-1, 1]) { const v = box(0.42, 0.03, 0.03, chrome, sx * 0.2, 0.74, c.length / 2 + 0.03); v.rotation.z = sx * 0.16; c.root.add(v); }
+  onPart(c, box(1.0, 0.035, 0.03, chrome, 0, 0.86, -c.length / 2 + 0.02), c.parts?.trunk);
+  paperTags(c, seed);
+  if (seed % 3 === 0) beatUp(c, style, seed, seed % 2 === 0);
+  if (seed % 5 === 1) taped(c, prof);
+  return optimizeCar(c);
+}
+// BOUNDLESS GT: the paper-tag sport coupe. A long hood, a roof that swoops down to a short deck with a lip spoiler,
+// twin exhausts, dark aftermarket wheels on most. Loud and always in a hurry
+function makeBoundless(style: CarStyle, seed: number) {
+  const c = makeCar({ ...style, kind: 'coupe', prof: { L: 4.66, W: 1.82, base: 0.27, belt: 0.9, hood: [0.84, 0.8], cabin: [-1.25, -0.6, 0.05, 1.05], roof: 1.36, trunk: 0.93 }, wheel: 0.37 });
+  const paint = lam(style.body, { metalness: 0.45, roughness: 0.28 }), dark = lam('#141418', { metalness: 0.6, roughness: 0.35 });
+  onPart(c, box(1.3, 0.045, 0.14, paint, 0, 0.97, -c.length / 2 + 0.2), c.parts?.trunk); // the lip spoiler
+  const ex = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.12, 10).rotateX(Math.PI / 2), lam('#e0e0e8', { metalness: 1, roughness: 0.18 }));
+  ex.position.set(c.width * 0.3, 0.32, -c.length / 2 + 0.02); c.root.add(ex);
+  if (seed % 4 !== 3) for (const w of c.wheels) w.add(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.27, 12).rotateZ(Math.PI / 2), dark));
+  paperTags(c, seed + 3);
+  if (seed % 4 === 0) beatUp(c, style, seed, false);
+  return optimizeCar(c);
 }
 
 // TURNKEY: the cheap little economy car. Short, narrow, tall glass, mismatched hubcaps, often a paper DRIVE OUT tag
@@ -793,6 +894,11 @@ export const ROSTER: Spec[] = [
   S('turnkey-afterhours', 'TURNKEY AFTERHOURS', 'COMPACT', 'sedan', ['#4a4a50'], 'DRIVES LIKE A TURNKEY. THE TRUNK IS FULL OF MEMPHYS WATER CASES', { top: 24, accel: 9, turn: 1.15, grip: 1.0, tough: 0.8 }, { built: true, make: makeAfterhours, where: { traffic: 0 } }),
   S('backbeat', 'BACKBEAT', 'COMPACT', 'coupe', ['#7a3a1a', '#1a3a2a', '#c8a020', '#26262c', '#8a1a1a', '#2a3a6a'], 'REAR-DRIVE MUSCLE. PUSH IT AND THE TAIL COMES AROUND', { top: 32, accel: 13, turn: 1.1, grip: 0.74, tough: 1.1, loose: 0.55 },
     { built: true, make: makeBackbeat, where: { traffic: 1.3, parked: 1.2, zones: { 'OVERTON SQUARE': 1.6, 'BEALE STREET': 1.4 }, night: 2.6, late: 3.2 } }),
+  // the paper-tag pair · 2 (one SEDAN, one COMPACT): drive-out tags, no fear. Modest numbers everywhere (realtraffic.ts caps how many are out)
+  S('altercation', 'ALTERCATION', 'SEDAN', 'sedan', ['#b8bcc4', '#8a1a22', '#5a5e66', '#f0f0ee', '#1a1a22', '#2a3a5a'], 'PAPER-TAG SEDAN. DRIVE-OUT TAG, NO BLINKERS, NO FEAR', { top: 30, accel: 11, turn: 1.1, grip: 0.95, tough: 0.85 },
+    { built: true, reckless: true, make: makeAltercation, where: { traffic: 1.8, parked: 0.6, night: 1.4 } }),
+  S('boundless-gt', 'BOUNDLESS GT', 'COMPACT', 'coupe', ['#8a1a22', '#1a1a22', '#f0f0ee', '#b8bcc4', '#3a3e46'], 'PAPER-TAG SPORT COUPE. LOUD, LOW, ALWAYS LATE FOR SOMETHING', { top: 34, accel: 13.5, turn: 1.12, grip: 0.86, tough: 0.85, loose: 0.35 },
+    { built: true, reckless: true, make: makeBoundless, where: { traffic: 1.1, parked: 0.4, night: 1.8, late: 2.2 } }),
   // Sedans, wagons and limos · 4
   S('gateway', 'GATEWAY', 'SEDAN', 'sedan', ['#b8b8c0', '#f0f0ee', '#2a3a5a', '#c8b898', '#5a5a62', '#6a2a2a', '#2a2a30'], 'THE EVERYDAY SEDAN. PREDICTABLE, EVERYWHERE', { top: 27, accel: 10, turn: 1.0, grip: 1.05, tough: 1.0 },
     { built: true, make: makeGateway, where: { traffic: 4, parked: 3, zones: { DOWNTOWN: 1.3, 'MEDICAL DISTRICT': 1.5, CROSSTOWN: 1.3 } } }),
