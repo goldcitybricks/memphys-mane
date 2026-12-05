@@ -1,8 +1,9 @@
 // Memphis Radio: the car radio in the open world. One <audio> element streams one file at a time (preload none, so a
 // phone never holds a whole station in memory), routed through the game's master volume. Each station plays from its
 // manifest (public/radio/<id>/manifest.json): songs, DJ drops between them, station IDs on tune-in, ad breaks, and on
-// the talk stations talk segments. Anything with text but no recording yet is read by the browser's voice
-// (RADIO.placeholderVoice). WEVL live is
+// the talk stations talk segments. Every scripted line plays in this order: `file` (a real recording, the per-line
+// override), `tts` (the pre-rendered neural voice from tools/radio/voices.py), then the browser's live voice
+// (RADIO.placeholderVoice) only if neither loads. The brand bible's ads come rendered in _shared/spots.json. WEVL live is
 // behind RADIO.wevl (off until WEVL says yes). How to add content: docs/radio.md.
 // A song's file can also be a full https:// link (Jack's CDN). Those load with CORS so they go through the master
 // volume like the rest; if the host doesn't allow that, the song plays on a plain second element instead (`bare`).
@@ -14,8 +15,9 @@ declare const __BUILD__: string;
 
 // one thing the station can play
 export interface Item {
-  file?: string; // relative to the station's folder (or ../../assets/... for a game track), or a full https:// link
-  text?: string; // what it says: read aloud while there's no recording (and shown for talk)
+  file?: string; // a real recording (wins over tts); relative to the station's folder (or ../../assets/... for a game track), or a full https:// link
+  tts?: string; // the rendered stand-in voice (tools/radio/voices.py writes it), relative to the station's folder
+  text?: string; // what it says: read aloud live only if neither file nor tts plays (and shown for talk)
   artist?: string; title?: string;
   tags?: string[]; // only plays when these hold: night, day, morning, rain, wanted, chase, sunday, afterheat, zone:BEALE STREET
   placeholder?: boolean; // a stand-in until the real song comes in (shown as such)
@@ -45,7 +47,7 @@ function holds(tags: string[] | undefined, w: RadioWorld) {
   return true;
 }
 
-// the brand bible's radio spots, as placeholder ads until recorded ones come in
+// the brand bible's radio spots, as live-voice ads if spots.json (their rendered voices) can't load
 const BIBLE_ADS: Item[] = Object.values(BIBLE).filter((b) => b.radio).map((b) => ({ title: b.name, text: b.radio.replace(/^\[[^\]]*\]\s*/, '').replace(/[“”"]/g, '') }));
 
 class Chan {
@@ -57,7 +59,7 @@ class Chan {
 
 export class Radio {
   private chans = new Map<string, Chan>();
-  private shared: Promise<Manifest> | null = null;
+  private shared: Promise<{ ads: Item[]; spots: Item[] }> | null = null;
   private el = new Audio();
   private bare = new Audio(); // a remote song whose host doesn't send CORS: plays here, outside Web Audio
   private live: HTMLAudioElement | null = null;
@@ -151,7 +153,7 @@ export class Radio {
       const base = new URL(`radio/${c.st.id}/manifest.json?v=${__BUILD__}`, location.href).href;
       c.man = fetch(base).then((r) => (r.ok ? r.json() : {})).catch(() => ({})).then((m: Manifest) => {
         // file paths are relative to the station's folder
-        const fix = (l?: Item[]) => (l ?? []).filter((x) => x && (x.file || x.text)).map((x) => ({ ...x, file: x.file ? new URL(x.file, base).href : undefined }));
+        const fix = (l?: Item[]) => fixList(l, base);
         // placeholder songs bow out once the station has 3 real ones
         let songs = fix(m.songs);
         if (songs.filter((x) => !x.placeholder).length >= 3) songs = songs.filter((x) => !x.placeholder);
@@ -164,8 +166,9 @@ export class Radio {
   }
   private sharedAds() {
     if (!this.shared) {
-      const base = new URL(`radio/_shared/manifest.json?v=${__BUILD__}`, location.href).href;
-      this.shared = fetch(base).then((r) => (r.ok ? r.json() : {})).catch(() => ({})).then((m: Manifest) => ({ ads: (m.ads ?? []).filter((x) => x && (x.file || x.text)).map((x) => ({ ...x, file: x.file ? new URL(x.file, base).href : undefined })) }));
+      const get = (f: string) => { const base = new URL(`radio/_shared/${f}?v=${__BUILD__}`, location.href).href; return fetch(base).then((r) => (r.ok ? r.json() : {})).catch(() => ({})).then((m: Manifest) => fixList(m.ads, base)); };
+      // the brand bible's spots: rendered (spots.json), or read live from the bible if that file is missing
+      this.shared = Promise.all([get('manifest.json'), get('spots.json')]).then(([ads, spots]) => ({ ads, spots: spots.length ? spots : BIBLE_ADS }));
     }
     return this.shared;
   }
@@ -203,17 +206,17 @@ export class Radio {
     } else if (this.cur?.kind === 'ad' && c.sinceAd < 0) { kind = 'ad'; c.sinceAd++; }
     else if (this.cur?.kind === 'ad') { kind = Math.random() < 0.6 ? 'id' : main; c.sinceAd = 0; }
     else kind = main;
-    let item = this.pick(c, kind, kind === 'ad' ? [...m.ads!, ...sh.ads!, ...(RADIO.placeholderVoice ? BIBLE_ADS : [])] : m[kind === 'song' ? 'songs' : kind === 'id' ? 'ids' : kind === 'drop' ? 'drops' : 'talk']!);
+    let item = this.pick(c, kind, kind === 'ad' ? [...m.ads!, ...sh.ads, ...sh.spots] : m[kind === 'song' ? 'songs' : kind === 'id' ? 'ids' : kind === 'drop' ? 'drops' : 'talk']!);
     // nothing of that kind yet: a generated station ID, or straight to the main thing
     if (!item && kind === 'id') item = { text: `${st.name.toLowerCase()}, ${st.freq}. ${st.kind === 'music' ? `with ${hostName(st).toLowerCase()}.` : ''}` };
     if (!item && kind !== main) { kind = main; item = this.pick(c, main, main === 'song' ? m.songs! : m.talk!); }
     c.joined = true;
     if (kind === main) c.sinceAd++;
     if (!item) { this.cur = null; this.render(); this.q('.rt').textContent = 'NOTHING ON THIS STATION YET'; return; }
-    this.play({ kind, item, url: item.file ?? '' }, tok, tuneIn && kind === 'song');
+    this.play({ kind, item, url: item.file ?? item.tts ?? '' }, tok, tuneIn && kind === 'song');
   }
   private pick(c: Chan, kind: Kind, list: Item[]): Item | null {
-    const ok = list.map((x, i) => [x, i] as const).filter(([x]) => holds(x.tags, this.world) && (x.file || RADIO.placeholderVoice));
+    const ok = list.map((x, i) => [x, i] as const).filter(([x]) => holds(x.tags, this.world) && (x.file || x.tts || RADIO.placeholderVoice));
     if (!ok.length) return null;
     if (kind === 'song') {
       for (let n = 0; n < c.order.length; n++) {
@@ -253,7 +256,9 @@ export class Radio {
       el.src = seg.url;
       // tuning in lands mid-song, like a real station
       if (joinMid) el.addEventListener('loadedmetadata', () => { if (tok === this.token && isFinite(el.duration) && el.duration > 40) el.currentTime = el.duration * Math.random() * 0.55; }, { once: true });
-      void el.play().then(() => { this.fails = 0; }).catch(() => { if (tok === this.token) this.failed(onBare); });
+      // (a play() cut short because the segment already moved on to its fallback is not a new failure)
+      const url = seg.url;
+      void el.play().then(() => { this.fails = 0; }).catch(() => { if (tok === this.token && seg.url === url && this.cur === seg) this.failed(onBare); });
     } else this.say(seg.item.text ?? '', tok);
   }
   private failed(bare: boolean) {
@@ -263,7 +268,9 @@ export class Radio {
     if (!!seg.bare !== bare) return; // a late error from the element this song already left
     // a remote song refused with CORS: play it on the plain element (outside Web Audio)
     if (!bare && crossOrigin(seg.url) && !seg.url.startsWith('blob:')) { noCors.add(hostOf(seg.url)); seg.bare = true; this.play(seg, this.token, false); return; }
-    // a file that isn't there yet but has words: read them
+    // a real recording that won't load: its rendered voice
+    if (seg.item.tts && seg.url !== seg.item.tts) { seg.url = seg.item.tts; seg.bare = false; this.play(seg, this.token, false); return; }
+    // nothing plays but it has words: read them live
     if (seg?.url && seg.item.text && RADIO.placeholderVoice) { seg.url = ''; this.say(seg.item.text, this.token); return; }
     if (++this.fails > 6) { this.q('.rt').textContent = 'NO SIGNAL'; this.reveal(2400); return; }
     setTimeout(() => this.advance(), 400);
@@ -315,4 +322,7 @@ export class Radio {
     this.hideT = window.setTimeout(() => this.card.classList.remove('on'), ms);
   }
 }
+// a manifest list with its paths made absolute (relative to the manifest), dropping entries with nothing to play
+const fixList = (l: Item[] | undefined, base: string): Item[] => (l ?? []).filter((x) => x && (x.file || x.tts || x.text))
+  .map((x) => ({ ...x, file: x.file ? new URL(x.file, base).href : undefined, tts: x.tts ? new URL(x.tts, base).href : undefined }));
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);

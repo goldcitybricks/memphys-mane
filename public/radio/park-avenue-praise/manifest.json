@@ -19,7 +19,8 @@
  ],
  "ids": [
   {
-   "text": "Park Avenue Praise. Ninety four point four. Good morning, Memphis."
+   "text": "Park Avenue Praise. Ninety four point four. Good morning, Memphis.",
+   "tts": "voice/id-01-cc57eca9.mp3"
   }
  ],
  "drops": [
@@ -27,16 +28,19 @@
    "text": "Happy Sunday, Memphis. Come as you are.",
    "tags": [
     "sunday"
-   ]
+   ],
+   "tts": "voice/drop-01-c6219d56.mp3"
   },
   {
    "text": "Long night? Breathe easy. You made it home.",
    "tags": [
     "afterheat"
-   ]
+   ],
+   "tts": "voice/drop-02-3b587741.mp3"
   },
   {
-   "text": "Lift every voice, and drink some water."
+   "text": "Lift every voice, and drink some water.",
+   "tts": "voice/drop-03-1e8b64ee.mp3"
   }
  ],
  "ads": [],

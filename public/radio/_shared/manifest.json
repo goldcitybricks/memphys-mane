@@ -2,7 +2,8 @@
  "ads": [
   {
    "title": "MEMPHYS WATER",
-   "text": "Thirsty, Memphis? Grab a cold MEMPHYS. Water that hits different. Stay hydrated, Mane."
+   "text": "Thirsty, Memphis? Grab a cold MEMPHYS. Water that hits different. Stay hydrated, Mane.",
+   "tts": "voice/ad-01-99a5f11e.mp3"
   }
  ]
 }

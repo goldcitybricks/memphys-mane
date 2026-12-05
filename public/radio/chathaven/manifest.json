@@ -3,57 +3,68 @@
  "songs": [],
  "ids": [
   {
-   "text": "Chathaven. Ninety eight point nine. Conversations from the 901."
+   "text": "Chathaven. Ninety eight point nine. Conversations from the 901.",
+   "tts": "voice/id-01-b86926dd.mp3"
   }
  ],
  "drops": [
   {
-   "text": "Chathaven. Real people, real Memphis."
+   "text": "Chathaven. Real people, real Memphis.",
+   "tts": "voice/drop-01-a6815bf7.mp3"
   }
  ],
  "ads": [],
  "talk": [
   {
    "title": "INTERVIEW 1",
-   "text": "Welcome back to Chathaven. Interview number 1 is coming soon. Stay tuned."
+   "text": "Welcome back to Chathaven. Interview number 1 is coming soon. Stay tuned.",
+   "tts": "voice/talk-01-6d4956b3.mp3"
   },
   {
    "title": "INTERVIEW 2",
-   "text": "Welcome back to Chathaven. Interview number 2 is coming soon. Stay tuned."
+   "text": "Welcome back to Chathaven. Interview number 2 is coming soon. Stay tuned.",
+   "tts": "voice/talk-02-b5dde65c.mp3"
   },
   {
    "title": "INTERVIEW 3",
-   "text": "Welcome back to Chathaven. Interview number 3 is coming soon. Stay tuned."
+   "text": "Welcome back to Chathaven. Interview number 3 is coming soon. Stay tuned.",
+   "tts": "voice/talk-03-f7baf240.mp3"
   },
   {
    "title": "INTERVIEW 4",
-   "text": "Welcome back to Chathaven. Interview number 4 is coming soon. Stay tuned."
+   "text": "Welcome back to Chathaven. Interview number 4 is coming soon. Stay tuned.",
+   "tts": "voice/talk-04-817c9df0.mp3"
   },
   {
    "title": "INTERVIEW 5",
-   "text": "Welcome back to Chathaven. Interview number 5 is coming soon. Stay tuned."
+   "text": "Welcome back to Chathaven. Interview number 5 is coming soon. Stay tuned.",
+   "tts": "voice/talk-05-6e8ee3ee.mp3"
   },
   {
    "title": "INTERVIEW 6",
-   "text": "Welcome back to Chathaven. Interview number 6 is coming soon. Stay tuned."
+   "text": "Welcome back to Chathaven. Interview number 6 is coming soon. Stay tuned.",
+   "tts": "voice/talk-06-9e959007.mp3"
   },
   {
    "title": "INTERVIEW 7",
-   "text": "Welcome back to Chathaven. Interview number 7 is coming soon. Stay tuned."
+   "text": "Welcome back to Chathaven. Interview number 7 is coming soon. Stay tuned.",
+   "tts": "voice/talk-07-7efc0761.mp3"
   },
   {
    "title": "SPECIAL REPORT: THE CHASE",
    "text": "Chathaven special report. A high profile chase is moving through the city. We'll stay on it.",
    "tags": [
     "chase"
-   ]
+   ],
+   "tts": "voice/talk-08-102e3ee6.mp3"
   },
   {
    "title": "FLOOD WARNING",
    "text": "Chathaven weather desk. A flood warning is in effect. Avoid low roads by the river.",
    "tags": [
     "rain"
-   ]
+   ],
+   "tts": "voice/talk-09-a3076140.mp3"
   }
  ]
 }

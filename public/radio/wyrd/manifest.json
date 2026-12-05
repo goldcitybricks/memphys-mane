@@ -14,7 +14,8 @@
  ],
  "ids": [
   {
-   "text": "W Y R D. One oh four point three. Weird is a compliment."
+   "text": "W Y R D. One oh four point three. Weird is a compliment.",
+   "tts": "voice/id-01-bbd5166d.mp3"
   }
  ],
  "drops": [
@@ -22,16 +23,19 @@
    "text": "Cooper Young, this one's loud on purpose.",
    "tags": [
     "zone:COOPER-YOUNG"
-   ]
+   ],
+   "tts": "voice/drop-01-2066a14e.mp3"
   },
   {
    "text": "Overton Square crew, turn it up.",
    "tags": [
     "zone:OVERTON SQUARE"
-   ]
+   ],
+   "tts": "voice/drop-02-29aea276.mp3"
   },
   {
-   "text": "Local, loud, and a little strange. You're on WYRD."
+   "text": "Local, loud, and a little strange. You're on WYRD.",
+   "tts": "voice/drop-03-a6377afc.mp3"
   }
  ],
  "ads": [],

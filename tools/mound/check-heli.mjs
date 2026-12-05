@@ -188,6 +188,46 @@ ok(k3.y < k2.y - 10, `keys: Shift comes down (${k2.y} -> ${k3.y} m)`);
 const pm0 = await page.evaluate(() => document.getElementById('bJump').textContent + ' / ' + document.getElementById('bSprint').textContent);
 ok(pm0 === 'CLIMB / DESCEND', `phone buttons read ${pm0}`);
 
+// ---- dogfight: Channel Seven comes to film the Skymane; soak it from the nose until its engine floods and it goes down
+const dog = await page.evaluate(() => {
+  const d = window.__dev, m = window.__mound, H = m.heli, v = H.v, news = m.skyH[0], I = d.input;
+  window.__fresh(); d.give(0); m.ammo[0] = 9999;
+  v.x = H.pad.x; v.z = H.pad.z + 60; v.y = 40; v.air = true; v.vy = 0; v.v = 0; v.yaw = 0; H.base = m.surfaceY(v.x, v.z);
+  d.ff(4); // it comes over to film
+  const near = Math.hypot(news.g.position.x - v.x, news.g.position.z - v.z), nearY = news.g.position.y;
+  // hold it in front of the nose and open up
+  const put = () => { news.g.position.set(v.x + Math.sin(v.yaw) * 30, v.y + 2, v.z + Math.cos(v.yaw) * 30); };
+  put(); I.press('fire'); let t = 0, hp0 = news.hp;
+  while (!news.down && t < 12) { d.ff(1 / 60); put(); t += 1 / 60; }
+  t = Math.round(t * 10) / 10;
+  I.release('fire');
+  const downAt = t; let fell = 0;
+  d.ff(8, () => { fell = Math.max(fell, news.wreckT); });
+  return { near: Math.round(near), nearY: Math.round(nearY), hp0, myDmg: Math.round(v.dmg), down: news.down || news.dead, downAt, landedY: +news.g.position.y.toFixed(2), wreck: fell > 0, heat: d.stars(), st: window.__st() };
+});
+ok(dog.near < 120, `Channel Seven comes to film the Skymane (${dog.near} m off, ${dog.nearY} m up)`);
+ok(dog.down && dog.downAt < 8 && dog.myDmg === 0, `soaked out of the sky after ${dog.downAt} s of spray (no ramming: Skymane damage ${dog.myDmg})`);
+ok(dog.wreck && dog.landedY < 2, `it fell and lies wrecked (y ${dog.landedY})`);
+ok(dog.heat >= 1, `soaking the news chopper brings heat (${dog.heat})`);
+await page.evaluate(() => { const m = window.__mound, q = m.skyH[0].g.position; m.setCam(Math.atan2(m.heli.v.x - q.x, m.heli.v.z - q.z) + Math.PI, 0.35); });
+await shot('9-news-down');
+
+// ---- ramming: fly the Skymane into a fresh Channel Seven at speed; both take damage, it goes down
+const ram = await page.evaluate(() => {
+  const d = window.__dev, m = window.__mound, H = m.heli, v = H.v, news = m.skyH[0];
+  window.__fresh(); d.heat(-99);
+  Object.assign(news, { down: false, dead: false, hp: 100, wreckT: 0, back: 0 }); news.g.visible = true; news.g.rotation.set(0, 0, 0);
+  v.x = H.pad.x; v.z = H.pad.z + 60; v.y = 45; v.air = true; v.vy = 0; v.v = 30; v.yaw = 0; H.base = m.surfaceY(v.x, v.z);
+  const put = () => news.g.position.set(H.pad.x, 46, H.pad.z + 95);
+  put(); let hit = false, t = 0;
+  d.input.setPad(0, 1);
+  while (!hit && t < 4) { d.ff(1 / 60); put(); t += 1 / 60; hit = news.hp < 100; }
+  d.input.setPad(0, 0); d.ff(0.2);
+  return { hit, newsHp: Math.round(news.hp), down: news.down, dmg: Math.round(v.dmg), dist: Math.round(Math.hypot(v.x - news.g.position.x, v.z - news.g.position.z)) };
+});
+ok(ram.hit && ram.dmg > 0, `mid-air hit: the Skymane took ${ram.dmg}, Channel Seven down to ${ram.newsHp}${ram.down ? ' and going down' : ''}`);
+ok(ram.dist > 3, `pushed apart after the hit (${ram.dist} m)`);
+
 // ---- a phone controller / gamepad reads it as the helicopter
 const pm = await page.evaluate(() => { window.__board(); return window.__mound.mode; });
 ok(pm === 'car', 'back in for the controller check');

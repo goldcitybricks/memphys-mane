@@ -31,12 +31,12 @@ export interface Station {
   color: string; // the radio card's accent
   feels: string; // the table's "Where it feels right" column, as written
   moods: Mood[];
-  voice?: { pitch: number; rate: number }; // the placeholder voice (spoken drops) until real recordings come in
+  voice?: { pitch: number; rate: number }; // the browser's live voice, only if a line's audio fails (the rendered voices: tools/radio/voices.py CAST)
 }
 
 export const RADIO = {
-  // speak DJ drops, ads and talk that have text but no recording yet, with the browser's voice. Turn off once the
-  // real recordings are in, or if the robot voice is too much.
+  // last resort only: read a line with the browser's own voice when neither its recording (`file`) nor its rendered
+  // voice (`tts`, tools/radio/voices.py) loads. Turn off to stay silent instead.
   placeholderVoice: true,
   volume: 0.38,
   // a DJ drop between songs this often (0..1), an ad break after this many songs, this many ads in a break
