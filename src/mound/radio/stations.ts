@@ -2,7 +2,7 @@
 // change where a station "feels right". The songs, DJ drops, ads and talk live in public/radio/<id>/manifest.json
 // (how to add them: docs/radio.md). Nothing here downloads audio; the radio streams one file at a time while you drive.
 
-export type StationKind = 'music' | 'talk' | 'interviews' | 'live' | 'aux' | 'off';
+export type StationKind = 'music' | 'talk' | 'interviews' | 'live' | 'off';
 
 // A host. Until Jack confirms a host (and the host says yes), the radio shows `placeholder`, never `name`.
 // `name` keeps Jack's note of who it might be; it is not shown in the game while `confirmed` is false.
@@ -130,10 +130,6 @@ export const STATIONS: Station[] = [
     sound: 'Live radio broadcast from 89.9 FM WEVL in Memphis',
     host: { placeholder: 'ALL HOSTS AND SHOWS', confirmed: true, name: 'ALL HOSTS AND SHOWS' },
     feels: '', moods: [],
-  },
-  {
-    id: 'aux', name: 'AUX', freq: 'YOUR MUSIC', kind: 'aux', color: '#bff4ff',
-    sound: 'Personal playlist', host: { placeholder: 'NO HOST', confirmed: true, name: '' }, feels: 'Wherever the player wants', moods: [],
   },
   { id: 'off', name: 'RADIO OFF', freq: '', kind: 'off', color: '#8a93b8', sound: '', host: { placeholder: '', confirmed: true }, feels: '', moods: [] },
 ];

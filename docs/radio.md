@@ -16,7 +16,6 @@ Nothing else in the code needs to change.
 | 8 | The Neighborhood Line 88.9 | `public/radio/neighborhood-line/` | talk |
 | 9 | Chathaven 98.9 | `public/radio/chathaven/` | talk (the 7 interviews) |
 | 10 | WEVL 89.9 | none (a live stream) | see "WEVL" below |
-| 11 | AUX / Your Music | none | the player's own files |
 | | Ads on every station | `public/radio/_shared/` | ads |
 
 ## The files
@@ -56,9 +55,9 @@ Nothing else in the code needs to change.
 - `text` is what the clip says. While a clip has `text` but its `file` is missing (not recorded yet), the game reads
   the text with the browser's voice as a stand-in. Once you add the recording, keep the `text`: it's the fallback if
   the file ever fails to load.
-- `"placeholder": true` marks a stand-in song (shown with "(PLACEHOLDER)"). The music stations play the game's own
-  tracks as placeholders. Once a station has 3 real songs the game skips its placeholders by itself; you can delete
-  those lines then.
+- `"placeholder": true` marks a stand-in song (shown with "(PLACEHOLDER)"). The stations no longer carry any (Jack
+  dropped the game-score stand-ins once real songs came in); if one is ever added, it bows out once its station has 3
+  real songs.
 - `tags` make a drop, ad or talk segment play only when it fits, and when it fits the station prefers it:
   `night`, `day`, `morning`, `rain`, `sunday`, `wanted` (the cops are after you), `chase` (3 stars or more),
   `afterheat` (the minute after you lose the cops), `zone:BEALE STREET` (any place name the game shows on screen:
@@ -88,12 +87,6 @@ tune in. Each suggestion shows at most once every 4 minutes. Turn it off with `R
 
 Off and hidden from the dial until WEVL gives written permission to rebroadcast their stream inside the game. Then, in
 `src/mound/radio/stations.ts`, set `RADIO.wevl = { enabled: true, streamUrl: '<the https stream URL WEVL gives you>' }`.
-
-## AUX / Your Music
-
-Tune to AUX and tap **PICK SONGS FROM THIS DEVICE** on the radio card (or **RADIO AUX: YOUR MUSIC** in the pause
-menu). The player picks audio files on their phone or computer; they play straight from the device, shuffled, and are
-never uploaded anywhere. The pick lasts until the page is closed.
 
 ## Controls
 

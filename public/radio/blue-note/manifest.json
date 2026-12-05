@@ -15,24 +15,6 @@
    "file": "https://files.leadconnectorhq.com/file/6b134be79fa76ddc9203099e/06-key-to-the-highway.mp3",
    "artist": "JULIAN DOSSETT",
    "title": "Key to the Highway"
-  },
-  {
-   "file": "../../assets/audio/music_beale.mp3",
-   "artist": "GAME SCORE",
-   "title": "Beale After Hours",
-   "placeholder": true
-  },
-  {
-   "file": "../../assets/audio/music_river.mp3",
-   "artist": "GAME SCORE",
-   "title": "Down By The River",
-   "placeholder": true
-  },
-  {
-   "file": "../../assets/audio/music_lost.mp3",
-   "artist": "GAME SCORE",
-   "title": "Lost Highway",
-   "placeholder": true
   }
  ],
  "ids": [

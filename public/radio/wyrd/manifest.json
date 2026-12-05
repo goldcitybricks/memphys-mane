@@ -10,24 +10,6 @@
    "file": "https://files.leadconnectorhq.com/file/6b134afe4ca3028c03c41f25/08-heavy-meditation.mp3",
    "artist": "CHINESE CONNECTION DUB EMBASSY",
    "title": "Heavy Meditation"
-  },
-  {
-   "file": "../../assets/audio/music_glitch.mp3",
-   "artist": "GAME SCORE",
-   "title": "Glitch",
-   "placeholder": true
-  },
-  {
-   "file": "../../assets/audio/music_plant.mp3",
-   "artist": "GAME SCORE",
-   "title": "The Plant",
-   "placeholder": true
-  },
-  {
-   "file": "../../assets/audio/music_foreman.mp3",
-   "artist": "GAME SCORE",
-   "title": "Foreman",
-   "placeholder": true
   }
  ],
  "ids": [

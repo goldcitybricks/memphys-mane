@@ -27,7 +27,8 @@ for (let i = 0; i < 11; i++) {
   if (/^(DJ SPANISH|MATT ISBELL|GILL YUM|TUNDREA)/i.test(c.h.replace(/^WITH /, ''))) bad.push(`unconfirmed host shown: ${c.h}`);
 }
 if (seen.includes('WEVL')) bad.push('WEVL on the dial with the flag off');
-for (const n of ['MANE STREET RADIO', 'BLUFF CITY', 'THE BLUE NOTE', 'AUX', 'RADIO OFF', 'CHATHAVEN']) if (!seen.includes(n)) bad.push(`missing ${n}`);
+if (seen.includes('AUX')) bad.push('AUX is back on the dial');
+for (const n of ['MANE STREET RADIO', 'BLUFF CITY', 'THE BLUE NOTE', 'RADIO OFF', 'CHATHAVEN']) if (!seen.includes(n)) bad.push(`missing ${n}`);
 await key('KeyT'); await page.waitForTimeout(600); const back = await card(); console.log('T ->', back.n);
 // the suggestion: Beale Street, 1 AM, raining, sitting on Crossroads
 const nudge = await page.evaluate(async () => {
