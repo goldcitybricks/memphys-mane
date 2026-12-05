@@ -16,7 +16,7 @@ Pointers, not prose. Find the system here, open only those files. Line numbers a
 
 ## URL flags
 - Game: `?play`, `?play=N` (jump to mission N), `?scene=`.
-- Open world: `?oldlook` (rollback: the look from before the 2027 graphics pass), `?classic` (old squeezed map instead of real OSM map), `?inspect` (building inspector), `?dev` (`window.__dev`: freeze, cam, give weapon, `ff` run the world at fixed steps, `draw`), `?low`, `?high`, `?lean`, `?nocast`, `?oldpeople`, `?blockpeople` (the low-poly people from before the Quaternius bodies), `?oldcars` (boxy cars from before `cars.ts`), `?simple`. `?dev` look checks: `lineup([...people types, 'car:<roster id>@ang', 'unit:patrol|squad|interceptor'])`, `play(i, clip)`; shots `node tools/mound/shots-lineup.mjs <out> "<flags>" "<items>" [hour] [camDist]`, `tools/mound/shots-street.mjs`.
+- Open world: `?oldlook` (rollback: the look from before the 2027 graphics pass), `?classic` (old squeezed map instead of real OSM map), `?inspect` (building inspector), `?dev` (`window.__dev`: freeze, cam, give weapon, `ff` run the world at fixed steps, `draw`), `?low`, `?high`, `?lean`, `?nocast`, `?oldpeople`, `?blockpeople` (the low-poly people from before the Quaternius bodies), `?oldcars` (boxy cars from before `cars.ts`), `?simple`. `?dev` look checks: `lineup([...people types, 'car:<roster id>@ang', 'unit:patrol|squad|interceptor', 'ammo:still|case|iced'])`, `play(i, clip)`; shots `node tools/mound/shots-lineup.mjs <out> "<flags>" "<items>" [hour] [camDist]`, `tools/mound/shots-street.mjs`.
 
 ## Missions game (Phaser, `src/`)
 - Core: `core/controls.ts` (one input model, keys + touch), `core/modes.ts` (mode registry), `core/save.ts`, `core/assets.ts`, `core/config.ts`, `core/fullscreen.ts`.
