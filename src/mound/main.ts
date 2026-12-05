@@ -74,6 +74,7 @@ import { jumpRamps } from './explore/jumps';
 import { GATE_COOL, GATE_FIND_R, GATE_SITES } from './explore/splashgates';
 import { Radio } from './radio/radio';
 import { flingHooks } from './reactions';
+import { ActivationStation } from './activation';
 import { boxOf, faceDown, tipLift, tipStep, upY, type Face, type Tumble } from './tumble';
 
 declare const __BUILD__: string;
@@ -1283,7 +1284,7 @@ async function boot() {
       if (vend) prompt = `${vend.what} $${vend.price}`;
       const ww = wworks.find((w) => near(w.fx, w.fz, 2.4));
       if (ww) prompt = 'SHOP AT MEMPHYS WATERWORKS';
-      const exAct = explore?.interact(P.x, P.z) ?? null;
+      const exAct = explore?.interact(P.x, P.z) ?? nino?.interact(P.x, P.z) ?? null;
       if (exAct) prompt = exAct.label;
       if (shop && near(shop.x, shop.z, 2)) prompt = `SHOP AT ${SHOP_NAME}`;
       if (near(uncleT.root.position.x, uncleT.root.position.z, 3.2)) prompt = 'TALK TO UNCLE T';
@@ -1381,10 +1382,13 @@ async function boot() {
         exitCar(); P.vy = 5; P.grounded = false; hurt(8);
         toast('WIPEOUT!', 'DUST YOURSELF OFF, MANE. THE BIKE\'S RIGHT THERE.', 1600); Sound.sfx('crash', 0.5); shake = Math.min(1, sp / 15);
       }
-      // (not while it's still rolling over: once it settles, on its wheels or stuck on its side or roof)
-      const outOk = Math.abs(cur.v) < 6 && !cur.air && (!cur.tumble || cur.tumble.stuck);
-      prompt = mode === 'car' && outOk ? 'GET OUT' : '';
-      if (Input.consume('action') && outOk) exitCar();
+      if (nino && cur === nino.veh) { nino.ride(mane, dt); prompt = nino.menu ? '' : Math.abs(cur.v) < 1.2 ? 'HOP OFF' : 'ASK NINO TO STOP'; }
+      else {
+        // (not while it's still rolling over: once it settles, on its wheels or stuck on its side or roof)
+        const outOk = Math.abs(cur.v) < 6 && !cur.air && (!cur.tumble || cur.tumble.stuck);
+        prompt = mode === 'car' && outOk ? 'GET OUT' : '';
+        if (Input.consume('action') && outOk) exitCar();
+      }
       if (Input.consume('radio')) radio.next();
       if (Input.consume('radioPrev')) radio.prev();
       if (Input.consume('horn')) {
@@ -1491,7 +1495,7 @@ async function boot() {
       // people walk around the cars that aren't traffic: yours (unless you're driving it at them), the parked ones, the police
       realTraffic.solids.length = 0;
       // (the trolley always counts, even with Mane riding it: it drives itself and nobody walks through it)
-      for (const v of vehicles) if (v.model.root.visible && (v === trolley || !(v === cur && mode === 'car' && Math.abs(v.v) > 2))) { const [hl, hw] = footprint(v.model); realTraffic.solids.push({ x: v.x, z: v.z, yaw: v.yaw, hl, hw }); }
+      for (const v of vehicles) if (v.model.root.visible && (v === trolley || v.model.root.userData.selfDriven || !(v === cur && mode === 'car' && Math.abs(v.v) > 2))) { const [hl, hw] = footprint(v.model); realTraffic.solids.push({ x: v.x, z: v.z, yaw: v.yaw, hl, hw }); }
       for (const u of heat.units) if (Math.abs(u.v) < 2) { const [hl, hw] = footprint(u.model); realTraffic.solids.push({ x: u.x, z: u.z, yaw: u.yaw, hl, hw }); }
       // a train at a crossing: the street waits (one up on a bridge overhead doesn't count)
       if (trains) for (const c of trains.cars) if (c.low) realTraffic.solids.push({ x: c.x, z: c.z, yaw: c.yaw, hl: c.len / 2 + 0.6, hw: c.w / 2 });
@@ -3152,7 +3156,7 @@ async function boot() {
   // ---------- rollovers (tumble.ts): a car (not a bike, a boat or an aircraft) that lands tipped over rocks on its
   // edges and settles on whatever face it runs out of turn on. Every face it slaps dents that side of the body and
   // costs it health; stuck on its side or roof, steering rocks it back over (or get out)
-  const canTip = (v: Veh) => !isTwo(v.model.style.kind) && !isBoat(v.model.style.kind) && !isHeli(v) && !flying.has(v) && v !== trolley && v !== rc.car;
+  const canTip = (v: Veh) => !isTwo(v.model.style.kind) && !isBoat(v.model.style.kind) && !isHeli(v) && !flying.has(v) && v !== trolley && v !== rc.car && !v.model.root.userData.selfDriven;
   function startTip(v: Veh, r: number, p: number, rv: number, pv: number, hard: number) {
     v.tumble = { rv, pv, still: 0, stuck: false, told: false };
     v.roll = r; v.ap = p; v.rv = 0;
@@ -4237,7 +4241,23 @@ async function boot() {
     else return false;
     return true;
   }
-  function stage3cStep(dt: number) { walkStep(dt); fareStep(dt); rcStep(); trolleyStep(dt); trainStep(dt); jobs.step(dt); }
+  // ---- the ACTIVATION STATION: NINO's golf cart loops downtown; hail it for a ride (activation.ts)
+  const nino: ActivationStation | null = REAL && realTraffic ? new ActivationStation({
+    scene, low: lowSpec,
+    addVeh: (m, x, z, yaw, name) => addVeh(m, x, z, yaw, name),
+    hour: () => gameMin / 60,
+    maneFoot: () => (mode === 'foot' && !swimming ? P : null),
+    maneAt: () => (mode === 'car' ? cur : mode === 'board' ? sk : P),
+    riding: () => mode === 'car' && cur === nino?.veh,
+    board: () => { if (mode === 'board') boardOff(); enterCar(nino!.veh as Veh); },
+    getOff: () => { if (mode === 'car' && cur === nino?.veh) exitCar(); },
+    people: () => [...traffic.peds.filter((q) => q.rig.root.visible), ...heat.officers.map((o) => ({ x: o.x, z: o.z })), ...crews.who, ...(mode === 'foot' ? [P] : mode === 'board' ? [sk] : [])],
+    cars: () => [...[...vehicles.filter((v) => v.model.root.visible && !(mode === 'car' && v === cur && cur === nino?.veh)), ...heat.units].map((v) => { const [hl, hw] = footprint(v.model); return { x: v.x, z: v.z, yaw: v.yaw, hl, hw }; }),
+      ...traffic.cars.map((c) => { const [hl, hw] = footprint(c.model); return { x: c.x, z: c.z, yaw: c.yaw, hl, hw }; })],
+    say, toast,
+    hydrate: (n) => { hyd = Math.min(100, hyd + n); },
+  }) : null;
+  function stage3cStep(dt: number) { walkStep(dt); fareStep(dt); rcStep(); trolleyStep(dt); nino?.step(dt); trainStep(dt); jobs.step(dt); }
 
   function clearLoop() {
     for (const s2 of loop.stops) { scene.remove(s2.beam, s2.tag); for (const r of s2.riders) scene.remove(r.root); }
@@ -5049,7 +5069,7 @@ async function boot() {
     if (mode !== 'car' || cur.dead || cur.air) return;
     // riding the trolley is a fare, not a getaway: it drives itself and stops for people, so whoever is beside it is just
     // eased out of the way and nobody calls it in on Mane
-    const fx = Math.sin(cur.yaw), fz = Math.cos(cur.yaw), [L, W] = footprint(cur.model), sg = Math.sign(cur.v) || 1, fast = Math.abs(cur.v) > 3 && cur !== trolley;
+    const fx = Math.sin(cur.yaw), fz = Math.cos(cur.yaw), [L, W] = footprint(cur.model), sg = Math.sign(cur.v) || 1, fast = Math.abs(cur.v) > 3 && cur !== trolley && !cur.model.root.userData.selfDriven;
     // only people at the car's level: up on the I-40 deck, nobody down on Mud Island's sidewalks under it
     const cy = ((cur.model.root.userData.standY as number | undefined) ?? 0) + cur.y;
     const apart = (o: THREE.Object3D) => REAL && Math.abs(((o.userData.standY as number | undefined) ?? cy) - cy) > 2.5;
@@ -5970,7 +5990,7 @@ async function boot() {
   // ---------- cars: Big Blue, parked cars, or anybody's (they hand you the keys)
   function nearestCar(): { c: Veh | Car; d: number } | null {
     let best: { c: Veh | Car; d: number } | null = null;
-    for (const v of vehicles) { if (back?.st === 'flee' && back.v === v) continue; if (v === heli.v && (heli.sunk || v.y > 1)) continue; const d = Math.hypot(P.x - v.x, P.z - v.z); if (d < 3.8 && (!best || d < best.d)) best = { c: v, d }; }
+    for (const v of vehicles) { if (back?.st === 'flee' && back.v === v) continue; if (v.model.root.userData.selfDriven) continue; if (v === heli.v && (heli.sunk || v.y > 1)) continue; const d = Math.hypot(P.x - v.x, P.z - v.z); if (d < 3.8 && (!best || d < best.d)) best = { c: v, d }; }
     for (const c of traffic.cars) { const d = Math.hypot(P.x - c.x, P.z - c.z); if (d < 3.8 && (!best || d < best.d)) best = { c, d }; }
     return best;
   }
@@ -6606,7 +6626,7 @@ async function boot() {
     const spec = specOf(car.model.style);
     const H = spec ? spec.h : HANDLING[car.model.style.kind] ?? HANDLING.sedan;
     const brakeK = spec?.h.brake ?? 1, loose = spec?.h.loose ?? 0;
-    if (car === trolley) { Sound.squeal(0); return; }
+    if (car === trolley || car.model.root.userData.selfDriven) { Sound.squeal(0); return; }
     if (spec?.id === 'fieldhopper' && flyPlane(car, dt)) { Sound.squeal(0); return; }
     if (isHeli(car)) { heliStep(car, dt); Sound.squeal(0); return; }
     const tiny = spec?.id === 'pocket-runner';
@@ -6833,7 +6853,7 @@ async function boot() {
       const nowT = performance.now(); if (nowT > (u.bumpT ?? 0)) { u.bumpT = nowT + 600; u.v *= hard ? 0.3 : 0.7; } else u.v *= Math.exp(-dt * 3); },
       { mass: 1.3, oyaw: u.yaw, vx: Math.sin(u.yaw) * u.v, vz: Math.cos(u.yaw) * u.v });
     for (const v of vehicles) if (v !== car && v.model.root.visible && level(v.model.root, v.y)) bump(v.x, v.z, v.yaw, () => { if (!v.tumble) v.roll = 0.04; },
-      v === trolley ? { mass: 6, oyaw: v.yaw, vx: Math.sin(v.yaw) * v.v, vz: Math.cos(v.yaw) * v.v } // it's on rails: you bounce off, it doesn't budge
+      v === trolley || v.model.root.userData.selfDriven ? { mass: 6, oyaw: v.yaw, vx: Math.sin(v.yaw) * v.v, vz: Math.cos(v.yaw) * v.v } // it's on rails: you bounce off, it doesn't budge
         : { mass: feelOf(v.model).mass, oyaw: v.yaw, vx: 0, vz: 0, shove: (dvx, dvz, w) => shoveParked(v, dvx, dvz, w) }, v.model.length);
     clampMap(car);
     // boats stay in the pond (and off the dock); everything else stays out of it
@@ -7221,7 +7241,7 @@ async function boot() {
   // ---------- car damage: dents and duller paint, smoke from the hood, flats, and an engine that finally quits
   // quiet: a car Mane isn't in (no toasts for it)
   function damage(v: Veh, n: number, quiet = false) {
-    if (v.dead) return;
+    if (v.dead || v.model.root.userData.selfDriven) return; // NINO's cart (activation.ts) shrugs it off
     const was = v.dmg;
     v.dmg = Math.min(100, v.dmg + n);
     if (v.paint) { v.paint.color.copy(v.paintBase).lerp(new THREE.Color('#5a5650'), v.dmg / 260); v.paint.roughness = 0.3 + v.dmg / 200; }
@@ -7408,7 +7428,7 @@ async function boot() {
     const rid = spec?.id ?? (v.cannon ? 'engine-9' : '');
     if (rid && spec?.ride !== false && !save.driven.includes(rid)) { save.driven.push(rid); writeSave(save); if (!v.cannon) setTimeout(() => toast('NEW RIDE', `${nm} · ${save.driven.length}/${COLLECTIBLE.length} ON THE RIDES LIST`, 1800), 2100); }
     if (!v.home && v.name === 'PARKED') toast(isTwo(v.model.style.kind) ? 'KEY WAS IN IT' : 'KEYS WERE IN THE VISOR', `${nm} · ${fam} · ${tip}. THE OWNER WAVED FROM THE PORCH. BRING IT BACK!`, 2600);
-    else if (!v.home && !v.cannon) toast(nm, `${fam} · ${tip}`, 2000);
+    else if (!v.home && !v.cannon && !v.model.root.userData.selfDriven) toast(nm, `${fam} · ${tip}`, 2000);
     if (v.model.style.id === 'turnkey-afterhours' && !v.model.root.userData.found && (v.model.root.userData.found = true)) setTimeout(() => { toast('WHY IS THE TRUNK FULL OF WATER?', 'THREE CASES OF MEMPHYS WATER BACK THERE. SOMEBODY WAS HYDRATING FOR THE WHOLE BLOCK. +25 HYDRATION', 3200); hyd = Math.min(100, hyd + 25); }, 2300);
     const hint = ACT_HINT[spec?.id ?? ''] ?? (jobs.hint(v) || undefined); if (hint && v !== rc.car) setTimeout(() => { if (mode === 'car' && cur === v) toast(nm, hint, 2600); }, 2400);
     if (v === bus && !loop.on) setTimeout(() => { if (mode === 'car' && cur === bus && !loop.on) startLoop(); }, 2200);
@@ -7685,7 +7705,7 @@ async function boot() {
     mane, takeBridge, runOver, get downT() { return downT; }, liftOf, get jack() { return jack; }, backOdds: (k: number) => { dev_.backOdds = k; }, get back() { return back; }, get cur() { return mode === 'car' ? cur : null; },
     get trains() { return trains; }, startBust, takeCruiser: (u: Unit) => takeCruiser(u), get bust() { return bust; }, get swimming() { return swimming; },
     makeClassic, ARCHES, cast: { all: CAST, temperArch, onStreet, recast: (p: Ped) => recast(p), get queued() { return recastQ.size; }, get pooled() { return pooled; } }, wetHit: (h: WetHit) => wetHit(h), get spills() { return spills.length; }, ffSpills: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { updateSpills(0.05); for (const c of traffic.cars) if (c.spill) c.spill = Math.max(0, c.spill - 0.05); } },
-    surfaceY, terrain: { groundY, railGround, railDug, decksAt, standY: terrainStand }, crews, potholes, ffCrews: (sec: number) => { for (let t = 0; t < sec; t += 0.05) crews.update(0.05, crewState()); }, damage, flatTire, repair, blue, gates, bigmapIcons: () => mapIcons(), gateStep, gateTravel: (a: number, b: number) => gateTravel(gates[a], gates[b]), get gateCool() { return gateCool; }, set gateCool(v: number) { gateCool = v; }, blastStep, smokeStep, writtenUp, thirsty, get burnt() { return burnt.size; }, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, fare, rc, tro, get trolley() { return trolley; }, flying, rideHorn, startFare, chime, launchRC, jobs, get medicVeh() { return medicVeh; }, ff3c: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { stage3cStep(0.05); loopStep(0.05); } }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
+    surfaceY, terrain: { groundY, railGround, railDug, decksAt, standY: terrainStand }, crews, potholes, ffCrews: (sec: number) => { for (let t = 0; t < sec; t += 0.05) crews.update(0.05, crewState()); }, damage, flatTire, repair, blue, gates, bigmapIcons: () => mapIcons(), gateStep, gateTravel: (a: number, b: number) => gateTravel(gates[a], gates[b]), get gateCool() { return gateCool; }, set gateCool(v: number) { gateCool = v; }, blastStep, smokeStep, writtenUp, thirsty, get burnt() { return burnt.size; }, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, fare, rc, tro, get trolley() { return trolley; }, nino, flying, rideHorn, startFare, chime, launchRC, jobs, get medicVeh() { return medicVeh; }, ff3c: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { stage3cStep(0.05); loopStep(0.05); } }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
     setTime: (h: number) => { gameMin = h * 60; }, setWeather: (w: Weather) => { weather = w; weatherT = 9999; }, get wet() { return wet; }, set wet(v: number) { wet = v; }, get rainK() { return rainK; }, set rainK(v: number) { rainK = v; cloudK = v; },
     THREE, Raycaster: THREE.Raycaster, V3: THREE.Vector3,
     feel: { get hitStop() { return hitStop; }, get jumpK() { return jumpK; }, get camSpeed() { return camSpeed; }, get camFov() { return camFov; }, get shake() { return shake; }, camPos, feelHit, dentAt: (v: Veh, x: number, z: number, nx: number, nz: number, k: number) => dentAt(v, x, z, nx, nz, k), get slides() { return slides.size; }, get junk() { return junk.length; }, camera_: (dt: number) => camera_(dt), plantWheels },
