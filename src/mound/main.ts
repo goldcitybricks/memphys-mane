@@ -46,7 +46,7 @@ import { setupGraphics } from './graphics';
 import { AMMO, BLASTERS, CARRY, FOREGRIP, Water, blasterIcons, holdInHand, makeAmmoCan, makeBlaster, makePack, type AmmoType, type WetHit } from './blasters';
 import { BAT_DUR, CHOP_DUR, ManeMoves, poseSwim, reach, relaxHand, setFist, swimSurge } from './hands';
 import { JAM_SPOT, Skater, heightAt, makeBoard } from './skate';
-import { HEAT_MAX, HEAT_TITLES, Heat, nearestRoad, type Officer, type Unit } from './heat';
+import { alongPath, giveWay, HEAT_MAX, HEAT_TITLES, Heat, nearestRoad, type Officer, type Unit } from './heat';
 import { BigMap, type MapIcon } from './bigmap';
 import { ROADS, SIDEWALK, type Road } from './layout';
 import { RAMPS, makeRamp, rampAt, rampY } from './stunts';
@@ -1228,7 +1228,7 @@ async function boot() {
     for (const v of vehicles) { const hy_ = v.model.root.userData.hopY ?? 0; v.model.root.position.set(v.x, v.y + hy_, v.z); v.model.root.rotation.set(v.pitch, v.yaw, v.roll + hy_ * 0.12, 'YXZ'); if (v.hy) liftBody(v, dt); }
     if (mode === 'car') plantWheels(cur);
     slideStep(dt);
-    bumperStep(dt); panelStep(dt);
+    bumperStep(dt); panelStep(dt); backStep(dt, performance.now());
     loopStep(dt);
     aircraftStep(dt, now);
 
@@ -4782,7 +4782,7 @@ async function boot() {
   // ---------- cars: Big Blue, parked cars, or anybody's (they hand you the keys)
   function nearestCar(): { c: Veh | Car; d: number } | null {
     let best: { c: Veh | Car; d: number } | null = null;
-    for (const v of vehicles) { const d = Math.hypot(P.x - v.x, P.z - v.z); if (d < 3.8 && (!best || d < best.d)) best = { c: v, d }; }
+    for (const v of vehicles) { if (back?.st === 'flee' && back.v === v) continue; const d = Math.hypot(P.x - v.x, P.z - v.z); if (d < 3.8 && (!best || d < best.d)) best = { c: v, d }; }
     for (const c of traffic.cars) { const d = Math.hypot(P.x - c.x, P.z - c.z); if (d < 3.8 && (!best || d < best.d)) best = { c, d }; }
     return best;
   }
@@ -4805,10 +4805,16 @@ async function boot() {
       startJack(v, rig, dx, dz, null, (inCar) => {
         // some drivers fight for it (club cars always do): they come after you with a water gun (crews.ts)
         if (crews.jacked(c.model, rig, dx, dz)) return;
-        const side = (c.road.axis === 'x' ? Math.sign(dz - c.road.c) : Math.sign(dx - c.road.c)) as 1 | -1;
-        const ped = traffic.addPed(rig, c.road, side || 1, dx, dz);
-        traffic.knock(ped, inCar ? v.x : P.x, inCar ? v.z : P.z);
-        say('DRIVER', RIDE[rIdx++ % RIDE.length], () => new THREE.Vector3(ped.x, 2.4, ped.z), 3000);
+        // back on the sidewalk with everybody else (and, now and then, back for the ride first: comeBack)
+        const walkOff = (knockX: number, knockZ: number, line: string | null) => {
+          const x = rig.root.position.x, z = rig.root.position.z;
+          const side = (c.road.axis === 'x' ? Math.sign(z - c.road.c) : Math.sign(x - c.road.c)) as 1 | -1;
+          const ped = traffic.addPed(rig, c.road, side || 1, x, z);
+          if (!Number.isNaN(knockX)) traffic.knock(ped, knockX, knockZ);
+          if (line) say('DRIVER', line, () => new THREE.Vector3(ped.x, 2.4, ped.z), 3000);
+        };
+        if (inCar && comeBack(v, rig, walkOff)) return;
+        walkOff(inCar ? v.x : P.x, inCar ? v.z : P.z, RIDE[rIdx++ % RIDE.length]);
       });
       return;
     }
@@ -4841,7 +4847,7 @@ async function boot() {
   const DOWN = 2.1;
   let downT = 0, downSpin = 0, downLanded = false, downSafe = 0;
   const downV = { x: 0, z: 0 };
-  function runOver(vx: number, vz: number, sp: number, now: number) {
+  function runOver(vx: number, vz: number, sp: number, now: number, quiet = false) {
     if (mode !== 'foot' || downT > 0 || now < downSafe || swimming || bust.on || jack) return; // mid-carjack he's at the door, out of the lane
     if (wheelOpen) closeWheel(false);
     const l = Math.hypot(vx, vz) || 1, s = Math.max(4, sp), push = 2.5 + s * 0.4;
@@ -4851,6 +4857,7 @@ async function boot() {
     P.vy = 3.5 + Math.min(6, s * 0.25); P.grounded = false;
     hurt(Math.round(5 + s * 0.6)); shake = Math.max(shake, Math.min(0.8, 0.25 + s / 40));
     Sound.sfx('tonk', 0.9, 0.45); Sound.sfx('crash', 0.35, 1.3);
+    if (quiet) return;
     say('MANE', RUN_OVER[Math.floor(Math.random() * RUN_OVER.length)], () => headPos(mane.root, 2), 1300);
     if (now > runOverSaid) { runOverSaid = now + 30000; toast('RUN OVER!', 'TRAFFIC DOESN\'T STOP FOR YOU. LOOK BOTH WAYS, MANE.', 1800); }
   }
@@ -4944,6 +4951,144 @@ async function boot() {
     j.after?.(enter);
     if (enter && mode === 'foot' && !bust.on) enterCar(j.v);
     else { j.v.door.visible = false; j.v.door.rotation.y = 0; }
+  }
+  // ---------- jacked right back: now and then a driver Mane hauled out dusts off and comes back for the ride. They run
+  // to the door and, if he's still sitting there (or barely rolling), get a grip and haul HIM out onto the pavement,
+  // jump in and floor it. Floor it first and they're shaken off; drive off and they give up. One at a time, and
+  // not again for a while after: a surprise, not a toll booth. (Those who fight it out on foot: crews.ts OWNER_FIGHT)
+  const BACK_ODDS = 0.2, BACK_COOL = 50000, BACK_RUN = 5.6, BACK_GRIP = 1.5, BACK_SHAKE = 4.5;
+  const BACK_SHOUT = ['OH NO YOU DON\'T!', 'THAT\'S MY CAR, CAN!', 'NOT TODAY, MANE!', 'I GOT A CAR NOTE ON THAT!', 'GIVE ME MY KEYS BACK!'];
+  const BACK_YANK = ['OUT! OUT! OUT!', 'COME HERE, CAN!', 'LET GO OF MY WHEEL!', 'MY TURN NOW!'];
+  const BACK_WON = ['AND STAY OUT!', 'GET YOUR OWN RIDE!', 'BYE, MANE!', 'WHO\'S HYDRATED NOW?!'];
+  const BACK_LOST = ['MY CAAAR!', 'I\'M CALLING THE POLICE!', 'BRING IT BACK WITH GAS IN IT!', 'UNBELIEVABLE!'];
+  const MANE_OUT = ['HEY! I WAS USING THAT!', 'OKAY, FAIR!', 'RUDE!', 'I RESPECT IT.'];
+  type Back = { rig: Rig; v: Veh; t: number; st: 'up' | 'run' | 'yank' | 'flee'; off: (kx: number, kz: number, line: string | null) => void; route: { x: number; z: number }[]; plan: number; phase: number };
+  let back: Back | null = null, backNext = 0;
+  const dev_ = { backOdds: -1 }; // ?dev: force the odds (1 = every driver comes back)
+  // after the jack: true if this driver is coming back for it (they're ours until they give up or drive off)
+  function comeBack(v: Veh, rig: Rig, off: Back['off']) {
+    const now = performance.now(), k = v.model.style.kind;
+    if (back || isTwo(k) || isBoat(k) || k === 'aether' || (REAL && bridgeOpen(v.x, v.z))) return false;
+    const odds = dev_.backOdds >= 0 ? dev_.backOdds : now < backNext ? 0 : BACK_ODDS;
+    if (Math.random() >= odds) return false;
+    back = { rig, v, t: 0, st: 'up', off, route: [], plan: 0, phase: 0 }; backNext = now + BACK_COOL;
+    return true;
+  }
+  // the spot just outside the driver's door, where they stand to reach in
+  function doorStand(v: Veh) { const d = doorPos(v), ox = d.x - v.x, oz = d.z - v.z, l = Math.hypot(ox, oz) || 1; return { x: d.x + (ox / l) * 0.35, z: d.z + (oz / l) * 0.35, ox: ox / l, oz: oz / l }; }
+  function backPose(rig: Rig) { for (const l of [rig.legL, rig.legR, rig.armL, rig.armR]) l.rotation.set(0, 0, l.userData.rz ?? 0); rig.body.rotation.set(0, 0, 0); rig.body.position.y = 0; }
+  function backGiveUp(line: string | null, knock = false) {
+    const b = back!; back = null;
+    if (b.v.door.visible && !(mode === 'car' && cur === b.v)) { b.v.door.visible = false; b.v.door.rotation.y = 0; }
+    backPose(b.rig);
+    b.off(knock ? b.v.x : NaN, b.v.z, line);
+  }
+  function backStep(dt: number, now: number) {
+    const b = back; if (!b) return;
+    b.t += dt;
+    const v = b.v, r = b.rig.root;
+    if (b.st === 'flee') { fleeStep(b, dt, now); return; }
+    if (!vehicles.includes(v) || v.dead) { backGiveUp(BACK_LOST[Math.floor(Math.random() * BACK_LOST.length)]); return; }
+    const inIt = mode === 'car' && cur === v, ds = doorStand(v), dx = ds.x - r.position.x, dz = ds.z - r.position.z, dd = Math.hypot(dx, dz);
+    // Mane took off in something else, got busted or swam off; or the car's long gone: let it go
+    if (bust.on || (mode === 'car' && cur !== v) || dd > 22 || (b.st === 'run' && b.t > 8)) { backGiveUp(dd > 22 ? BACK_LOST[Math.floor(Math.random() * BACK_LOST.length)] : null); return; }
+    if (b.st === 'up') {
+      // a beat on the pavement: "did that just happen?", then they turn on the car
+      backPose(b.rig);
+      r.rotation.y = Math.atan2(v.x - r.position.x, v.z - r.position.z);
+      b.rig.armL.rotation.x = b.rig.armR.rotation.x = -0.6 - Math.min(1, b.t / 0.3) * 1.4;
+      b.rig.body.rotation.x = -0.15;
+      if (b.t > 0.6) { b.st = 'run'; b.t = 0; say('DRIVER', BACK_SHOUT[Math.floor(Math.random() * BACK_SHOUT.length)], () => new THREE.Vector3(r.position.x, 2.4, r.position.z), 1800); Sound.sfx('whiff', 0.3, 1.4); }
+      return;
+    }
+    if (b.st === 'run') {
+      backPose(b.rig);
+      const st = Math.min(dd, BACK_RUN * dt), p = { x: r.position.x + (dx / (dd || 1)) * st, z: r.position.z + (dz / (dd || 1)) * st };
+      C.resolve(p, 0.3);
+      r.position.set(p.x, 0, p.z); r.rotation.y = Math.atan2(dx, dz);
+      b.phase += dt * 13; animateWalk(b.rig, b.phase, 1.3, 0.08);
+      if (dd < 0.7) {
+        r.position.set(ds.x, 0, ds.z);
+        if (!inIt) { backDrive(b, now); return; } // nobody in it (he got out): theirs again, just like that
+        if (Math.abs(v.v) < BACK_SHAKE * 0.6) {
+          b.st = 'yank'; b.t = 0;
+          v.door.visible = true; Sound.sfx('clang', 0.35, 1.1);
+          toast('THEY WANT IT BACK!', 'THE DRIVER\'S GOT YOUR DOOR. FLOOR IT!', 1500);
+          say('DRIVER', BACK_YANK[Math.floor(Math.random() * BACK_YANK.length)], () => new THREE.Vector3(r.position.x, 2.4, r.position.z), 1400);
+        }
+      }
+      return;
+    }
+    // the yank: they hang on to the door frame, reach in and pull. Mane gets away by getting moving
+    if (!inIt) { backDrive(b, now); return; }
+    const reach = Math.min(1, b.t / 0.35), tug = b.t > 0.35 ? Math.sin((b.t - 0.35) * 14) : 0;
+    backPose(b.rig);
+    r.position.set(ds.x, 0, ds.z); r.rotation.y = Math.atan2(-ds.ox, -ds.oz);
+    b.rig.armL.rotation.x = b.rig.armR.rotation.x = -1.6 * reach + tug * 0.25;
+    b.rig.body.rotation.x = 0.25 * reach - (b.t > 0.35 ? 0.3 + tug * 0.12 : 0);
+    b.rig.legL.rotation.x = -0.4 * reach; b.rig.legR.rotation.x = 0.3 * reach;
+    v.door.rotation.y = -Math.min(1, b.t / 0.2) * 1.0 + tug * 0.04;
+    if (b.t > 0.35) shake = Math.max(shake, 0.05);
+    if (Math.abs(v.v) > BACK_SHAKE) {
+      // dragged a few steps and they let go, tumbling
+      say('MANE', ['NOT TODAY!', 'BYEEE!', 'LET GO!'][Math.floor(Math.random() * 3)], () => headPos(mane.root, 2), 1100);
+      toast('SHOOK \'EM OFF', 'THE RIDE IS STILL YOURS', 1300);
+      Sound.sfx('whiff', 0.5, 0.9);
+      v.door.visible = false; v.door.rotation.y = 0;
+      backGiveUp(BACK_LOST[Math.floor(Math.random() * BACK_LOST.length)], true);
+      return;
+    }
+    if (b.t >= BACK_GRIP) yankOut(b, now);
+  }
+  // they win: Mane comes out the door and lands on his back on the pavement, they're in and gone
+  function yankOut(b: Back, now: number) {
+    const v = b.v, ds = doorStand(v);
+    exitCar();
+    P.x = ds.x - ds.ox * 0.2; P.z = ds.z - ds.oz * 0.2; P.y = groundAt(P.x, P.z);
+    mane.root.position.set(P.x, P.y, P.z);
+    runOver(ds.ox * 6, ds.oz * 6, 5, now, true);
+    say('MANE', MANE_OUT[Math.floor(Math.random() * MANE_OUT.length)], () => headPos(mane.root, 2), 1500);
+    toast('JACKED BACK!', 'THEY TOOK THEIR RIDE BACK. KEEP IT MOVING NEXT TIME.', 2200);
+    backDrive(b, now);
+  }
+  function backDrive(b: Back, now: number) {
+    const v = b.v, r = b.rig.root;
+    b.st = 'flee'; b.t = 0;
+    setTimeout(() => say('DRIVER', BACK_WON[Math.floor(Math.random() * BACK_WON.length)], () => new THREE.Vector3(v.x, 2.4, v.z), 1800), 450);
+    r.removeFromParent();
+    v.door.visible = false; v.door.rotation.y = 0; v.v = 0; v.taken = 0;
+    Sound.sfx('clang', 0.4, 0.8); setTimeout(() => Sound.sfx('skid', 0.45, 0.9), 350);
+    b.plan = 0;
+    void now;
+  }
+  // the getaway: down the street the way it's facing, on the real map's streets when there are any, and gone
+  function fleeStep(b: Back, dt: number, now: number) {
+    const v = b.v;
+    if (!vehicles.includes(v)) { back = null; return; }
+    const far = Math.hypot(v.x - P.x, v.z - P.z);
+    if (b.t > 16 || (b.t > 5 && far > 120)) { scene.remove(v.model.root); vehicles.splice(vehicles.indexOf(v), 1); back = null; return; }
+    if (b.t < 0.5) return; // door shut, seat belt, here we go
+    if (realTraffic && now > b.plan) {
+      b.plan = now + 2000;
+      b.route = realTraffic.path(v.x, v.z, v.x + Math.sin(v.yaw) * 400, v.z + Math.cos(v.yaw) * 400, v.yaw);
+    }
+    const aim = b.route.length ? alongPath(b.route, v.x, v.z, 9) : null;
+    if (aim) {
+      let dy = Math.atan2(aim.x - v.x, aim.z - v.z) - v.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      v.yaw += Math.max(-1, Math.min(1, dy)) * Math.min(1, dt * 3) * Math.min(1, Math.abs(v.v) / 4 + 0.3);
+    }
+    v.v = Math.min(17, v.v + 7 * dt);
+    const [hl, hw] = footprint(v.model);
+    giveWay(v, hl * 2, hw * 2, traffic.cars, dt);
+    const p = { x: v.x + Math.sin(v.yaw) * v.v * dt, z: v.z + Math.cos(v.yaw) * v.v * dt };
+    if (C.resolve(p, Math.min(1.2, hw), 0).hit) v.v *= 0.9;
+    v.x = p.x; v.z = p.z;
+    for (const w of v.model.wheels) w.rotation.x += v.v * dt / 0.36;
+    // Mane standing in the road: it doesn't stop for him either
+    if (mode === 'foot' && v.v > 3) {
+      const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), dx = P.x - v.x, dz = P.z - v.z;
+      if (Math.abs(dx * fx + dz * fz) < hl + 0.42 && Math.abs(dx * fz - dz * fx) < hw + 0.42) runOver(fx * v.v, fz * v.v, v.v, now);
+    }
   }
   // carjacking the patrol: the officer gets pulled out (only an officer is ever in a unit), the car is yours, and the
   // whole department hears about it: one heat level up on the spot
@@ -6218,7 +6363,7 @@ async function boot() {
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },
     heat, addHeat, washes, fits, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; }, get timeScale() { return timeScale; }, get stuntSlow() { return stuntSlow(); },
     get idleT() { return idleT; }, set idleT(v: number) { idleT = v; },
-    mane, takeBridge, runOver, get downT() { return downT; }, liftOf, get jack() { return jack; },
+    mane, takeBridge, runOver, get downT() { return downT; }, liftOf, get jack() { return jack; }, backOdds: (k: number) => { dev_.backOdds = k; }, get back() { return back; }, get cur() { return mode === 'car' ? cur : null; },
     get trains() { return trains; }, startBust, takeCruiser: (u: Unit) => takeCruiser(u), get bust() { return bust; }, get swimming() { return swimming; },
     makeClassic, ARCHES, cast: { all: CAST, temperArch, onStreet, recast: (p: Ped) => recast(p), get queued() { return recastQ.size; }, get pooled() { return pooled; } }, wetHit: (h: WetHit) => wetHit(h), get spills() { return spills.length; }, ffSpills: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { updateSpills(0.05); for (const c of traffic.cars) if (c.spill) c.spill = Math.max(0, c.spill - 0.05); } },
     surfaceY, terrain: { groundY, railGround, railDug, decksAt, standY: terrainStand }, crews, potholes, ffCrews: (sec: number) => { for (let t = 0; t < sec; t += 0.05) crews.update(0.05, crewState()); }, damage, flatTire, repair, blue, gates, bigmapIcons: () => mapIcons(), gateStep, gateTravel: (a: number, b: number) => gateTravel(gates[a], gates[b]), get gateCool() { return gateCool; }, set gateCool(v: number) { gateCool = v; }, blastStep, smokeStep, writtenUp, thirsty, get burnt() { return burnt.size; }, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, fare, rc, tro, get trolley() { return trolley; }, flying, rideHorn, startFare, chime, launchRC, ff3c: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { stage3cStep(0.05); loopStep(0.05); } }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
