@@ -26,6 +26,7 @@ export interface MoonStudio {
   root: THREE.Group;
   replaced: Set<number>; // OSM buildings drawn here, which the chunk builder must skip
   setNight(n: number): void;
+  glows: [THREE.Material, number, number][];
   spot: { x: number; z: number; yaw: number } | null; // out on Marshall, looking at the storefront (for testing)
 }
 
@@ -248,7 +249,7 @@ export function buildMoonStudio(D: RealData, C: Colliders, lowSpec: boolean): Mo
   const replaced = new Set<number>();
   const dayGlow: [THREE.MeshStandardMaterial, number, number][] = [];
   const glow = (m: THREE.MeshStandardMaterial, day: number, night: number) => { dayGlow.push([m, day, night]); return m; };
-  const api: MoonStudio = { root, replaced, spot: null, setNight(n) { for (const [m, d, nn] of dayGlow) m.emissiveIntensity = d + (nn - d) * n; } };
+  const api: MoonStudio = { root, replaced, spot: null, glows: dayGlow, setNight(n) { for (const [m, d, nn] of dayGlow) m.emissiveIntensity = d + (nn - d) * n; } };
 
   // find it: by name, else whatever stands at the corner
   let bi = D.buildings.findIndex((b) => b.n === 'Sun Studio');

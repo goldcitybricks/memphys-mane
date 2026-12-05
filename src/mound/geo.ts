@@ -2,6 +2,7 @@
 // draws the neighborhood in a handful of draw calls.
 import * as THREE from 'three';
 import { lean } from './lean';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type V3 = [number, number, number];
 export interface UVRect { u0: number; v0: number; u1: number; v1: number }
@@ -120,3 +121,100 @@ function normal(a: V3, b: V3, c: V3): V3 {
 }
 
 export const col = (hex: string | number) => new THREE.Color(hex);
+
+// ---------- one draw per look, not one per piece: a hand-built landmark is hundreds of little meshes (a cornice, a
+// lamp, a sign), each its own draw call; on a phone that was most of the frame (Moon Studio alone was 450 draws seen
+// from anywhere downtown). This bakes a finished, settled, static group into one mesh per material per patch of
+// ground. Materials that look the same are shared; any with a glow of its own (setNight turns those up at night) is
+// kept as it is, so it still answers to its owner. Only for groups nothing moves or looks up afterwards.
+const SKIP_KEYS = new Set(['uuid', 'id', 'name', 'version', 'userData', 'onBeforeCompile', 'customProgramCacheKey']);
+function matKey(m: THREE.Material, glows?: Map<THREE.Material, string>): string {
+  const s = m as THREE.MeshStandardMaterial;
+  // a glow: left for its owner to dim and light, unless the owner says how it's lit (then look-alikes lit the same
+  // way share one)
+  const gk = glows?.get(m);
+  if (s.emissive && s.emissive.getHex() !== 0 && gk === undefined) return 'id:' + m.uuid;
+  if (m.onBeforeCompile && m.onBeforeCompile.toString() !== THREE.Material.prototype.onBeforeCompile.toString()) return 'id:' + m.uuid;
+  const parts: string[] = [m.type];
+  for (const k of Object.keys(m).sort()) {
+    if (SKIP_KEYS.has(k) || k.startsWith('_')) continue;
+    const v = (m as unknown as Record<string, unknown>)[k];
+    if (v === null || v === undefined || typeof v === 'function') continue;
+    if (typeof v === 'object') { const o = v as { isColor?: boolean; getHex?: () => number; uuid?: string; isVector2?: boolean; x?: number; y?: number }; parts.push(k + ':' + (o.isColor ? o.getHex!() : o.uuid ? o.uuid : o.isVector2 ? `${o.x},${o.y}` : 'o')); }
+    else parts.push(k + ':' + v);
+  }
+  return (gk ? 'glow ' + gk + '|' : '') + parts.join('|');
+}
+export function mergeStatic(root: THREE.Object3D, cell = 80, glowList?: [THREE.Material, ...number[]][]): { before: number; after: number } {
+  const glows = glowList ? new Map(glowList.map(([m, ...k]) => [m, k.join(',')] as [THREE.Material, string])) : undefined;
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), M = new THREE.Matrix4(), P = new THREE.Vector3();
+  const buckets = new Map<string, { mat: THREE.Material; geos: THREE.BufferGeometry[]; cast: boolean; recv: boolean }>();
+  const shared = new Map<string, THREE.Material>();
+  const gone: THREE.Mesh[] = [];
+  let before = 0;
+  root.traverse((o) => {
+    const me = o as THREE.Mesh;
+    if (!me.isMesh || (me as unknown as THREE.InstancedMesh).isInstancedMesh || (me as unknown as THREE.SkinnedMesh).isSkinnedMesh || !me.geometry?.attributes.position) return;
+    if (me.morphTargetInfluences || o.userData.keep || o.userData.abs || o.renderOrder) return;
+    let vis = true; for (let q: THREE.Object3D | null = o; q && q !== root; q = q.parent) if (!q.visible) vis = false;
+    if (!vis) return;
+    const mats = Array.isArray(me.material) ? me.material : [me.material];
+    if (mats.some((m) => (m as THREE.MeshStandardMaterial).vertexColors || (m as THREE.ShaderMaterial).isShaderMaterial)) return;
+    before += mats.length;
+    M.multiplyMatrices(inv, me.matrixWorld);
+    const flip = M.determinant() < 0;
+    let g = me.geometry.index ? me.geometry.toNonIndexed() : me.geometry.clone();
+    g.applyMatrix4(M);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    // the same set of attributes on everything merged together
+    const n = g.attributes.position.count;
+    const keep = new THREE.BufferGeometry();
+    keep.setAttribute('position', g.attributes.position); keep.setAttribute('normal', g.attributes.normal);
+    keep.setAttribute('uv', g.attributes.uv ?? new THREE.BufferAttribute(new Float32Array(n * 2), 2));
+    if (flip) { // a mirrored piece: put its triangles back the right way round
+      for (const a of [keep.attributes.position, keep.attributes.normal, keep.attributes.uv] as THREE.BufferAttribute[]) {
+        const s = a.itemSize, arr = a.array as Float32Array;
+        for (let t = 0; t < n; t += 3) for (let c = 0; c < s; c++) { const x = arr[(t + 1) * s + c]; arr[(t + 1) * s + c] = arr[(t + 2) * s + c]; arr[(t + 2) * s + c] = x; }
+      }
+    }
+    me.geometry.computeBoundingSphere(); P.copy(me.geometry.boundingSphere!.center).applyMatrix4(me.matrixWorld);
+    const ck = `${Math.floor(P.x / cell)},${Math.floor(P.z / cell)}|${me.castShadow ? 1 : 0}${me.receiveShadow ? 1 : 0}|${o.userData.rigid ? 1 : 0}`;
+    const groups = Array.isArray(me.material) && g.groups.length ? g.groups : [{ start: 0, count: n, materialIndex: 0 }];
+    for (const gr of groups) {
+      const mat = mats[gr.materialIndex ?? 0]; if (!mat || mat.visible === false) continue;
+      const mk = matKey(mat, glows), sh = shared.get(mk) ?? (shared.set(mk, mat), mat);
+      const piece = groups.length > 1 ? sub(keep, gr.start, Math.min(gr.count, n - gr.start)) : keep;
+      const k = ck + '|' + mk;
+      const b = buckets.get(k) ?? buckets.set(k, { mat: sh, geos: [], cast: me.castShadow, recv: me.receiveShadow }).get(k)!;
+      b.geos.push(piece);
+    }
+    g.dispose();
+    gone.push(me);
+  });
+  const goneSet = new Set<THREE.Object3D>(gone);
+  for (const me of gone) {
+    // anything hung on a merged piece that isn't merged itself (a light, a sprite) stays where it is in the world
+    for (const c of [...me.children]) if (!goneSet.has(c)) root.attach(c);
+    me.removeFromParent();
+  }
+  let after = 0;
+  for (const b of buckets.values()) {
+    const g = b.geos.length === 1 ? b.geos[0] : mergeGeometries(b.geos, false);
+    if (!g) continue;
+    g.computeBoundingSphere(); g.computeBoundingBox();
+    const m = new THREE.Mesh(g, b.mat); m.castShadow = b.cast; m.receiveShadow = b.recv;
+    m.userData.settled = true; m.userData.merged = true; m.matrixAutoUpdate = false;
+    root.add(m); after++;
+  }
+  // drop the groups left empty
+  const empty: THREE.Object3D[] = [];
+  root.traverse((o) => { if (o !== root && !(o as THREE.Mesh).isMesh && o.children.length === 0 && o.type === 'Group') empty.push(o); });
+  for (const o of empty) o.removeFromParent();
+  return { before, after };
+}
+function sub(g: THREE.BufferGeometry, start: number, count: number) {
+  const out = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'uv']) { const a = g.attributes[name] as THREE.BufferAttribute; out.setAttribute(name, new THREE.BufferAttribute((a.array as Float32Array).slice(start * a.itemSize, (start + count) * a.itemSize), a.itemSize)); }
+  return out;
+}

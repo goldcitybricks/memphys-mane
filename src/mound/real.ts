@@ -26,6 +26,7 @@ import { makeTreeKit, type Species } from './trees';
 import { buildControl, type Control } from './signals';
 import { parkAirwaysSigns } from './landmarks';
 import { buildMoonStudio } from './moonstudio';
+import { mergeStatic } from './geo';
 import { buildSouthUptown } from './southuptown';
 import { makeKitCity } from './kitcity';
 import { makeSiteKits } from './sitekits';
@@ -693,6 +694,11 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   for (const bi of mound.solid) { const q = footPolys.get(bi); if (q) C.removePoly(q); }
   const placed = [downtown.root, fairgrounds.root, moon.root, mound.root, southUptown.root, kitBlocks.root, ballpark.root, sterick.root, peabody.root, handy.root, forum.root, pyramid.root, civil.root];
   for (const r of placed) settle(r);
+  // the hand-built places, baked to one draw per look per patch of ground (geo.ts mergeStatic); Orange Mound
+  // (update() moves things) and the Pyramid (its own fog distance) stay as built
+  const draws: Record<string, [number, number]> = {};
+  for (const [nm, r] of [['downtown', downtown.root], ['fairgrounds', fairgrounds.root], ['moon', moon.root], ['southUptown', southUptown.root], ['ballpark', ballpark.root], ['sterick', sterick.root], ['peabody', peabody.root], ['handy', handy.root], ['forum', forum.root], ['civil', civil.root]] as const) { const q = mergeStatic(r, 160, nm === 'downtown' ? downtown.glows : nm === 'moon' ? moon.glows : undefined); draws[nm] = [q.before, q.after]; }
+  root.userData.mergedDraws = draws;
 
   // ---------- the parts that stay: water (flat, at its own level), and the parks and lots, which are cut up by chunk
   // so they can lie on the ground's hills without the whole city's worth of them being built at once

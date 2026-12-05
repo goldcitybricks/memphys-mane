@@ -466,3 +466,72 @@ export function makeTag(text: string, color = '#f5c542') {
   s.scale.set(3, 0.47, 1);
   return s;
 }
+
+// ---------- a car seen from down the street: one mesh, one draw. A 2027 car is ~25 draws (its paint, glass, trim,
+// lamps, four wheels of three materials each, and every part that can come off); a block of traffic was half a
+// phone's frame. Past `far` meters the detailed car is hidden and this stand-in drawn instead: every piece baked
+// together with its material's color in the vertices (glass as dark tint), on one shared material. Built the first
+// time the car is far, kept with the model.
+const LOD_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.35 });
+const TINT = new THREE.Color('#1c232c'), tc = new THREE.Color();
+function buildLod(root: THREE.Object3D): THREE.Mesh | null {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), M = new THREE.Matrix4();
+  const geos: THREE.BufferGeometry[] = [];
+  root.traverse((o) => {
+    const me = o as THREE.Mesh;
+    if (!me.isMesh || o.userData.isLod || (me as unknown as THREE.InstancedMesh).isInstancedMesh || !me.geometry?.attributes.position) return;
+    for (let q: THREE.Object3D | null = o; q && q !== root; q = q.parent) if (!q.visible) return;
+    const mats = Array.isArray(me.material) ? me.material : [me.material];
+    let g = me.geometry.index ? me.geometry.toNonIndexed() : me.geometry.clone();
+    M.multiplyMatrices(inv, me.matrixWorld); g.applyMatrix4(M);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const n = g.attributes.position.count, col = new Float32Array(n * 3);
+    const groups = Array.isArray(me.material) && g.groups.length ? g.groups : [{ start: 0, count: n, materialIndex: 0 }];
+    for (const gr of groups) {
+      const m = mats[gr.materialIndex ?? 0] as THREE.MeshStandardMaterial | undefined;
+      if (!m) continue;
+      if (m.transparent && m.opacity < 0.95 || (m as THREE.MeshPhysicalMaterial).transmission) tc.copy(TINT);
+      else if (m.color) tc.copy(m.color); else tc.set('#808080');
+      if (m.emissive && m.emissiveIntensity > 0.3 && m.emissive.getHex() !== 0) tc.lerp(m.emissive, 0.5);
+      for (let i = gr.start; i < Math.min(n, gr.start + gr.count); i++) { col[i * 3] = tc.r; col[i * 3 + 1] = tc.g; col[i * 3 + 2] = tc.b; }
+    }
+    if (M.determinant() < 0) { // a mirrored piece (a wheel on the far side): triangles the right way round again
+      const flip = (a: THREE.BufferAttribute | Float32Array, s: number) => { const arr = (a as THREE.BufferAttribute).array ?? a; for (let t = 0; t + 2 < n; t += 3) for (let c = 0; c < s; c++) { const x = arr[(t + 1) * s + c]; arr[(t + 1) * s + c] = arr[(t + 2) * s + c]; arr[(t + 2) * s + c] = x; } };
+      flip(g.attributes.position as THREE.BufferAttribute, 3); flip(g.attributes.normal as THREE.BufferAttribute, 3); flip(col, 3);
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', g.attributes.position); out.setAttribute('normal', g.attributes.normal); out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geos.push(out);
+  });
+  if (!geos.length) return null;
+  const merged = mergeGeometries(geos, false); if (!merged) return null;
+  for (const g of geos) g.dispose();
+  merged.computeBoundingSphere();
+  const mesh = new THREE.Mesh(merged, LOD_MAT); mesh.castShadow = true; mesh.receiveShadow = true; mesh.userData.isLod = true;
+  return mesh;
+}
+// show the stand-in (far) or the real car (near); does nothing when it's already that way
+export function carLod(root: THREE.Object3D, far: boolean) {
+  const ud = root.userData;
+  if (!!ud.lodOn === far) return;
+  if (far) {
+    let lod = ud.lod as THREE.Mesh | null | undefined;
+    if (lod === undefined) { lod = buildLod(root); ud.lod = lod; if (lod) root.add(lod); }
+    if (!lod) return;
+    const hid: THREE.Object3D[] = [];
+    for (const c of root.children) if (c !== lod && c.visible && !c.userData.keepLod) { c.visible = false; hid.push(c); }
+    ud.lodHid = hid; lod.visible = true; ud.lodOn = true;
+  } else {
+    for (const c of (ud.lodHid as THREE.Object3D[] | undefined) ?? []) c.visible = true;
+    ud.lodHid = []; if (ud.lod) (ud.lod as THREE.Mesh).visible = false; ud.lodOn = false;
+  }
+}
+// the stand-in is out of date (a part torn off, a new paint job): build it again next time
+export function carLodReset(root: THREE.Object3D) {
+  const ud = root.userData;
+  if (ud.lodOn) carLod(root, false);
+  const lod = ud.lod as THREE.Mesh | null | undefined;
+  if (lod) { lod.removeFromParent(); lod.geometry.dispose(); }
+  ud.lod = undefined;
+}
