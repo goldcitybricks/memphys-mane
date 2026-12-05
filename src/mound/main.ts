@@ -1747,19 +1747,20 @@ async function boot() {
   const stickerTex = new THREE.TextureLoader().load(`assets/mound/memphys_cooler_sticker.jpg?v=${__BUILD__}`);
   stickerTex.colorSpace = THREE.SRGBColorSpace; stickerTex.anisotropy = 4;
   const stickerM = new THREE.MeshStandardMaterial({ map: stickerTex, emissive: '#ffffff', emissiveMap: stickerTex, emissiveIntensity: 0.2, roughness: 0.35 });
-  // the front: the MEMPHYS can-label wrap with the bill, coin and selection column (Jack's art, 1 Dec 2026)
+  // the front: ROYAL BY NATURE / GRAB COLD MEMPHYS HERE with the bill, coin and selection column (Jack's art, 5 Dec 2026;
+  // 512x1024 jpg, mipmapped; the face is 473:952 so the box front is 1.04 x 2.1 and nothing stretches)
   const vendTex = new THREE.TextureLoader().load(`assets/mound/memphys_vending_front.jpg?v=${__BUILD__}`);
   vendTex.colorSpace = THREE.SRGBColorSpace; vendTex.anisotropy = 4;
   const vendFrontM = new THREE.MeshStandardMaterial({ map: vendTex, emissive: '#ffffff', emissiveMap: vendTex, emissiveIntensity: 0.25, roughness: 0.3 });
   const vendBlackM = new THREE.MeshStandardMaterial({ color: '#141416', roughness: 0.55, metalness: 0.2 });
   for (const [x, z, yaw, shop] of STANDS) {
     const g = new THREE.Group();
-    // shaped to Jack's art: the front is as wide as his vending-machine face (about 1:2), the sides as deep as his
+    // shaped to Jack's art: the front is as wide as his vending-machine face (473:952), the sides as deep as his
     // fridge-cooler sticker (2:3) so it fits each side panel whole; the back is plain black
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.07, 2.1, 1.4), [stickerM, stickerM, vendBlackM, vendBlackM, vendFrontM, vendBlackM]);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.04, 2.1, 1.4), [stickerM, stickerM, vendBlackM, vendBlackM, vendFrontM, vendBlackM]);
     body.position.y = 1.05; body.castShadow = true; g.add(body); g.rotation.y = yaw;
-    // solid where it's drawn: 1.07 wide, 1.4 deep, turned with the machine
-    { const c = Math.cos(yaw), sn = Math.sin(yaw), hw = 0.56, hd = 0.72; C.addPoly([[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].flatMap(([a, b]) => [x + a * c + b * sn, z - a * sn + b * c]), 2.1); }
+    // solid where it's drawn: 1.04 wide, 1.4 deep, turned with the machine
+    { const c = Math.cos(yaw), sn = Math.sin(yaw), hw = 0.54, hd = 0.72; C.addPoly([[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].flatMap(([a, b]) => [x + a * c + b * sn, z - a * sn + b * c]), 2.1); }
     addPick({ kind: 'stand', x, z, shop }, g, false);
     if (shop) {
       const t1 = makeTag('MEMPHYS POWER UP', '#9fe0ff'); t1.position.set(x, 3.35, z); scene.add(t1);
