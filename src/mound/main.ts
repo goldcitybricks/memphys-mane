@@ -57,7 +57,8 @@ import { alongPath, giveWay, HEAT_MAX, HEAT_TITLES, Heat, nearestRoad, type Offi
 import { BigMap, type MapIcon } from './bigmap';
 import { ROADS, SIDEWALK, type Road } from './layout';
 import { RAMPS, makeRamp, rampAt, rampY } from './stunts';
-import { Services, flash, makeEngine } from './city';
+import { Services, flash, makeEngine, makeMedics } from './city';
+import { Jobs, EMPTY_JOBS, MEDIC_HOME, type JobSave } from './jobs';
 import { FAMILY_NAMES, VEHICLES, isBoat, isTwo, makeVehicle } from './vehicles';
 import { CAT_NAMES, COLLECTIBLE, ROSTER, SPEC, makeFieldhopper, makeHeli, makeParcelHeavy, nearestZone, pickSpec, specOf, styleOf } from './roster';
 import { streetClock } from './traffic';
@@ -84,6 +85,7 @@ interface MoundSave {
   stunts: number[]; bestAir: number; bestJump: number; jumps: number; notes: { x: number; z: number; text: string }[]; mapHide?: string[]; goldBlue: boolean; helped: number; litter: number; tips: number;
   wear?: Wear; closet?: string[]; // what Mane has on, and the clothes he owns (wardrobe.ts)
   ex?: ExSave; // exploration: Vinyl Records and the rest (explore/state.ts). `cans` is the old Golden Can list, kept as is
+  jobs?: JobSave; // side jobs (jobs.ts): best levels, water runs, race bests and wins
   stash?: string[]; stashAt?: Record<string, number>; scanner?: boolean; // water gear (gear.ts): stashes found, when each has water again (Date.now), the STASH SCANNER
 }
 const EMPTY: MoundSave = { cans: [], bestRun: 0, runs: 0, bestJam: 0, bestCombo: 0, soaked: 0, cash: 0, carried: [0], fit: '', maxHeat: 0, owned: ['pendleton'], home: '', clock: -1, garage: {}, played: 0, walked: 0, drove: 0, rides: 0, writeups: 0, washes: 0, earned: 0, driven: [], stunts: [], bestAir: 0, bestJump: 0, jumps: 0, notes: [], goldBlue: false, helped: 0, litter: 0, tips: 0 };
@@ -820,7 +822,7 @@ async function boot() {
   Input.attach(renderer.domElement);
   Input.stickEl = $('stick'); Input.knobEl = $('stick').querySelector('i')!;
   Input.bindButton($('bAction'), 'action'); Input.bindButton($('bJump'), 'jump'); Input.bindButton($('bJump'), 'brake');
-  Input.bindButton($('bSprint'), 'sprint'); Input.bindButton($('bRadio'), 'radio'); Input.bindButton($('bRadioPrev'), 'radioPrev'); Input.bindButton($('bLookL'), 'lookL'); Input.bindButton($('bLookR'), 'lookR'); Input.bindButton($('bMenu'), 'menu');
+  Input.bindButton($('bSprint'), 'sprint'); Input.bindButton($('bRadio'), 'radio'); Input.bindButton($('bRadioPrev'), 'radioPrev'); Input.bindButton($('bJob'), 'job'); Input.bindButton($('bLookL'), 'lookL'); Input.bindButton($('bLookR'), 'lookR'); Input.bindButton($('bMenu'), 'menu');
   Input.bindButton($('bFire'), 'fire'); Input.bindAim($('bFire')); Input.bindButton($('bAim'), 'aimTog'); Input.bindButton($('bShoulder'), 'shoulder'); Input.bindButton($('bSwap'), 'swap'); Input.bindButton($('bBoard'), 'board');
   const help = isTouch
     ? 'LEFT THUMB MOVES (AND DRIVES). DRAG THE RIGHT SIDE TO LOOK. ACTION GETS IN CARS AND TALKS. FIRE SOAKS (SLIDE YOUR THUMB OFF FIRE TO SHOOT ANY WAY), AIM LOCKS ON (SWIPE FOR THE NEXT TARGET, ⇄ SWAPS SHOULDER), SWAP CHANGES BLASTERS. BOARD HOPS ON YOUR SKATEBOARD: JUMP TO OLLIE, FLIP AND GRAB IN THE AIR, LAND ON RAILS TO GRIND. OFF A STUNT RAMP: STEER SPINS THE CAR, GAS AND BRAKE FLIP IT, HAND BRAKE + STEER ROLLS IT; LAND IT WHEELS DOWN. IN A CAR, RADIO ▶ AND ◀ CHANGE STATIONS. CINE (TOP) SWITCHES TO THE CINEMATIC CAMERA. AFTER A BIG CRASH OR JUMP, TAP INSTANT REPLAY TO WATCH IT AGAIN. TAP THE LITTLE MAP FOR THE CITY MAP.'
@@ -1370,11 +1372,12 @@ async function boot() {
       if (Input.consume('radio')) radio.next();
       if (Input.consume('radioPrev')) radio.prev();
       if (Input.consume('horn')) {
-        if (cur.lights) { cur.sirenOn = !cur.sirenOn; toast(cur.sirenOn ? 'SIRENS ON' : 'SIRENS OFF', cur.sirenOn ? 'TRAFFIC PULLS OVER FOR YOU' : '', 1200); if (!cur.sirenOn) flash(cur.lights, false, now); }
+        if (cur.lights) { cur.sirenOn = !cur.sirenOn; toast(cur.sirenOn ? 'SIRENS ON' : 'SIRENS OFF', cur.sirenOn ? 'TRAFFIC PULLS OVER FOR YOU' : '', 1200); if (!cur.sirenOn) flash(cur.lights, false, now); else jobs.sirens(cur); }
         else if (!rideHorn(cur)) Sound.sfx('horn', 0.5);
       }
       // R3 on a controller: start the ride's job (a fare, the shuttle, the ice cream chime) without honking
-      if (Input.consume('job') && !rideHorn(cur)) toast('NO JOB FOR THIS RIDE', 'TAXIS, THE GATE SHUTTLE, THE ICE CREAM TRUCK AND THE RC VAN HAVE ONE', 1800);
+      // (and the side jobs, jobs.ts: Medic One, Engine 9, a patrol car, Big Blue and the delivery vans; again to quit)
+      if (Input.consume('job') && !jobs.key(cur) && !rideHorn(cur)) toast('NO JOB FOR THIS RIDE', 'TAXIS, MEDIC ONE, ENGINE 9, PATROL CARS, BIG BLUE, DELIVERY VANS, THE GATE SHUTTLE, THE ICE CREAM TRUCK AND THE RC VAN HAVE ONE', 2200);
       // drive-by soaking: hold LOOK left or right to lean out the window, FIRE to spray. No look: over the hood.
       const look = mode !== 'car' || isTwo(cur.model.style.kind) ? 0 : Input.isDown('lookL') ? -1 : Input.isDown('lookR') ? 1 : 0;
       driveLook = look;
@@ -1528,6 +1531,8 @@ async function boot() {
     $('bJump').textContent = ride === 'heli' ? 'CLIMB' : mode === 'car' ? 'HAND BRAKE' : mode === 'board' ? 'OLLIE' : 'JUMP';
     $('bSprint').textContent = ride === 'heli' ? 'DESCEND' : mode === 'car' ? (cur.lights ? 'SIREN' : 'HORN') : 'RUN';
     $('bRadio').style.display = $('bRadioPrev').style.display = mode === 'car' ? 'flex' : 'none';
+    $('bJob').style.display = mode === 'car' && (jobs.on || jobs.kindFor(cur) !== '') ? 'flex' : 'none';
+    $('bJob').textContent = jobs.on ? 'QUIT' : 'JOB';
     $('bLookL').style.display = $('bLookR').style.display = mode === 'car' && isTouch && !isTwo(cur.model.style.kind) ? 'flex' : 'none';
     const low = mode === 'car' && !!cur.hy;
     $('bSwap').style.display = mode === 'car' && !low ? 'none' : 'flex';
@@ -2882,7 +2887,7 @@ async function boot() {
   $('zIn').addEventListener('click', () => bigmap.setZoom(bigmap.zoom * 1.5));
   $('zOut').addEventListener('click', () => bigmap.setZoom(bigmap.zoom / 1.5));
   $('zMe').addEventListener('click', () => { const a = actorPos(); if (bigmap.zoom < 2) bigmap.zoom = 2.5; bigmap.center(a.x, a.z); bigmap.draw(); });
-  const LEGEND: [string, string, string][] = [['#fff1a8', '', 'YOU'], ['#d43a3a', 'T', "UNCLE T'S PIT"], ['#b07cff', 'S', 'SKATE JAM'], ['#5ca0ff', 'B', 'BIG BLUE'], ['#5ce1ff', 'M', 'MEMPHYS MACHINE'], ['#ffffff', '+', 'BLASTER'], ['#3a7ae0', 'W', 'CAR WASH'], ['#b040ff', 'K', MOD_SHOP], ['#ff8ad8', 'F', 'FRESH FIT'], ['#3ae07a', 'H', 'HOME'], ['#9fe0ff', '$', 'FOR SALE'], ['#ff7a1a', '^', 'STUNT SPOT'], ['#ff5a1a', '!', 'CALL FOR HELP'], ['#b8e05a', '!', 'LITTERBUG'], ['#c8202a', '9', 'ENGINE 9'], ['#1c9f98', 'L', 'CITY LOOP BUS'], ['#2a6a3a', '~', 'MUD ISLAND LAUNCH'], ['#ff2a2a', '', 'PATROL'], ['#7fe6ff', 'G', 'SPLASHGATE · LOSES THE HEAT'], ['#ff3a2a', '!', 'MAYHEM'], ['#3ae0a0', 'C', 'GAMESOVER CARDS'], ['#e8c070', '', 'HISTORICAL MARKER'], ...(MURALS_ON ? [['#ff6ad5', '', 'MURAL'] as [string, string, string]] : []), ['#6a6a72', '', 'FOUND']];
+  const LEGEND: [string, string, string][] = [['#fff1a8', '', 'YOU'], ['#d43a3a', 'T', "UNCLE T'S PIT"], ['#b07cff', 'S', 'SKATE JAM'], ['#5ca0ff', 'B', 'BIG BLUE'], ['#5ce1ff', 'M', 'MEMPHYS MACHINE'], ['#ffffff', '+', 'BLASTER'], ['#3a7ae0', 'W', 'CAR WASH'], ['#b040ff', 'K', MOD_SHOP], ['#ff8ad8', 'F', 'FRESH FIT'], ['#3ae07a', 'H', 'HOME'], ['#9fe0ff', '$', 'FOR SALE'], ['#ff7a1a', '^', 'STUNT SPOT'], ['#ff5a1a', '!', 'CALL FOR HELP'], ['#b8e05a', '!', 'LITTERBUG'], ['#c8202a', '9', 'ENGINE 9'], ['#ffffff', '+', 'MEDIC ONE'], ['#ff3aa0', 'R', 'STREET RACE'], ['#1c9f98', 'L', 'CITY LOOP BUS'], ['#2a6a3a', '~', 'MUD ISLAND LAUNCH'], ['#ff2a2a', '', 'PATROL'], ['#7fe6ff', 'G', 'SPLASHGATE · LOSES THE HEAT'], ['#ff3a2a', '!', 'MAYHEM'], ['#3ae0a0', 'C', 'GAMESOVER CARDS'], ['#e8c070', '', 'HISTORICAL MARKER'], ...(MURALS_ON ? [['#ff6ad5', '', 'MURAL'] as [string, string, string]] : []), ['#6a6a72', '', 'FOUND']];
   // category toggles on the big map, saved
   function mapCats() {
     const hide = save.mapHide ?? [];
@@ -2917,6 +2922,8 @@ async function boot() {
     if (loop.on) { const s2 = loop.stops[loop.i]; out.push({ x: s2.x, z: s2.z, color: '#5ce1d0', letter: String(loop.i + 1), r: 7 }); }
     if (places) { if (mudLaunch) out.push({ x: mudLaunch.x, z: mudLaunch.z, color: '#2a6a3a', letter: '~', r: 6 }); }
     if (run.on) { const s = run.stops[run.i]; out.push({ x: s.x, z: s.z, color: '#f5c542', letter: '$', r: 8 }); }
+    out.push(...jobs.icons());
+    if (places && medicVeh && (mode !== 'car' || cur !== medicVeh)) out.push({ x: medicVeh.x, z: medicVeh.z, color: '#ffffff', letter: '+', r: 6, ring: '#d42a2a' });
     for (const u of heat.units) out.push({ x: u.x, z: u.z, color: u.parked ? '#ff8a8a' : '#ff2a2a', letter: '', r: 4.5, ring: '#2a6aff' });
     if (show('GATES')) for (const gt of gateFound()) out.push({ x: gt.x, z: gt.z, color: '#7fe6ff', letter: 'G', r: 8, ring: '#1a6aff' });
     if (explore) out.unshift(...explore.mapIcons(show)); // under the places
@@ -3630,6 +3637,30 @@ async function boot() {
   tagVeh(placeNear('fieldhopper', FAIR, 10, 300, 7), 'FIELDHOPPER · TAKE OFF DOWN THE STREET', '#ffe9a0', 3.4);
   if (save.meterKing) tagVeh(placeNear('meter-king', HOME, 10, 200), 'METER KING · YOURS', '#f5c542');
 
+  // ---------- side jobs (jobs.ts): paramedic, firefighter, vigilante, the MEMPHYS Water run, street races.
+  // Medic One waits by Regional One with its light bar; Engine 9, the patrol cars and Big Blue are already out there
+  let medicVeh: Veh | null = null;
+  if (REAL) {
+    const p = curbNear(MEDIC_HOME, 0, 220, 7);
+    if (p) { const m = makeMedics(); medicVeh = addVeh(m.model, p.x, p.z, p.yaw, 'MEDIC ONE'); medicVeh.lights = m.lights; flash(m.lights, false, 0); tagVeh(medicVeh, 'MEDIC ONE · PARAMEDIC CALLS', '#ffb0b0', 3.4); }
+  }
+  save.jobs = { ...EMPTY_JOBS(), ...save.jobs };
+  const jobs = new Jobs({
+    scene, puff: puffTex, real: !!REAL && !!realTraffic,
+    toast, obj: (t) => { $('obj').textContent = t ?? IDLE_OBJ; },
+    pay: (n) => { save.cash += n; save.earned += n; writeSave(save); },
+    sfx: (n, v, r) => Sound.sfx(n as Parameters<typeof Sound.sfx>[0], v, r),
+    say: (who, line, x, y, z, ms) => say(who, line, () => new THREE.Vector3(x, y, z), ms),
+    car: () => (mode === 'car' ? cur : null),
+    busy: () => bust.on ? 'YOU\'RE GETTING BUSTED' : dry.on ? 'DRINK SOME WATER FIRST' : fare.on ? 'THE METER\'S RUNNING' : loop.on ? 'FINISH THE LOOP FIRST' : run.on ? 'FINISH THE RIB RUN FIRST' : jam.on ? 'FINISH THE SKATE JAM FIRST' : explore?.mayhemOn ? 'FINISH THE MAYHEM FIRST' : mode === 'car' && (isHeli(cur) || isBoat(cur.model.style.kind)) ? 'NOT IN THIS RIDE' : '',
+    curbs: (a, r0, r1, len) => curbPool(a, r1).filter((q) => { const d = Math.hypot(q.x - a.x, q.z - a.z); return d >= r0 && d <= r1 && fitsCurb(q, len); }),
+    path: (a, b, yaw) => (realTraffic ? realTraffic.path(a.x, a.z, b.x, b.z, yaw) : []),
+    person: (seed) => makePerson(seed), pose: (r, p) => setPose(r, p), walk: (r, t) => animateWalk(r, t, 1), drop: (r) => { scene.remove(r.root); dropRig(r); },
+    carModel: (id) => makeVehicle(styleOf(SPEC.get(id)!)),
+    traffic: () => traffic.cars.map((c) => ({ x: c.x, z: c.z, v: c.speed })),
+    get save() { return save.jobs!; }, write: () => writeSave(save),
+  });
+
   // ---------- the Skymane: the MEMPHYS Water helicopter on its pad on Mud Island (Jack, 5 Dec 2026). Get in like any
   // ride; it spools up for a couple of seconds, then Space / X / CLIMB lifts it, Shift / Square / DESCEND brings it
   // down, the stick tilts it forward and back and turns it. Buildings, the bridge's steel and a hard landing hurt it;
@@ -4188,7 +4219,7 @@ async function boot() {
     else return false;
     return true;
   }
-  function stage3cStep(dt: number) { walkStep(dt); fareStep(dt); rcStep(); trolleyStep(dt); trainStep(dt); }
+  function stage3cStep(dt: number) { walkStep(dt); fareStep(dt); rcStep(); trolleyStep(dt); trainStep(dt); jobs.step(dt); }
 
   function clearLoop() {
     for (const s2 of loop.stops) { scene.remove(s2.beam, s2.tag); for (const r of s2.riders) scene.remove(r.root); }
@@ -4667,6 +4698,7 @@ async function boot() {
         ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`]]],
       ['EDUCATION', [['AQUIFER CARDS', `${e?.cardCount ?? 0}/50`], ['KNOWLEDGE', `${Math.round(((e?.cardCount ?? 0) / 50) * 100)}%`], ['HISTORICAL MARKERS', `${e?.markerCount ?? 0}/${e?.markers.length ?? 0}`], ...(MURALS_ON ? [['MURALS SEEN', `${e?.muralCount ?? 0}/${e?.murals.length ?? 0}`] as [string, string]] : [])]],
       ['ECONOMY', [['CASH ON HAND', `$${save.cash}`], ['CASH EARNED', `$${save.earned}`], ['TIPS PICKED UP', `$${save.tips}`], ['STUNT MONEY', `$${(money.jumps ?? 0).toLocaleString()}`], ['MAYHEM MONEY', `$${(money.mayhem ?? 0).toLocaleString()}`]]],
+      ['JOBS', [['PARAMEDIC', `LEVEL ${save.jobs?.medic ?? 0}/10`], ['FIREFIGHTER', `LEVEL ${save.jobs?.fire ?? 0}/10`], ['VIGILANTE', `LEVEL ${save.jobs?.vigil ?? 0}/10`], ['MEMPHYS WATER RUNS', String(save.jobs?.runs ?? 0)], ['STREET RACES WON', `${save.jobs?.wins.length ?? 0}/4`], ['TAXI FARES', String(save.fares ?? 0)]]],
       ['GENERAL', [['TIME IN THE CITY', `${hh}H ${String(mm).padStart(2, '0')}M`], ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)],
         ['HIGHEST HEAT', String(save.maxHeat)], ['TIMES WRITTEN UP', String(save.writeups)], ['CAR WASHES', String(save.washes)], ['CLOTHES OWNED', `${ITEMS.filter((i) => i.price && save.closet?.includes(i.id)).length}/${ITEMS.filter((i) => i.price).length}`]]],
     ];
@@ -5581,6 +5613,7 @@ async function boot() {
     const burst = h.power >= 4;
     let struck = false;
     if (services.wet(h.x, h.z, h.y)) return true;
+    if (jobs.wet(h)) { if (!quietHits) hitConfirm(h.x, h.y, h.z, burst); return true; }
     if (h.y > 6 && skyWet(h)) return true;
     if (explore?.mayhemWet(h)) { if (!quietHits) hitConfirm(h.x, h.y, h.z, burst); return true; }
     const mark = (x: number, z: number) => { if (!quietHits) hitConfirm(x, h.y, z, burst); };
@@ -7346,7 +7379,7 @@ async function boot() {
     if (!v.home && v.name === 'PARKED') toast(isTwo(v.model.style.kind) ? 'KEY WAS IN IT' : 'KEYS WERE IN THE VISOR', `${nm} · ${fam} · ${tip}. THE OWNER WAVED FROM THE PORCH. BRING IT BACK!`, 2600);
     else if (!v.home && !v.cannon) toast(nm, `${fam} · ${tip}`, 2000);
     if (v.model.style.id === 'turnkey-afterhours' && !v.model.root.userData.found && (v.model.root.userData.found = true)) setTimeout(() => { toast('WHY IS THE TRUNK FULL OF WATER?', 'THREE CASES OF MEMPHYS WATER BACK THERE. SOMEBODY WAS HYDRATING FOR THE WHOLE BLOCK. +25 HYDRATION', 3200); hyd = Math.min(100, hyd + 25); }, 2300);
-    const hint = ACT_HINT[spec?.id ?? '']; if (hint && v !== rc.car) setTimeout(() => { if (mode === 'car' && cur === v) toast(nm, hint, 2600); }, 2400);
+    const hint = ACT_HINT[spec?.id ?? ''] ?? (jobs.hint(v) || undefined); if (hint && v !== rc.car) setTimeout(() => { if (mode === 'car' && cur === v) toast(nm, hint, 2600); }, 2400);
     if (v === bus && !loop.on) setTimeout(() => { if (mode === 'car' && cur === bus && !loop.on) startLoop(); }, 2200);
   }
   function exitCar() {
@@ -7620,7 +7653,7 @@ async function boot() {
     mane, takeBridge, runOver, get downT() { return downT; }, liftOf, get jack() { return jack; }, backOdds: (k: number) => { dev_.backOdds = k; }, get back() { return back; }, get cur() { return mode === 'car' ? cur : null; },
     get trains() { return trains; }, startBust, takeCruiser: (u: Unit) => takeCruiser(u), get bust() { return bust; }, get swimming() { return swimming; },
     makeClassic, ARCHES, cast: { all: CAST, temperArch, onStreet, recast: (p: Ped) => recast(p), get queued() { return recastQ.size; }, get pooled() { return pooled; } }, wetHit: (h: WetHit) => wetHit(h), get spills() { return spills.length; }, ffSpills: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { updateSpills(0.05); for (const c of traffic.cars) if (c.spill) c.spill = Math.max(0, c.spill - 0.05); } },
-    surfaceY, terrain: { groundY, railGround, railDug, decksAt, standY: terrainStand }, crews, potholes, ffCrews: (sec: number) => { for (let t = 0; t < sec; t += 0.05) crews.update(0.05, crewState()); }, damage, flatTire, repair, blue, gates, bigmapIcons: () => mapIcons(), gateStep, gateTravel: (a: number, b: number) => gateTravel(gates[a], gates[b]), get gateCool() { return gateCool; }, set gateCool(v: number) { gateCool = v; }, blastStep, smokeStep, writtenUp, thirsty, get burnt() { return burnt.size; }, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, fare, rc, tro, get trolley() { return trolley; }, flying, rideHorn, startFare, chime, launchRC, ff3c: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { stage3cStep(0.05); loopStep(0.05); } }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
+    surfaceY, terrain: { groundY, railGround, railDug, decksAt, standY: terrainStand }, crews, potholes, ffCrews: (sec: number) => { for (let t = 0; t < sec; t += 0.05) crews.update(0.05, crewState()); }, damage, flatTire, repair, blue, gates, bigmapIcons: () => mapIcons(), gateStep, gateTravel: (a: number, b: number) => gateTravel(gates[a], gates[b]), get gateCool() { return gateCool; }, set gateCool(v: number) { gateCool = v; }, blastStep, smokeStep, writtenUp, thirsty, get burnt() { return burnt.size; }, get bus() { return bus; }, loop, startLoop, ffLoop: (sec: number) => { for (let t = 0; t < sec; t += 0.05) loopStep(0.05); }, get mudLaunch() { return mudLaunch; }, sky, fare, rc, tro, get trolley() { return trolley; }, flying, rideHorn, startFare, chime, launchRC, jobs, get medicVeh() { return medicVeh; }, ff3c: (sec: number) => { for (let t = 0; t < sec; t += 0.05) { stage3cStep(0.05); loopStep(0.05); } }, makePerson, setPose, animateWalk, equip: (b: number) => equip(b),
     setTime: (h: number) => { gameMin = h * 60; }, setWeather: (w: Weather) => { weather = w; weatherT = 9999; }, get wet() { return wet; }, set wet(v: number) { wet = v; }, get rainK() { return rainK; }, set rainK(v: number) { rainK = v; cloudK = v; },
     THREE, Raycaster: THREE.Raycaster, V3: THREE.Vector3,
     feel: { get hitStop() { return hitStop; }, get jumpK() { return jumpK; }, get camSpeed() { return camSpeed; }, get camFov() { return camFov; }, get shake() { return shake; }, camPos, feelHit, dentAt: (v: Veh, x: number, z: number, nx: number, nz: number, k: number) => dentAt(v, x, z, nx, nz, k), get slides() { return slides.size; }, get junk() { return junk.length; }, camera_: (dt: number) => camera_(dt), plantWheels },
