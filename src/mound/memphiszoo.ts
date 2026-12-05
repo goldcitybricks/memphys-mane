@@ -352,7 +352,6 @@ export function buildMemphisZoo(D: RealData, C: Colliders, lowSpec: boolean): Me
     // the hall's inside walls (the pylons' inner sides) and the piers between the openings are solid; the ways through are open
     for (let i = 0; i + 1 < cuts.length; i++) { const a0 = cuts[i], a1 = cuts[i + 1]; if (!HOLES.find((q) => q[0] === a0)) solid(a0, 0, a1, 1.2, GH_H + 1); }
   }
-  root.add(Pl.build(plainM, shadow)); root.add(Ps2.build(sandCornM, shadow));
 
   // ---------- the courtyard blocks: sand walls, flat roofs, the colonnade porches facing in
   {
@@ -444,6 +443,9 @@ export function buildMemphisZoo(D: RealData, C: Colliders, lowSpec: boolean): Me
     root.add(Fz.build(friezeM, shadow)); root.add(Wl.build(wallM, shadow)); root.add(Cl.build(colM, shadow));
   }
   root.add(Pc.build(corniceM, shadow));
+  // the plain plaster (the courtyard blocks' outer sides and backs, the pylons' backs, the gate hall) and the sand
+  // cornices: built once everything has added its faces (built earlier, the blocks' backs were left open)
+  root.add(Pl.build(plainM, shadow)); root.add(Ps2.build(sandCornM, shadow));
 
   // ---------- the reflecting pool and the obelisk at its end
   {

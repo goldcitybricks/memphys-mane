@@ -1,4 +1,5 @@
 // Moved out of main.ts boot() unchanged (tools/mound/split-main.cjs); shared names go through wld (game/ctx.ts).
+import { parkGolfCarts } from '../golfcarts';
 import * as THREE from 'three';
 import { MAP_SCALE } from '../world';
 import { dropFrame, liftFrame, surfaceY, groundY, roadDeck, nodeDeck, railDeck, surveyY, dipWalls } from '../terrain';
@@ -109,6 +110,8 @@ export function installPit(wld: World) {
       addVeh(makeVehicle(style, k + 1), p.x, p.z, p.yaw, 'PARKED');
     }
   }
+  // a row of golf carts at every golf course's clubhouse (golfcarts.ts)
+  if (wld.REAL) parkGolfCarts((m, x, z, yaw) => addVeh(m, x, z, yaw, 'GOLF CART'), lowSpec);
 
   // ---------- the Fairgrounds pond: a dock and three boats (the river comes with the Riverfront)
   // (the classic map only: on the real map that spot is Orange Mound's yards and streets, and the boats are on the river)
