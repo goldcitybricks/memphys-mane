@@ -18,7 +18,7 @@ export const VEHICLES: CarStyle[] = [
   { kind: 'coupe', body: '#8e2430', name: 'NIGHT TRAIN' }, { kind: 'coupe', body: '#c8901e', name: 'DELTA COUPE' }, { kind: 'coupe', body: '#2a8a4a', name: 'SOUL COUPE' },
   { kind: 'boxy', body: '#3e5b3a', name: 'LONG HAUL' }, { kind: 'boxy', body: '#4a4a50', name: 'DEACON' }, { kind: 'boxy', body: '#7a3ab8', name: 'GRAPE DRANK' },
   { kind: 'suv', body: '#1a1a22', name: 'PARKWAY' }, { kind: 'suv', body: '#d8d8dc', name: 'RIVERSIDE' }, { kind: 'suv', body: '#8a2a1a', name: 'BLUFF RUNNER' },
-  { kind: 'van', body: '#e8e8ee', name: 'CHOIR VAN' }, { kind: 'van', body: '#e07030', name: 'BOOGIE VAN' }, { kind: 'van', body: '#5ce1ff', roof: '#ffffff', name: 'SNO-BALL VAN' },
+  { kind: 'van', body: '#e8e8ee', name: 'CHOIR VAN' }, { kind: 'van', body: '#e07030', name: 'BOOGIE VAN' }, { kind: 'van', body: '#5ce1ff', roof: '#ffffff', name: 'FREEZE CUP VAN' },
   { kind: 'pickup', body: '#22365c', name: 'HAULER' }, { kind: 'pickup', body: '#7a1c22', name: 'MUDSLINGER' }, { kind: 'pickup', body: '#c8b088', name: 'FARMHAND' },
   { kind: 'aether', body: '#e8e8ee', name: 'AETHERCAR' },
   { kind: 'moto', body: '#d43a3a', name: 'MIDNIGHT' }, { kind: 'moto', body: '#1a1a22', name: 'SPROCKET' }, { kind: 'moto', body: '#2a8ad4', name: 'BLUES CRUISER' },

@@ -1703,7 +1703,7 @@ async function boot() {
     $('wAmmo').textContent = wpn >= 0 ? ammoText(wpn) : '';
   }
 
-  // ---------- pickups: MEMPHYS Water cans (ammo), blasters out in the city, sno-balls (ice), MEMPHYS machines (buy)
+  // ---------- pickups: MEMPHYS Water cans (ammo), blasters out in the city, freeze cups (ice), MEMPHYS machines (buy)
   type Pick = { kind: 'ammo' | 'blaster' | 'ice' | 'stand' | 'mane' | 'fit'; t?: AmmoType; b?: number; free?: boolean; shop?: string; amt?: number; name?: string; x: number; z: number; obj: THREE.Object3D; back: number };
   const picks: Pick[] = [];
   const STAND_COST = 3; // a MEMPHYS machine power-up (Jack, 1 Dec 2026)
@@ -1730,7 +1730,7 @@ async function boot() {
   for (const [x, z] of [[372, 151], [-318, -246], [-392.5, 20], [0, 140], [60, 8]] as const) {
     const g = new THREE.Group();
     const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.15, 0.36, 14), new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6 })); cup.position.y = 0.95; g.add(cup);
-    const top = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 10), new THREE.MeshStandardMaterial({ color: '#dff4ff', emissive: '#9fe0ff', emissiveIntensity: 0.4, roughness: 0.3 })); top.position.y = 1.18; g.add(top);
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.07, 14), new THREE.MeshStandardMaterial({ color: '#e8283c', emissive: '#ff4a5c', emissiveIntensity: 0.35, roughness: 0.25 })); top.position.y = 1.15; g.add(top); // freeze cup: frozen red top
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.035, 4, 20), new THREE.MeshBasicMaterial({ color: '#dff4ff' })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.12; g.add(ring);
     addPick({ kind: 'ice', x, z }, g);
   }
@@ -1787,7 +1787,7 @@ async function boot() {
         if (mode === 'car') continue;
         wearFit(); k.back = now + 120000;
       } else if (k.kind === 'ice') {
-        ice = Math.max(ice, k.amt ?? 100); toast(k.name ?? 'SNO-BALL!', `ICE SHIELD${(k.amt ?? 100) < 100 ? ` +${k.amt}` : ''}: CRASHES AND BAILS COST LESS`, 1600); Sound.sfx('hydrate', 0.5); k.back = now + 60000;
+        ice = Math.max(ice, k.amt ?? 100); toast(k.name ?? 'FREEZE CUP!', `ICE SHIELD${(k.amt ?? 100) < 100 ? ` +${k.amt}` : ''}: CRASHES AND BAILS COST LESS`, 1600); Sound.sfx('hydrate', 0.5); k.back = now + 60000;
       } else if (k.kind === 'blaster') {
         const b = k.b!;
         if (carried.includes(b)) { ammo[b] = BLASTERS[b].max; toast(BLASTERS[b].name, 'TANK TOPPED OFF', 1200); }
@@ -2604,7 +2604,7 @@ async function boot() {
   type CanReward = { at: number; text: string; kind?: Pick['kind']; t?: AmmoType; b?: number; amt?: number; name?: string; cash?: number; unlock?: 'repair' | 'velari' | 'royal' };
   const CAN_REWARDS: CanReward[] = [
     { at: 10, text: 'YOUR OWN FREE MEMPHYS MACHINE (HYDRATION)', kind: 'stand' },
-    { at: 20, text: 'A SNO-CONE (A LITTLE ICE SHIELD)', kind: 'ice', amt: 50, name: 'SNO-CONE' },
+    { at: 20, text: 'A FREEZE CUP (A LITTLE ICE SHIELD)', kind: 'ice', amt: 50, name: 'FREEZE CUP' },
     { at: 30, text: 'A GOLD CAN: FULL HYDRATION', kind: 'mane' },
     { at: 40, text: 'A SPRINKLER BLASTER', kind: 'blaster', b: 2 },
     { at: 50, text: 'AN ICE VEST (FULL ICE SHIELD)', kind: 'ice', amt: 100, name: 'ICE VEST' },
@@ -2625,7 +2625,9 @@ async function boot() {
     if (r.kind === 'ice') {
       const vest = (r.amt ?? 100) >= 100;
       const cup = new THREE.Mesh(new THREE.CylinderGeometry(vest ? 0.3 : 0.22, vest ? 0.2 : 0.15, 0.36, 14), new THREE.MeshStandardMaterial({ color: vest ? '#9fe0ff' : '#ffffff', roughness: 0.6 })); cup.position.y = 0.95; g.add(cup);
-      const top = new THREE.Mesh(new THREE.SphereGeometry(vest ? 0.32 : 0.24, 14, 10), new THREE.MeshStandardMaterial({ color: '#dff4ff', emissive: '#9fe0ff', emissiveIntensity: vest ? 0.8 : 0.4, roughness: 0.3 })); top.position.y = 1.18; g.add(top);
+      const top = vest ? new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 10), new THREE.MeshStandardMaterial({ color: '#dff4ff', emissive: '#9fe0ff', emissiveIntensity: 0.8, roughness: 0.3 }))
+        : new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.07, 14), new THREE.MeshStandardMaterial({ color: '#e8283c', emissive: '#ff4a5c', emissiveIntensity: 0.35, roughness: 0.25 })); // freeze cup: frozen red top
+      top.position.y = vest ? 1.18 : 1.15; g.add(top);
       return g;
     }
     if (r.kind === 'fit') {
@@ -3547,14 +3549,14 @@ async function boot() {
   }
   type Vendor = { x: number; z: number; what: string; price: number; rig: Rig };
   const vendors: Vendor[] = [];
-  const VENDOR_SPOTS: [string, number, 1 | -1, string, number][] = [['PARK AVE', -60, -1, 'SNO-BALL', 10], ['COOPER ST', -60, 1, 'HOT TAMALES', 5], ['AIRWAYS BLVD', 220, -1, 'SNO-BALL', 10], ['MADISON AVE', -200, 1, 'HOT TAMALES', 5]];
+  const VENDOR_SPOTS: [string, number, 1 | -1, string, number][] = [['PARK AVE', -60, -1, 'FREEZE CUP', 10], ['COOPER ST', -60, 1, 'HOT TAMALES', 5], ['AIRWAYS BLVD', 220, -1, 'FREEZE CUP', 10], ['MADISON AVE', -200, 1, 'HOT TAMALES', 5]];
   for (const [rn, t, side, what, price] of VENDOR_SPOTS) {
     const r = roadNamed(rn), off = r.w / 2 + SIDEWALK * 0.55;
     const p = r.axis === 'x' ? { x: t, z: r.c + side * off } : { x: r.c + side * off, z: t };
     C.resolve(p, 1);
     const yaw = r.axis === 'x' ? (side > 0 ? Math.PI : 0) : side > 0 ? -Math.PI / 2 : Math.PI / 2; // facing the street
     const g = new THREE.Group(); g.position.set(p.x, 0, p.z); g.rotation.y = yaw; scene.add(g);
-    const ice = what === 'SNO-BALL';
+    const ice = what === 'FREEZE CUP';
     const cartM = new THREE.MeshStandardMaterial({ color: ice ? '#5ce1ff' : '#e07030', roughness: 0.5 });
     const cart = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.9, 0.8), cartM); cart.position.y = 0.75; cart.castShadow = true; g.add(cart);
     for (const sx of [-0.6, 0.6]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.08, 12).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#1a1a1e' })); w.position.set(sx, 0.2, 0.42); g.add(w); }
@@ -3567,12 +3569,12 @@ async function boot() {
     C.addBox(p.x - 0.9, p.z - 0.9, p.x + 0.9, p.z + 0.9, 1.2);
     const front = { x: p.x + Math.sin(yaw) * 1.4, z: p.z + Math.cos(yaw) * 1.4 };
     vendors.push({ x: front.x, z: front.z, what, price, rig });
-    locals.push({ rig, who: ice ? 'SNO-BALL MAN' : 'TAMALE LADY', hi: ice ? ['SNO-BALLS! COLD SNO-BALLS!', 'GOT TIGER\'S BLOOD, GOT PINEAPPLE!', 'TOO HOT TO WALK, BABY. GET A SNO-BALL.'] : ['HOT TAMALES! HOT TAMALES!', 'MADE \'EM THIS MORNING.', 'A DOZEN OR A HALF, BABY?'], wet: ['WATCH THE CART!', 'YOU GONNA PAY FOR THAT ICE?', 'BOY, I\'M WORKING!'], said: 0 });
+    locals.push({ rig, who: ice ? 'FREEZE CUP MAN' : 'TAMALE LADY', hi: ice ? ['FREEZE CUPS! COLD FREEZE CUPS!', 'GOT RED, GOT GRAPE, GOT PINEAPPLE!', 'TOO HOT TO WALK, BABY. GET A FREEZE CUP.'] : ['HOT TAMALES! HOT TAMALES!', 'MADE \'EM THIS MORNING.', 'A DOZEN OR A HALF, BABY?'], wet: ['WATCH THE CART!', 'YOU GONNA PAY FOR THAT ICE?', 'BOY, I\'M WORKING!'], said: 0 });
   }
   function buyVend(v: Vendor) {
     if (save.cash < v.price) { toast(`NEED $${v.price}`, 'RUN RIBS OR WIN A SKATE JAM', 1500); Sound.sfx('whiff', 0.4); return; }
     save.cash -= v.price; writeSave(save);
-    if (v.what === 'SNO-BALL') { ice = 100; hyd = Math.min(100, hyd + 15); toast('SNO-BALL', `ICE SHIELD FULL, +15 HYDRATION · -$${v.price}`, 1600); }
+    if (v.what === 'FREEZE CUP') { ice = 100; hyd = Math.min(100, hyd + 15); toast('FREEZE CUP', `ICE SHIELD FULL, +15 HYDRATION · -$${v.price}`, 1600); }
     else { hyd = Math.min(100, hyd + 40); toast('HOT TAMALES', `+40 HYDRATION (THEY COME WITH A DRINK) · -$${v.price}`, 1600); }
     Sound.sfx('eat', 0.6);
   }
