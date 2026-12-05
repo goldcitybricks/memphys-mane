@@ -824,7 +824,7 @@ async function boot() {
   Input.bindButton($('bFire'), 'fire'); Input.bindAim($('bFire')); Input.bindButton($('bAim'), 'aimTog'); Input.bindButton($('bShoulder'), 'shoulder'); Input.bindButton($('bSwap'), 'swap'); Input.bindButton($('bBoard'), 'board');
   const help = isTouch
     ? 'LEFT THUMB MOVES (AND DRIVES). DRAG THE RIGHT SIDE TO LOOK. ACTION GETS IN CARS AND TALKS. FIRE SOAKS (SLIDE YOUR THUMB OFF FIRE TO SHOOT ANY WAY), AIM LOCKS ON (SWIPE FOR THE NEXT TARGET, ⇄ SWAPS SHOULDER), SWAP CHANGES BLASTERS. BOARD HOPS ON YOUR SKATEBOARD: JUMP TO OLLIE, FLIP AND GRAB IN THE AIR, LAND ON RAILS TO GRIND. OFF A STUNT RAMP: STEER SPINS THE CAR, GAS AND BRAKE FLIP IT, HAND BRAKE + STEER ROLLS IT; LAND IT WHEELS DOWN. IN A CAR, RADIO ▶ AND ◀ CHANGE STATIONS. CINE (TOP) SWITCHES TO THE CINEMATIC CAMERA. AFTER A BIG CRASH OR JUMP, TAP INSTANT REPLAY TO WATCH IT AGAIN. TAP THE LITTLE MAP FOR THE CITY MAP.'
-    : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · CLICK OR F FIRE (AT THE MOUSE) · HOLD RIGHT MOUSE TO AIM AND LOCK ON (WHEEL OR FLICK FOR THE NEXT TARGET, TAB LOCK OFF/ON, X SWAP SHOULDER) · Q SWAP BLASTER, HOLD Q FOR THE WEAPON WHEEL (MOUSE WHEEL PICKS INSIDE A SLOT), 1-8 STRAIGHT TO A SLOT · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP, HOLD Q GRAB (Q ON THE GROUND = MANUAL), A/D IN THE AIR SPIN · CAR IN THE AIR: A/D SPIN, W/S FLIP, SPACE + A/D ROLL, LAND WHEELS DOWN · SHIFT RUN · R / T RADIO NEXT / PREVIOUS STATION · H HORN · G CINEMATIC CAMERA (IN A CAR) · Y INSTANT REPLAY (WHEN OFFERED) · RIGHT-DRAG TO LOOK (LEFT-DRAG IN A CAR) · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
+    : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · CLICK OR F FIRE (AT THE MOUSE) · HOLD RIGHT MOUSE TO AIM AND LOCK ON (WHEEL OR FLICK FOR THE NEXT TARGET, TAB LOCK OFF/ON, X SWAP SHOULDER) · Q SWAP BLASTER, HOLD Q FOR THE WEAPON WHEEL (MOUSE WHEEL PICKS INSIDE A SLOT), 1-8 STRAIGHT TO A SLOT · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP, HOLD Q GRAB (Q ON THE GROUND = MANUAL), A/D IN THE AIR SPIN · CAR IN THE AIR: A/D SPIN, W/S FLIP, SPACE + A/D ROLL, LAND WHEELS DOWN · SHIFT RUN · R / T RADIO NEXT / PREVIOUS STATION · H HORN · K CINEMATIC CAMERA (IN A CAR) · Y INSTANT REPLAY (WHEN OFFERED) · RIGHT-DRAG TO LOOK (LEFT-DRAG IN A CAR) · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
   $('menuHelp').textContent = help; // the controls live in the pause menu; the start screen is just the art + PLAY
   // phones and Bluetooth controllers (a TV has no keyboard: a remote's OK button is the tap browsers want before sound plays)
   Pads.init(); Pads.note = (big, small = '') => toast(big, small, 2600); Pads.mode = () => (mode === 'car' && isHeli(cur) ? 'heli' : mode);
@@ -1057,14 +1057,14 @@ async function boot() {
     camIdle = cdx || cdy || Input.dragging ? 0 : camIdle + dt;
     // controller camera: L1 swings it back behind you, Select steps through near / normal / far
     if (Input.consume('center')) { camYaw = (mode === 'car' ? cur.yaw : mode === 'board' ? sk.yaw : P.yaw) + Math.PI; camPitch = 0.28; }
-    // in a car the camera cycle steps on to the cinematic camera (cinema.ts) after CLOSE; G / CINE toggles it straight
+    // in a car the camera cycle steps on to the cinematic camera (cinema.ts) after CLOSE; K / CINE toggles it straight
     const cineKey = Input.consume('cine');
     if (Input.consume('camView')) {
       if (mode === 'car' && cine.cam.on) { cine.cam.toggle(false); camView = 0; toast(CAM_VIEWS[0].name, '', 900); }
       else if (mode === 'car' && camView === CAM_VIEWS.length - 1) { cine.cam.toggle(true); camView = 0; toast('CAMERA: CINEMATIC', '', 900); }
       else { camView = (camView + 1) % CAM_VIEWS.length; toast(CAM_VIEWS[camView].name, '', 900); }
     }
-    if (cineKey && mode === 'car') toast(cine.cam.toggle() ? 'CAMERA: CINEMATIC' : CAM_VIEWS[camView].name, cine.cam.on ? (isTouch ? 'TAP CINE AGAIN FOR THE NORMAL CAMERA' : 'G AGAIN FOR THE NORMAL CAMERA') : '', 1100);
+    if (cineKey && mode === 'car') toast(cine.cam.toggle() ? 'CAMERA: CINEMATIC' : CAM_VIEWS[camView].name, cine.cam.on ? (isTouch ? 'TAP CINE AGAIN FOR THE NORMAL CAMERA' : 'K AGAIN FOR THE NORMAL CAMERA') : '', 1100);
     maneMode = Math.max(0, maneMode - dt);
     mane.glow!.visible = maneMode > 0;
     // on foot a left click is the trigger (and the cursor the aim); aimed in, the mouse turns the camera

@@ -1,5 +1,5 @@
 // Cinema (Jack, 5 Dec 2026: "would Rockstar approve?"). Three things, kept rare and optional, the way GTA does them:
-//  - CineCam: a cinematic camera you toggle while driving (G, the CINE button, or a step of SELECT's camera cycle on a
+//  - CineCam: a cinematic camera you toggle while driving (K, the CINE button, or a step of SELECT's camera cycle on a
 //    controller). It cuts on its own between a low chase, a bumper cam, rooftop shots that watch you go by, a low pass
 //    from the roadside and a tracking shot off the side.
 //  - SlowMo: a beat of slow motion on a big moment only: a near miss with oncoming traffic at speed, a huge jump, a

@@ -29,9 +29,9 @@ for (const kind of (process.env.ONLY ? [process.env.ONLY] : ['desktop', 'phone']
   await page.evaluate(() => window.__mound.enterCar()); await page.waitForTimeout(500);
   await page.keyboard.down('KeyW'); await page.waitForTimeout(3000);
 
-  // ---- the cinematic camera: on with G / the CINE button, through every shot, off again
+  // ---- the cinematic camera: on with K / the CINE button, through every shot, off again
   if (kind === 'phone') { ok(await page.isVisible('#bCine'), 'CINE button shows while driving'); await tap('#bCine'); }
-  else await page.keyboard.press('KeyG');
+  else await page.keyboard.press('KeyK');
   await page.waitForTimeout(400);
   ok(await page.evaluate(() => window.__mound.cine.cam.on), 'cinematic camera on');
   const seen = new Set();
@@ -44,7 +44,7 @@ for (const kind of (process.env.ONLY ? [process.env.ONLY] : ['desktop', 'phone']
     await page.waitForTimeout(700);
   }
   ok(seen.size >= 3, `cuts between shots (${[...seen].join(', ')})`);
-  if (kind === 'phone') await tap('#bCine'); else await page.keyboard.press('KeyG');
+  if (kind === 'phone') await tap('#bCine'); else await page.keyboard.press('KeyK');
   await page.waitForTimeout(300);
   ok(!(await page.evaluate(() => window.__mound.cine.cam.on)), 'cinematic camera off again');
 
