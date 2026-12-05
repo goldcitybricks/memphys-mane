@@ -1,6 +1,7 @@
 // Headless check for the MEMPHIS MURAL MAP: every mural registered, none standing in a roadway or inside a building,
 // the VIEW prompt and the mural's page (artist + site credits), the album and the artists page, and the completion
 // count. With a shot dir: a mural wall by day, its page, the album.
+// The murals are shelved (murals.ts MURALS_ON), so this runs with ?murals.
 //   npm run build && npx vite preview --port 4173 &   then   node tools/explore/check-murals.mjs [shot dir]
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -11,7 +12,7 @@ const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
 const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
 await page.goto('http://localhost:4173/manifest.webmanifest').catch(() => {});
 await page.evaluate(() => localStorage.clear());
-await page.goto('http://localhost:4173/mound.html?dev');
+await page.goto('http://localhost:4173/mound.html?dev&murals'); // shelved: ?murals switches them on
 await page.waitForFunction(() => window.__mound && window.__dev, null, { timeout: 240000 });
 await page.evaluate(() => document.getElementById('go')?.click());
 await page.waitForTimeout(1500);
