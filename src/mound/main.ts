@@ -3138,8 +3138,9 @@ async function boot() {
     if (p) rosterVeh('sandskipper', p.x, p.z, p.yaw);
   }
 
-  // ---------- the sky: the Parcel Heavy crossing over now and then, Channel Seven circling whatever's going on,
-  // Metro Air over you once the heat gets high. None of them land or can be shot down; they're the city's background
+  // ---------- the sky: the Parcel Heavy crossing over now and then, Channel Seven circling whatever's going on (you
+  // flying the Skymane included), Metro Air over you once the heat gets high. The two helicopters can be soaked until
+  // their engines flood, or rammed (Jack, 5 Dec 2026): then they go down spinning and lie smoking where they land
   const sky = {
     jet: null as THREE.Group | null, jetT: 25 + Math.random() * 30, jv: { x: 0, z: 0 }, jetPassed: false,
     news: makeHeli('news'), newsA: 0, newsC: { x: 0, z: 0 },
@@ -3152,6 +3153,83 @@ async function boot() {
     // where the news crew hangs out when nothing's on: the busiest part of town
     sky.newsC = REAL ? { x: -4760, z: -1060 } : { x: 60, z: 60 };
     sky.news.position.set(sky.newsC.x, 70, sky.newsC.z);
+  }
+  // a helicopter up there: how much water its engine can take (hp), going down / lying wrecked, back after a while
+  type SkyHeli = { g: THREE.Group; name: string; hp: number; down: boolean; vy: number; wreckT: number; back: number; px: number; py: number; pz: number; vx: number; vyy: number; vz: number; smokeT: number; bump: number; heatAt: number; said: number; dead?: boolean };
+  const skyHeli = (g: THREE.Group, name: string): SkyHeli => ({ g, name, hp: 100, down: false, vy: 0, wreckT: 0, back: 0, px: g.position.x, py: g.position.y, pz: g.position.z, vx: 0, vyy: 0, vz: 0, smokeT: 0, bump: 0, heatAt: -1e9, said: -1e9 });
+  const SKY_H = [skyHeli(sky.news, 'CHANNEL SEVEN'), skyHeli(sky.air, 'METRO AIR')];
+  const skyPuff = (x: number, y: number, z: number, dark: boolean) => {
+    const p = puffs[puffI++ % puffs.length]; p.s.position.set(x, y, z);
+    (p.s.material as THREE.SpriteMaterial).color.set(dark ? '#3a3632' : '#e4e0da');
+    p.t = 0; p.vx = (Math.random() - 0.5) * 0.8; p.vz = (Math.random() - 0.5) * 0.8; p.s.visible = true;
+  };
+  // where a helicopter's body is: the cabin, and a point down the tail boom
+  const skyParts = (s: SkyHeli) => { const q = s.g.position, yaw = s.g.rotation.y; return [[q.x, q.y, q.z, 2.4], [q.x - Math.sin(yaw) * 3.6, q.y + 0.3, q.z - Math.cos(yaw) * 3.6, 1.2]]; };
+  // water on one: its engine takes it on. Returns true when the drop hit it
+  function skyWet(h: WetHit) {
+    for (const s of SKY_H) {
+      if (!s.g.visible || s.down) continue;
+      const burst = h.power >= 4;
+      if (!skyParts(s).some(([x, y, z, r]) => (h.x - x) ** 2 + (h.y - y) ** 2 + (h.z - z) ** 2 < (r + (burst ? 1.2 : 0.2)) ** 2)) continue;
+      const now = performance.now();
+      s.hp -= burst ? 12 : h.power * 0.8;
+      hitConfirm(h.x, h.y, h.z, burst);
+      if (now - s.said > 6000) { s.said = now; toast(s.name, 'SOAKED! THEIR ENGINE IS TAKING ON WATER', 1400); }
+      if (now - s.heatAt > 12000) { s.heatAt = now; addHeat(2); }
+      if (s.hp <= 0) skyDown(s, 'soak');
+      return true;
+    }
+    return false;
+  }
+  function skyDown(s: SkyHeli, why: 'soak' | 'ram') {
+    s.down = true; s.vy = Math.min(0, s.vyy); s.wreckT = 0; s.hp = 0;
+    if (s.g === sky.air && sky.beam) sky.beam.visible = false;
+    toast(`${s.name} IS GOING DOWN!`, why === 'ram' ? 'MID-AIR HIT. BOTH BIRDS FELT THAT ONE' : 'WATER IN THE INTAKE. THE ENGINE QUIT', 2400);
+    Sound.sfx('crash', 0.7, 0.6); Sound.sfx('drain', 0.5, 0.7);
+    addHeat(s.g === sky.air ? 12 : 6);
+  }
+  // falling, then lying where it came down; gone and back on duty once you're well away
+  function skyFall(s: SkyHeli, dt: number, now: number) {
+    const g = s.g, q = g.position, a = actorPos();
+    if (s.wreckT === 0) {
+      s.vy -= 12 * dt; q.y += s.vy * dt; q.x += s.vx * dt; q.z += s.vz * dt; s.vx *= 1 - dt * 0.4; s.vz *= 1 - dt * 0.4;
+      g.rotation.y += dt * 4.5; g.rotation.z = Math.sin(now / 160) * 0.25; g.rotation.x = 0.25;
+      (g.userData.rotor as THREE.Object3D).rotation.y += dt * 12;
+      s.smokeT -= dt; if (s.smokeT <= 0) { s.smokeT = 0.05; skyPuff(q.x, q.y + 0.8, q.z, true); }
+      if (q.y <= 1.35) {
+        q.y = 1.35; s.wreckT = 0.001; g.rotation.set(0, g.rotation.y, 0.55);
+        const d = Math.hypot(q.x - a.x, q.z - a.z);
+        Sound.sfx('crash', Math.max(0.2, 1 - d / 120), 0.55); water.burst(q.x, 0.6, q.z, 3); shake = Math.max(shake, Math.max(0, 0.9 - d / 60));
+        if (mode === 'foot' && d < 7) { hurt(15); toast('LOOK OUT!', `${s.name} CAME DOWN RIGHT BESIDE YOU`, 1600); }
+        if (world.waterAt?.(q.x, q.z)) s.wreckT = 20; // into the river: it sinks
+        else toast(`${s.name} IS DOWN`, 'SOAKED OUT OF THE SKY. NOBODY HURT, JUST WET AND EMBARRASSED', 2200);
+      }
+      return;
+    }
+    s.wreckT += dt;
+    if (world.waterAt?.(q.x, q.z)) { q.y -= dt * 1.5; if (q.y < -4) g.visible = false; }
+    else { s.smokeT -= dt; if (s.smokeT <= 0) { s.smokeT = 0.18; skyPuff(q.x, 2.2, q.z, s.wreckT < 12); } }
+    if (s.wreckT > 25 && Math.hypot(q.x - a.x, q.z - a.z) > 120) { g.visible = false; s.back = g === sky.news ? 40 : 1; s.wreckT = 0; s.down = false; s.hp = 100; g.rotation.set(0, 0, 0); s.dead = true; }
+  }
+  // the Skymane into one of them, mid-air: both take it
+  function skyRam(s: SkyHeli, dt: number) {
+    s.bump = Math.max(0, s.bump - dt);
+    if (s.down || !s.g.visible || s.bump > 0 || mode !== 'car' || !isHeli(cur) || !cur.air || cur.dead) return;
+    const me = { x: cur.x, y: cur.y + 1.6, z: cur.z };
+    for (const [x, y, z, r] of skyParts(s)) {
+      const dx = me.x - x, dy = me.y - y, dz = me.z - z, d = Math.hypot(dx, dy, dz), lim = r + 3.6;
+      if (d >= lim) continue;
+      const mvx = Math.sin(cur.yaw) * cur.v, mvz = Math.cos(cur.yaw) * cur.v;
+      const rs = Math.hypot(mvx - s.vx, cur.vy - s.vyy, mvz - s.vz);
+      const n = d || 1;
+      cur.x += (dx / n) * (lim - d + 0.5); cur.z += (dz / n) * (lim - d + 0.5); cur.v *= -0.4; cur.vy += (dy / n) * 3;
+      s.bump = 0.8; shake = 0.9; Sound.sfx('crash', 1, 0.8);
+      s.hp -= 45 + rs * 3;
+      damage(cur, 18 + rs * 2.2);
+      if (s.hp <= 0) { s.vx -= mvx * 0.3; s.vz -= mvz * 0.3; skyDown(s, 'ram'); }
+      else toast('ROTOR CLASH!', `YOU CLIPPED ${s.name}. THEY FELT IT, AND SO DID YOU`, 1800);
+      return;
+    }
   }
   const spinHeli = (h: THREE.Group, dt: number, now: number) => {
     (h.userData.rotor as THREE.Object3D).rotation.y += dt * 28; (h.userData.tail as THREE.Object3D).rotation.x += dt * 40;
@@ -3175,22 +3253,41 @@ async function boot() {
       if (!sky.jetPassed && d < 260) { sky.jetPassed = true; Sound.sfx('boost', 0.22, 0.3); }
       if (sky.jetPassed && d > 1300) { scene.remove(g); sky.jet = null; sky.jetT = 80 + Math.random() * 70; }
     }
-    // Channel Seven: over whatever's happening (a run, a jam, a chase) or over downtown when it's quiet
-    const ev = run.on || jam.on || heat.level >= 2 ? { x: a.x, z: a.z } : sky.newsC;
-    sky.newsA += dt * 0.18;
-    const nx = ev.x + Math.sin(sky.newsA) * 70, nz = ev.z + Math.cos(sky.newsA) * 70;
-    const h = sky.news.position, k = Math.min(1, dt * 0.4);
-    h.x += (nx - h.x) * k; h.z += (nz - h.z) * k; h.y += (75 - h.y) * k;
-    sky.news.rotation.y = sky.newsA + Math.PI / 2; sky.news.rotation.z = -0.12;
-    spinHeli(sky.news, dt, now);
+    // the two helicopters: how fast each is going (for a ram), down and wrecked, back on duty
+    const alt = heliAlt();
+    for (const s of SKY_H) {
+      const q = s.g.position;
+      s.vx = (q.x - s.px) / Math.max(dt, 1e-3); s.vyy = (q.y - s.py) / Math.max(dt, 1e-3); s.vz = (q.z - s.pz) / Math.max(dt, 1e-3);
+      if (dt <= 0) s.vx = s.vyy = s.vz = 0;
+      if (s.down) skyFall(s, dt, now);
+      else if (s.dead) { s.back -= dt; if (s.back <= 0) { s.dead = false; if (s.g === sky.news) { s.g.visible = true; q.set(sky.newsC.x + 600, 75, sky.newsC.z + 600); } } }
+      else {
+        skyRam(s, dt);
+        // soaked but still up: it smokes white, then dark
+        if (s.hp < 60 && s.g.visible) { s.smokeT -= dt; if (s.smokeT <= 0) { s.smokeT = s.hp < 30 ? 0.08 : 0.25; skyPuff(q.x, q.y + 0.9, q.z, s.hp < 30); } }
+      }
+      s.px = q.x; s.py = q.y; s.pz = q.z;
+    }
+    const [newsS, airS] = SKY_H;
+    // Channel Seven: over whatever's happening (a run, a jam, a chase, you up in the Skymane) or over downtown when it's quiet
+    if (!newsS.down && !newsS.dead) {
+      const ev = run.on || jam.on || heat.level >= 2 || alt > 8 ? { x: a.x, z: a.z } : sky.newsC;
+      sky.newsA += dt * (alt > 8 ? 0.3 : 0.18);
+      const rr = alt > 8 ? 45 : 70, nx = ev.x + Math.sin(sky.newsA) * rr, nz = ev.z + Math.cos(sky.newsA) * rr;
+      const h = sky.news.position, k = Math.min(1, dt * (alt > 8 ? 0.7 : 0.4));
+      h.x += (nx - h.x) * k; h.z += (nz - h.z) * k; h.y += ((alt > 8 ? Math.max(30, alt + 14) : 75) - h.y) * Math.min(1, dt * 0.4);
+      sky.news.rotation.y = sky.newsA + Math.PI / 2; sky.news.rotation.z = -0.12;
+      spinHeli(sky.news, dt, now);
+    }
     // Metro Air: heat 4 and up. It flies in from out of town and keeps its light on you
-    const want = heat.level >= 4;
+    const want = heat.level >= 4 && !airS.down && !airS.dead;
+    if (airS.down || airS.dead) return;
     if (want && !sky.air.visible) { sky.air.visible = true; sky.air.position.set(a.x + 400, 60, a.z + 400); toast('METRO AIR', 'THE PATROL HELICOPTER IS UP', 1600); }
     if (sky.air.visible) {
       sky.airA += dt * 0.35;
       const tx = want ? a.x + Math.sin(sky.airA) * 22 : a.x + 900, tz = want ? a.z + Math.cos(sky.airA) * 22 : a.z + 900;
       const q = sky.air.position, kk = Math.min(1, dt * (want ? 0.7 : 0.25));
-      q.x += (tx - q.x) * kk; q.z += (tz - q.z) * kk; q.y += (48 - q.y) * kk;
+      q.x += (tx - q.x) * kk; q.z += (tz - q.z) * kk; q.y += ((alt > 8 ? Math.max(30, alt + 10) : 48) - q.y) * kk;
       sky.air.rotation.y = Math.atan2(a.x - q.x, a.z - q.z); sky.air.rotation.x = 0.1;
       spinHeli(sky.air, dt, now);
       const b = sky.beam!, close = Math.hypot(q.x - a.x, q.z - a.z) < 80;
@@ -5014,6 +5111,7 @@ async function boot() {
     const burst = h.power >= 4;
     let struck = false;
     if (services.wet(h.x, h.z, h.y)) return true;
+    if (h.y > 6 && skyWet(h)) return true;
     if (explore?.mayhemWet(h)) { if (!quietHits) hitConfirm(h.x, h.y, h.z, burst); return true; }
     const mark = (x: number, z: number) => { if (!quietHits) hitConfirm(x, h.y, z, burst); };
     if (crews.wet(h.x, h.y, h.z, burst, h.r)) { mark(h.x, h.z); return true; }
@@ -5932,12 +6030,33 @@ async function boot() {
     const big = b.kind === 'gulp' || b.kind === 'cannon';
     fireT += big ? 0.45 : b.kind === 'pack' ? 0.025 : 0.035;
     ammo[wpn]--;
+    if (isHeli(c)) { heliShot(c, big); showWeapon(); return; }
     const sp = big ? 16 : 20;
     // the car's own speed carries the water along
     const vx = fx * c.v / sp, vz = fz * c.v / sp;
     if (big) { water.shoot(ox, c.y + 1.35, oz, dx + vx, 0.15, dz + vz, sp, { ball: true, size: 0.3, spread: 0.01 }); Sound.sfx('throw', 0.45); }
     else water.shoot(ox, c.y + 1.3, oz, dx + vx, 0.06, dz + vz, sp, { size: b.kind === 'sprinkler' ? 0.075 : 0.065, spread: b.kind === 'sprinkler' ? 0.12 : b.kind === 'triple' ? 0.06 : 0.02 });
     showWeapon();
+  }
+  // out of the Skymane's nose: a long, flat stream that carries its speed. A helicopter within a narrow cone ahead pulls
+  // the aim onto it (up or down too), so a dogfight is about flying, not fiddling
+  function heliShot(c: Veh, big: boolean) {
+    const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), ox = c.x + fx * 2.6, oz = c.z + fz * 2.6, oy = c.y + 0.9, sp = big ? 30 : 36;
+    let dx = fx, dy = -0.04, dz = fz;
+    let best = 0.4;
+    for (const s of SKY_H) {
+      if (!s.g.visible || s.down) continue;
+      const q = s.g.position, tx = q.x - ox, ty = q.y - oy, tz = q.z - oz, dh = Math.hypot(tx, tz), d = Math.hypot(dh, ty);
+      if (d > 110 || d < 2) continue;
+      const off = Math.acos(Math.max(-1, Math.min(1, (tx * fx + tz * fz) / (dh || 1))));
+      if (off > best) continue;
+      best = off; const t = d / sp; // lead it, and lift the aim for the drop
+      const lx = tx + s.vx * t, lz = tz + s.vz * t, ly = ty + s.vyy * t + 0.5 * 9.8 * 0.3 * t * t, l = Math.hypot(lx, ly, lz) || 1;
+      dx = lx / l; dy = ly / l; dz = lz / l;
+    }
+    const vx = fx * c.v / sp, vz = fz * c.v / sp;
+    if (big) { water.shoot(ox, oy, oz, dx + vx, dy, dz + vz, sp, { ball: true, size: 0.3, spread: 0.01, grav: 0.3 }); Sound.sfx('throw', 0.45); }
+    else water.shoot(ox, oy, oz, dx + vx, dy, dz + vz, sp, { size: 0.07, spread: 0.015, grav: 0.3 });
   }
   function driveCar(dt: number) {
     const car = cur;
@@ -6676,7 +6795,7 @@ async function boot() {
       v.smokeT = cook.has(v) ? 0.04 : v.dmg >= 70 ? 0.08 : v.dmg >= 40 ? 0.2 : 0.55;
       const p = puffs[puffI++ % puffs.length];
       const f = v.model.length / 2 - 0.7;
-      p.s.position.set(v.x + Math.sin(v.yaw) * f, 1.1, v.z + Math.cos(v.yaw) * f);
+      p.s.position.set(v.x + Math.sin(v.yaw) * f, v.y + 1.1, v.z + Math.cos(v.yaw) * f);
       (p.s.material as THREE.SpriteMaterial).color.set(v.dmg >= 70 ? '#4a4540' : '#e4e0da');
       p.t = 0; p.vx = (Math.random() - 0.5) * 0.6; p.vz = (Math.random() - 0.5) * 0.6; p.s.visible = true;
     }
@@ -6953,7 +7072,7 @@ async function boot() {
   requestAnimationFrame((t) => { last = t; frame(t); });
   // a hook for testing
   (window as unknown as { __mound: unknown }).__mound = {
-    P, get car() { return cur; }, heli, run, jam, get explore() { return explore; }, sk, vehicles, traffic, ammo, picks, save, get carried() { return carried; }, get wpn() { return wpn; }, get hyd() { return hyd; }, set hyd(v: number) { hyd = v; }, get wheelOpen() { return wheelOpen; }, get mode() { return mode; },
+    P, get car() { return cur; }, heli, skyH: SKY_H, run, jam, get explore() { return explore; }, sk, vehicles, traffic, ammo, picks, save, get carried() { return carried; }, get wpn() { return wpn; }, get hyd() { return hyd; }, set hyd(v: number) { hyd = v; }, get wheelOpen() { return wheelOpen; }, get mode() { return mode; },
     give: (b: number) => { if (!carried.includes(b)) carried.push(b); ammo[b] = BLASTERS[b].max; equip(b, false); }, get thrown() { return thrown.length; }, get dropped() { return dropped.length; }, get scope() { return scope; }, get lock() { return lockOn; },
     enterCar: () => enterCar(blue), radio, enterVeh: (v: Veh) => enterCar(v), exitCar, startRun, startJam, boardOn, boardOff, takeRide, camera, renderer, scene,
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },
