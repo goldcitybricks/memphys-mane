@@ -4,6 +4,7 @@
 //  - room: a street or track that runs under a deck has room under the slab (the dip dug for it)
 //  - grade: no street near a bridge drops off a cliff along its line (the dip eases in, at most ~13%)
 //  - tilt: no street near a bridge leans hard across its width (a dug trench crossing it sideways)
+//  - walls: no solid retaining wall (one not under a deck) stands in a street's lanes
 // Prints a summary per test and the worst places (x, z, what). Exits 1 when a test is over its limit in LIM (a
 // tripwire set at today's count: ends and room must stay clean; --strict fails on any place at all). With a shots dir
 // it also takes a picture of the worst places (and of the spots passed with --at=x,z;x,z). check-sweep.mjs --decks
@@ -19,9 +20,9 @@ const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
 await page.goto(`http://localhost:${process.env.PORT || 4173}/mound.html?dev`);
 await page.waitForFunction(() => window.__mound && window.__dev, null, { timeout: 240000 });
 const res = await page.evaluate(() => {
-  const { roadDeck, railDeck, nodeDeck, groundY, survey: g0, data: D } = window.__dev.decks();
+  const { roadDeck, railDeck, nodeDeck, groundY, survey: g0, walls, data: D } = window.__dev.decks();
   // room under a slab: a street 5.6 m (a truck under a 1.1 m slab), a track 6.2 m (terrain.ts)
-  const SW = 2.6, fails = { ends: [], over: [], room: [], grade: [], tilt: [] };
+  const SW = 2.6, fails = { ends: [], over: [], room: [], grade: [], tilt: [], walls: [] };
   const decks = [];
   for (const [i, ys] of roadDeck) decks.push({ road: true, i, p: D.roads[i].p, ys, hw: D.roads[i].w / 2, name: D.roads[i].n ?? 'bridge', a: D.roads[i].a, b: D.roads[i].b });
   for (const [i, ys] of railDeck) if (D.rails[i]?.b) decks.push({ road: false, i, p: D.rails[i].p, ys, hw: 1.9, name: 'rail bridge' });
@@ -89,6 +90,23 @@ const res = await page.evaluate(() => {
     }
   }
   // one per place (10 m apart), worst first
+  // solid walls (terrain.ts dipWalls not under a deck, made solid in real.ts) in a street's lanes
+  const wg = new Map(), wk = (x, z) => `${Math.floor(x / 40)},${Math.floor(z / 40)}`;
+  for (const w of walls) if (!w[10]) for (let t = 0; t <= 1; t += 0.25) { const x = w[0] + (w[2] - w[0]) * t, z = w[1] + (w[3] - w[1]) * t, k = wk(x, z); (wg.get(k) ?? wg.set(k, []).get(k)).push([x, z]); }
+  D.roads.forEach((r) => {
+    const p = r.p, hw = r.w / 2 - 0.3;
+    for (let a = 0; a + 3 < p.length; a += 2) {
+      const ax = p[a], az = p[a + 1], dx = p[a + 2] - ax, dz = p[a + 3] - az, l2 = dx * dx + dz * dz || 1;
+      const seen = new Set();
+      for (let x = Math.min(ax, ax + dx) - 40; x <= Math.max(ax, ax + dx) + 40; x += 40) for (let z = Math.min(az, az + dz) - 40; z <= Math.max(az, az + dz) + 40; z += 40) {
+        const k = wk(x, z); if (seen.has(k)) continue; seen.add(k);
+        for (const [wx, wz] of wg.get(k) ?? []) {
+          const t = Math.max(0, Math.min(1, ((wx - ax) * dx + (wz - az) * dz) / l2));
+          if (Math.hypot(wx - ax - dx * t, wz - az - dz * t) < hw) fails.walls.push({ x: Math.round(wx), z: Math.round(wz), what: `${r.n ?? 'street'}: retaining wall in the lanes` });
+        }
+      }
+    }
+  });
   for (const k of Object.keys(fails)) {
     const L = fails[k].sort((a, b) => (b.v ?? 0) - (a.v ?? 0)), kept = [];
     for (const f of L) if (!kept.some((o) => Math.hypot(o.x - f.x, o.z - f.z) < 25)) kept.push(f);
@@ -98,7 +116,7 @@ const res = await page.evaluate(() => {
 });
 // what's left at the limits: short service drives squeezed between a dug street and a building (OSM puts them
 // right on the dig's bank), Airways under the 8Ball overpass (OSM's two levels cross at the wrong heights)
-const strict = args.includes('--strict'), LIM = strict ? {} : { ends: 0, over: 2, room: 0, grade: 18, tilt: 60 };
+const strict = args.includes('--strict'), LIM = strict ? {} : { ends: 0, over: 2, room: 0, grade: 18, tilt: 60, walls: 0 };
 let bad = 0;
 console.log(`${res.roadBridges} road bridge pieces, ${res.decks - res.roadBridges} rail bridge pieces`);
 for (const [k, L] of Object.entries(res.fails)) {

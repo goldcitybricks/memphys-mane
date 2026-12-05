@@ -613,6 +613,12 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   const digNear = (x: number, z: number) => Math.abs(railDug(x, z)) > 0.05 || Math.abs(railDug(x + 6, z)) > 0.05 || Math.abs(railDug(x - 6, z)) > 0.05 || Math.abs(railDug(x, z + 6)) > 0.05 || Math.abs(railDug(x, z - 6)) > 0.05;
   const wallsIn = new Map<number, number[][]>();
   for (const w of dipWalls) { const k2 = key(cx((w[0] + w[2]) / 2), cx((w[1] + w[3]) / 2)); (wallsIn.get(k2) ?? wallsIn.set(k2, []).get(k2)!).push(w); }
+  // solid where nothing passes over them (not under a deck, whose road runs across): nobody drives or walks off the
+  // top into the cut, or up its face out of it
+  for (const w of dipWalls) if (!w[10]) {
+    const [ax, az, ex, ez, , , , , nx, nz] = w;
+    C.addPoly([ax, az, ex, ez, ex - nx * 0.35, ez - nz * 0.35, ax - nx * 0.35, az - nz * 0.35], 10);
+  }
   // Beale, the Main Street Mall and South Main dressed as they really look (storefronts, signs, arches, lamp posts)
   let control!: Control;
   const downtown = buildDowntown(D, C, lowSpec, new Set([...courtSquareIds(D), ...ballparkIds(D), ...sterickIds(D), ...peabodyIds(D), ...handyParkIds(D), ...forumIds(D), ...pyramidIds(D), ...civilRightsIds(D)]));

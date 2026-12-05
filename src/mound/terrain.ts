@@ -87,7 +87,8 @@ function setFine(I: number, J: number, y: number) {
 }
 /** is this spot on a fine tile (bend cuts the ground finer there) */
 const onTile = (x: number, z: number) => tiles.length > 0 && tileOf.length > 0 && (() => { const ti = Math.floor((x - M!.x0) / TS), tj = Math.floor((z - M!.z0) / TS); return ti >= 0 && tj >= 0 && ti < TW && tj < TH && tileOf[tj * TW + ti] >= 0; })();
-// the retaining walls along the dug streets: [ax, az, bx, bz, foot at a, foot at b, top at a, top at b, nx, nz] (real.ts draws them)
+// the retaining walls along the dug streets: [ax, az, bx, bz, foot at a, foot at b, top at a, top at b, nx, nz, under a deck]
+// (real.ts draws them, and makes the ones out in the open solid)
 export const dipWalls: number[][] = [];
 
 function sample(A: Float32Array, x: number, z: number) {
@@ -839,6 +840,20 @@ export function setupDecks(D: DeckData, quick = false) {
   // The top follows the bank's top, evened out over a few meters (the fine points make it ragged), never below the
   // ground just behind the wall
   dipWalls.length = 0;
+  // (no wall across a street's lanes, where it joins or crosses the dig, or its own round a tight bend: open to it; a deck's
+  // only where the wall stops under its slab)
+  const inLanes = (x: number, z: number, own: number, under: boolean) => {
+    for (const i of roadsIn.get(Math.floor((z - M!.z0) / TS) * 100003 + Math.floor((x - M!.x0) / TS)) ?? []) {
+      if (under && i !== own && roadDeck.has(i)) continue;
+      const r = D.roads[i], p = r.p, hw = r.w / 2;
+      for (let k = 0; k + 3 < p.length; k += 2) {
+        const ax = p[k], az = p[k + 1], dx = p[k + 2] - ax, dz = p[k + 3] - az, l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+        if (Math.hypot(x - ax - dx * t, z - az - dz * t) < hw) return true;
+      }
+    }
+    return false;
+  };
   for (const q of cuts.values()) {
     const p = q.p, T = q.L[q.L.length - 1], n = Math.floor(T / FS) + 1;
     for (const sd of [1, -1]) {
@@ -866,7 +881,9 @@ export function setupDecks(D: DeckData, quick = false) {
       for (let k = 0; k + 1 < n; k++) {
         const A = pt[k], B = pt[k + 1];
         if (!A[6] || !B[6] || Math.max(A[3] - A[2], B[3] - B[2]) < 0.45 || Math.hypot(B[0] - A[0], B[1] - A[1]) < 0.2) continue;
-        dipWalls.push([A[0], A[1], B[0], B[1], A[2] - 0.4, B[2] - 0.4, Math.min(top[k] + 0.9, A[8]), Math.min(top[k + 1] + 0.9, B[8]), -A[4], -A[5]]);
+        let open = false; for (let t = 0; t <= 1 && !open; t += 0.25) open = inLanes(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, q.road, isFinite(A[8]) || isFinite(B[8]));
+        if (open) continue;
+        dipWalls.push([A[0], A[1], B[0], B[1], A[2] - 0.4, B[2] - 0.4, Math.min(top[k] + 0.9, A[8]), Math.min(top[k + 1] + 0.9, B[8]), -A[4], -A[5], isFinite(A[8]) || isFinite(B[8]) ? 1 : 0]);
       }
     }
   }
