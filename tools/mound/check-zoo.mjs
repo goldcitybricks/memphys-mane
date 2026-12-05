@@ -36,6 +36,13 @@ for (const [nm, a, b] of [['west pylon', -18, 4], ['east pylon', 18, 4], ['pier 
 for (const [nm, a, b] of [['middle gate', 0, 0.6], ['west gate', -6.9, 0.6], ['east gate', 6.9, 0.6], ['under the west colonnade', -8.2, 20], ['under the east colonnade', 8.2, 20], ['courtyard', 4.5, 20], ['plaza', 0, -20]])
   ok(await pushed(a, b, 0.3) < 0.01, `${nm} is open`);
 
+// no swimming on dry ground: behind the obelisk the map's stream runs down the slope under the ground; Mane only swims
+// where the water is drawn (above the ground)
+const grid = []; for (let a = -12; a <= 36; a += 2) for (let b = 20; b <= 92; b += 2) grid.push(at(a, b));
+const dryWet = await ex((pts) => pts.filter(([x, z]) => { const m = window.__mound; if (!m.world.waterAt(x, z)) return false;
+  const s = m.surfaceY(x, z), g = m.terrain.groundY(x, z); return s < g + 0.15; }).length, grid);
+ok(dryWet === 0, `no swimming on dry ground behind the obelisk (${dryWet} of ${grid.length} spots there count as water with none above the ground)`);
+
 // ground across the site: how much it falls from the plaza to the obelisk
 const ground = await ex((pts) => pts.map(([x, z]) => window.__mound.surfaceY(x, z)), [at(-28, -42), at(28, -42), at(0, 0), at(-20, 38), at(20, 38), at(0, 40)]);
 console.log(`     ground heights: ${ground.map((v) => v?.toFixed?.(2)).join(' ')}`);
@@ -64,6 +71,8 @@ if (DIR) {
   await place(-6, -22, -1, 0, [Math.PI, 6, 2.5, 2]); await shot('zoo-animals-west');
   await place(6, -22, 1, 0, [Math.PI, 6, 2.5, 2]); await shot('zoo-animals-east');
   await place(0, 10, 0, 1, [Math.PI, 85, 70, 0]); await shot('zoo-aerial', 4000);
+  await place(0, 60, 0, -1, [Math.PI, 30, 8, 3]); await shot('zoo-back', 4000);
+  await place(-30, 50, 0, -1, [Math.PI, 20, 6, 3]); await shot('zoo-back-west');
   await place(0, -12, 0, 1, [Math.PI, 34, 7, 8], 21.5); await shot('zoo-plaza-night', 4000);
   await ex(() => { window.__mound.mane.root.visible = true; window.__dev.cam(null); window.__mound.setTime(12); });
 }
