@@ -8,7 +8,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { buildWorld, MAP_SCALE, setMapScale } from './world';
-import { footprint, RealTraffic } from './realtraffic';
+import { footprint, pushOutBox, RealTraffic } from './realtraffic';
 import { WetLook } from './wetlook';
 import { dropFrame, liftFrame, slopeAt, loadTerrain, surfaceY, groundY, railGround, railDug, decksAt, standY as terrainStand, curbY } from './terrain';
 import { bridgeKeep, bridgeOpen, nearBridge, onDeck, toSU, PW, deckY, DX, DZ, STOP } from './bridge';
@@ -1022,6 +1022,7 @@ async function boot() {
       const myY = ((mane.root.userData.standY as number | undefined) ?? 0) + P.y;
       const level = (o: THREE.Object3D, y = 0) => !REAL || Math.abs(((o.userData.standY as number | undefined) ?? myY) + y - myY) < 2.6;
       for (const c of traffic.cars) if (level(c.model.root)) pushOut(P, c.x, c.z, c.yaw, 0.42, c.model);
+      if (realTraffic) for (const t of realTraffic.trailers) if (level(t.car.model.root)) pushOutBox(P, t.x, t.z, t.yaw, t.hl, t.hw, 0.42); // an 18-wheeler's trailer
       for (const v of vehicles) if (v.model.root.visible && level(v.model.root, v.y)) pushOut(P, v.x, v.z, v.yaw, 0.42, v.model);
       for (const u of heat.units) if (level(u.model.root)) pushOut(P, u.x, u.z, u.yaw, 0.42, u.model);
       // people are solid: Mane bumps into them and slides around instead of walking through
@@ -4990,10 +4991,12 @@ async function boot() {
     return best;
   }
   function takeRide(c: Car) {
+    const semi = !!realTraffic?.isSemi(c); realTraffic?.unhitch(c); // an 18-wheeler off Lamar: bolted into one ride
     traffic.remove(c);
     (c.model.root.userData.rider as THREE.Object3D | undefined)?.removeFromParent(); c.model.root.userData.rider = undefined;
     const v = addVeh(c.model, c.x, c.z, c.yaw, c.model.style.name ?? FAMILY_NAMES[c.model.style.kind]); save.rides++;
     v.taken = performance.now();
+    if (semi) { v.door.position.set(c.model.width / 2 - 0.02, 2.0, SEMI_DOOR_Z); v.door.scale.set(1, 1.6, 1.2); } // the cab door, way up front
     const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
     if (c.aether) say('AETHERCAR', AETHER_RIDE[rIdx++ % AETHER_RIDE.length], () => new THREE.Vector3(v.x, 2.4, v.z), 2600);
     else if (c.spill) { c.spill = 0; c.model.root.rotation.z = 0; c.model.root.position.y = 0; } // a bike lying in the road: its rider is still picking themselves up
@@ -5758,7 +5761,10 @@ async function boot() {
       } else if (!(c.spill ?? 0)) { c.spill = 6; }
     }
     for (const c of traffic.cars) if (!plowed.has(c) && level(c.model.root)) bump(c.x, c.z, c.yaw, () => { if (hard && c.bump <= 0) { addHeat(1); if (!c.aether) say('DRIVER', RAMMED[Math.floor(Math.random() * RAMMED.length)], () => new THREE.Vector3(c.x, 2.4, c.z), 1800); } c.bump = 0.5; c.speed = 0; c.hold = Math.max(c.hold, hard ? 2.5 : 0); },
-      { mass: feelOf(c.model).mass, oyaw: c.yaw, vx: Math.sin(c.yaw) * c.speed, vz: Math.cos(c.yaw) * c.speed, shove: (dvx, dvz, w) => knockCar(c, dvx, dvz, w) });
+      { mass: feelOf(c.model).mass, oyaw: c.yaw, vx: Math.sin(c.yaw) * c.speed, vz: Math.cos(c.yaw) * c.speed, shove: (dvx, dvz, w) => knockCar(c, dvx, dvz, w) }, c.model.length);
+    // an 18-wheeler's trailer: a wall of a thing, it doesn't budge for you
+    if (realTraffic) for (const t of realTraffic.trailers) if (level(t.car.model.root)) bump(t.x, t.z, t.yaw, () => { t.car.hold = Math.max(t.car.hold, hard ? 2 : 0); },
+      { mass: 8, oyaw: t.yaw, vx: Math.sin(t.yaw) * t.car.speed, vz: Math.cos(t.yaw) * t.car.speed }, t.hl * 2);
     for (const u of heat.units) if (level(u.model.root)) bump(u.x, u.z, u.yaw, () => { if (hard && !u.leave && performance.now() > rammed) { rammed = performance.now() + 1500; addHeat(3); say('OFFICER', 'THAT\'S A CITY VEHICLE!', () => new THREE.Vector3(u.x, 2.6, u.z), 1600); }
       // a knock takes its speed once; while the two stay touching it only bleeds off (cutting it to 30% every frame of
       // contact stopped it dead, then it pulled up into you again: the pulsing on your bumper)
