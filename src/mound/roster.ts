@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { makeCar, optimizeCar, type CarModel, type CarStyle } from './models';
 import { canvasTex, rng, signTex } from './textures';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type Cat = 'SPORTS' | 'SUV' | 'VAN' | 'COMPACT' | 'SEDAN' | 'INDUSTRIAL' | 'SERVICE' | 'MISC' | 'EMERGENCY' | 'BOAT' | 'CREW' | 'AIR';
 export const CAT_NAMES: Record<Cat, string> = {
@@ -471,12 +472,19 @@ function waterCanTex() {
   return waterCan;
 }
 // an open cardboard tray of 24 cans (6 x 4), instanced-ish: one merged can geometry
+let caseM: THREE.Material[] | null = null, caseG: THREE.BufferGeometry[] | null = null;
 function waterCase() {
   const g = new THREE.Group();
   g.add(box(0.62, 0.08, 0.42, lam('#b88a5a', { roughness: 0.95 }), 0, 0.04, 0));
-  const canM = [lam('#f4f4f0', { map: waterCanTex(), roughness: 0.45, metalness: 0.2 }), lam('#d8d8dc', { metalness: 0.8, roughness: 0.3 }), lam('#d8d8dc', { metalness: 0.8, roughness: 0.3 })];
-  const cg = new THREE.CylinderGeometry(0.048, 0.048, 0.17, 10);
-  for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) { const m = new THREE.Mesh(cg, canM); m.position.set(-0.25 + i * 0.1, 0.13, -0.15 + j * 0.1); g.add(m); }
+  // the 24 cans as two meshes (the printed sides, the metal ends), not 24 meshes of three materials each: that was
+  // over 200 draws for one parked car, and optimizeCar folds these two into the car's own
+  caseM ??= [lam('#f4f4f0', { map: waterCanTex(), roughness: 0.45, metalness: 0.2 }), lam('#d8d8dc', { metalness: 0.8, roughness: 0.3 })];
+  if (!caseG) {
+    const cg = new THREE.CylinderGeometry(0.048, 0.048, 0.17, 10).toNonIndexed();
+    const part = (k: number) => { const out = new THREE.BufferGeometry(); for (const nm of ['position', 'normal', 'uv']) { const a = cg.attributes[nm] as THREE.BufferAttribute; const parts = cg.groups.filter((q) => (k === 0 ? q.materialIndex === 0 : q.materialIndex !== 0)); const arr: number[] = []; for (const q of parts) arr.push(...Array.from(a.array.slice(q.start * a.itemSize, (q.start + q.count) * a.itemSize))); out.setAttribute(nm, new THREE.Float32BufferAttribute(arr, a.itemSize)); } return out; };
+    caseG = [0, 1].map((k) => { const one = part(k), list: THREE.BufferGeometry[] = []; for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) list.push(one.clone().translate(-0.25 + i * 0.1, 0.13, -0.15 + j * 0.1)); return mergeGeometries(list, false)!; });
+  }
+  for (let k = 0; k < 2; k++) g.add(new THREE.Mesh(caseG[k], caseM[k]));
   return g;
 }
 // TURNKEY AFTERHOURS: a Turnkey with the trunk lid up and the trunk packed with cases of MEMPHYS Water

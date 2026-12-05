@@ -31,7 +31,7 @@ import { ClipUI } from './clipui';
 import { jostle, Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { signTex as signTexture } from './textures';
 import { useCars2 } from './models';
-import { animateWalk, HAND_Y, handOf, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, makeMane, makeOfficer, makePerson, makeTag, optimizeCar, setCarQuality, type CarModel, type CarStyle, type Rig } from './models';
+import { animateWalk, carLod, HAND_Y, handOf, makeBeam, makeBigBlue, makeCar, makeDog, makeGoldCan, makeMane, makeOfficer, makePerson, makeTag, optimizeCar, setCarQuality, type CarModel, type CarStyle, type Rig } from './models';
 import { loadAssets, SUN_DIR } from './assets';
 import { SKY, makeSkyShow, sunDir, moonDir, moonPhase, moonLit, MOON_FIX } from './sunset';
 import { setTreeLook } from './trees';
@@ -7310,7 +7310,28 @@ async function boot() {
     if (tr > 0.05) camera.rotateZ(Math.sin(tt * 23 + 0.9) * tr * 0.035);
   }
 
+  // far traffic is drawn as one-draw stand-ins (models.ts carLod): past LOD_FAR meters from the camera, back to the real
+  // car a few meters nearer (so one right at the line doesn't flick between the two)
+  const LOD_FAR = lowSpec ? 32 : 60;
+  function lodStep() {
+    const cx = camera.position.x, cz = camera.position.z;
+    for (const c of traffic.cars) {
+      if (isTwo(c.model.style.kind)) continue; // a rider sits on it
+      const d2 = (c.x - cx) ** 2 + (c.z - cz) ** 2, on = !!c.model.root.userData.lodOn;
+      const far = on ? d2 > (LOD_FAR - 4) ** 2 : d2 > LOD_FAR ** 2;
+      if (far !== on) carLod(c.model.root, far);
+    }
+    // the parked ones along the curbs too (not yours, not the trolley, not one with its lights going)
+    for (const v of vehicles) {
+      const r = v.model.root;
+      if (v === cur || v === trolley || v.sirenOn || isTwo(v.model.style.kind) || isBoat(v.model.style.kind) || (v.name !== 'PARKED' && v.model.style.id !== 'turnkey-afterhours')) { if (r.userData.lodOn) carLod(r, false); continue; }
+      const d2 = (v.x - cx) ** 2 + (v.z - cz) ** 2, on = !!r.userData.lodOn;
+      const far = on ? d2 > (LOD_FAR - 4) ** 2 : d2 > LOD_FAR ** 2;
+      if (far !== on) carLod(r, far);
+    }
+  }
   function render(now: number) {
+    lodStep();
     // ?dev: a fixed camera around Mane (yaw from his facing, distance, height, look-at height)
     if (shopOpen) shopCam();
     else if (modOpen) modCam();

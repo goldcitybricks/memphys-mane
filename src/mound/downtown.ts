@@ -415,7 +415,7 @@ function faceFrame(f: Face) {
 }
 
 // ---------- the build
-export interface Downtown { root: THREE.Group; setNight(n: number): void; dressed: Set<number> }
+export interface Downtown { root: THREE.Group; setNight(n: number): void; dressed: Set<number>; glows: [THREE.Material, number, number][] }
 
 export function buildDowntown(D: RealData, C: Colliders, lowSpec: boolean, reserve: Set<number> = new Set()): Downtown {
   const root = new THREE.Group(); root.name = 'downtown';
@@ -833,6 +833,7 @@ export function buildDowntown(D: RealData, C: Colliders, lowSpec: boolean, reser
   const api = {
     root,
     dressed: used, // buildings with a redrawn facade here, so real.ts leaves their ground floor alone
+    glows: dayGlow, // the lit windows and signs (real.ts lets look-alikes share one when it merges the meshes)
     setNight(n: number) { for (const [m, day, night] of dayGlow) m.emissiveIntensity = day + (night - day) * n; },
   };
   api.setNight(0);

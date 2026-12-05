@@ -482,6 +482,7 @@ export interface HumanState {
   phase: number; amount: number; walking: boolean; idleT: number; clip: string; clipT: number; once: string | null; onceT: number;
   gone: number; skip: number; walkClip: string; idleClip: string; kid: boolean;
   casters: THREE.Mesh[]; sh: boolean | null; // shadow LOD: only people near the camera cast one
+  det?: THREE.Object3D[]; detOn?: boolean; // the eyes and brows: a draw each, too small to see from down the block
 }
 const live = new Set<HumanState>();
 
@@ -760,6 +761,10 @@ export function updateHumans(dt: number, cam: THREE.Vector3, far = 90) {
     // shadows only up close (on phones only the body's, and closer still): the shadow pass skins every caster again
     const sr = lowQ ? 16 : 40, sh = d2 < sr * sr;
     if (sh !== h.sh) { h.sh = sh; for (const m of h.casters) m.castShadow = sh && (!lowQ || (m as THREE.SkinnedMesh).isSkinnedMesh && !m.name.startsWith('skirt_')); }
+    // the eyes and brows only up close (two draws a person that nobody can see past half a block)
+    if (!h.det) { h.det = []; h.model.traverse((o) => { if ((o as THREE.Mesh).isMesh && /^(Eyes|Eyebrows)/.test(o.name) && o.visible) h.det!.push(o); }); h.detOn = true; }
+    const dr = lowQ ? 18 : 30, detOn = d2 < dr * dr;
+    if (detOn !== h.detOn) { h.detOn = detOn; for (const o of h.det) o.visible = detOn; }
     if (d2 > far * far) continue;
     // past 30 m (20 on phones) every fourth frame is plenty
     const near = lowQ ? 20 : 30;
