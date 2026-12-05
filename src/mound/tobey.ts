@@ -17,7 +17,7 @@ import * as THREE from 'three';
 import { lean } from './lean';
 import { G, centroid, col, chainTex, nearestOn, orientedRect, rng, canvas, tex, type P2 } from './orangemound';
 import { digPit, groundY, railGround } from './terrain';
-import { SKATE_GROUNDS, RAILS, type Rail } from './skate';
+import { SKATE_GROUNDS, type Rail } from './skate';
 import { addEdges, addPark, type Edge } from './skatespots';
 import { makeTreeKit } from './trees';
 import type { Colliders } from './collide';
@@ -345,8 +345,7 @@ export function buildTobey(D: RealData, C: Colliders, lowSpec: boolean, A: Asset
     const me = gg.build(M[k as keyof typeof M], shadow && k !== 'chain' && k !== 'wind');
     me.userData.abs = true; root.add(me);
   }
-  // every grindable to the board now (RAILS), and to the skate sessions' registry with the park itself
-  RAILS.push(...rails);
+  // every grindable, and the park itself, to the skate sessions' registry (the board grinds what's tagged there)
   addEdges(rails.map((r): Edge => ({ ax: r.ax, az: r.az, bx: r.bx, bz: r.bz, h: r.h, kind: r.kind })));
   const [jx, jz] = P(LAWN.s0 + 3.0, LAWN.t0 - 1.6), [cx0, cz0] = P(0, 0);
   const box = (s0: number, t0: number, s1: number, t1: number): [number, number, number, number] => { const a = P(s0, t0), b = P(s1, t1); return [a[0], a[1], b[0], b[1]]; };
