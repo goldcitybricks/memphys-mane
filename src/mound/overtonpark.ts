@@ -257,14 +257,18 @@ export function buildOvertonPark(D: RealData, C: Colliders, lowSpec: boolean): O
     }
     props.cyl(dcx, 0, dcz, 0.14, 0.12, 0.9, 6, col('#3a5a7a')); props.cyl(dcx, 0.9, dcz, 0.3, 0.32, 0.08, 8, col('#3a5a7a'));
     const [gx, gz] = [(p[gate * 2] + p[((gate + 1) % n) * 2]) / 2, (p[gate * 2 + 1] + p[((gate + 1) % n) * 2 + 1]) / 2];
-    const gl = Math.hypot(gx - dcx, gz - dcz) || 1;
-    sign(signs, props, C, gx + ((gx - dcx) / gl) * 2.5 + ((gz - dcz) / gl) * 2.5, gz + ((gz - dcz) / gl) * 2.5 - ((gx - dcx) / gl) * 2.5, Math.atan2(gx - dcx, gz - dcz), 3);
+    // its sign by the gate, beside the path in: outside if there's room before the lane, else just inside the fence
+    const gl = Math.hypot(gx - dcx, gz - dcz) || 1, ox = (gx - dcx) / gl, oz = (gz - dcz) / gl;
+    for (const [out, side] of [[2, 2.6], [2, -2.6], [-1.6, 2.6], [-1.6, -2.6]]) {
+      const sx = gx + ox * out - oz * side, sz = gz + oz * out + ox * side;
+      if (clearOf(sx, sz) > 1.8 || out < 0) { sign(signs, props, C, sx, sz, Math.atan2(ox, oz), 3); break; }
+    }
   }
 
   // ---------- the East Parkway Pavilion (1925): an open shelter on stucco piers under a red tile hip roof
   for (const bi of skip) {
     const o = orientedRect(D.buildings[bi].p), F = frame(o.cx, o.cz, -Math.sin(o.yaw), Math.cos(o.yaw)), hw = o.w / 2, hd = o.d / 2;
-    const stucco = col('#d8cbb0'), trim = col('#efe6d2'), tile = col('#a8442c'), floor = col('#a59c8c');
+    const stucco = col('#d8cbb0'), trim = col('#efe6d2'), tile = col('#8a3624'), floor = col('#a59c8c');
     props.box(F, 0, 0, 0, o.w + 1, 0.12, o.d + 1, floor);
     const piers: P2[] = [];
     const nx = Math.max(2, Math.round(o.w / 5.5)), nz = Math.max(2, Math.round(o.d / 5.5));
