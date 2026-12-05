@@ -46,7 +46,7 @@ import { useClassicPeople } from './models';
 import { setupGraphics } from './graphics';
 import { AMMO, BLASTERS, CARRY, FOREGRIP, Water, blasterIcons, holdInHand, makeAmmoCan, makeBlaster, makePack, type AmmoType, type WetHit } from './blasters';
 import { BAT_DUR, CHOP_DUR, ManeMoves, poseSwim, reach, relaxHand, setFist, swimSurge } from './hands';
-import { JAM_SPOT, Skater, heightAt, makeBoard } from './skate';
+import { JAM_SPOT, Skater, heightAt, makeBoard, setSkateGround } from './skate';
 import { alongPath, giveWay, HEAT_MAX, HEAT_TITLES, Heat, nearestRoad, type Officer, type Unit } from './heat';
 import { BigMap, type MapIcon } from './bigmap';
 import { ROADS, SIDEWALK, type Road } from './layout';
@@ -128,6 +128,9 @@ interface Veh {
   // the feel pass: yaw rate (turning has weight), body roll and pitch springs, how far into a handbrake slide it is,
   // how long a crash spin keeps going, how beaten up each end is, and the bumper hanging off it
   yr?: number; rv?: number; pv?: number; drift?: number; spinT?: number; ends?: [number, number]; bumper?: Bumper | null;
+  // air control off a ramp: the pitch the player put on it (nose down +), how fast that and the roll are turning, and
+  // how far it has spun, flipped and rolled since take-off (the tricks paid on a clean landing)
+  ap?: number; apv?: number; arv?: number; airYaw?: number; airFlip?: number; airRoll?: number;
   // body panels shaken loose by crashes: the hood, the trunk lid, the driver's door (ajar and rattling, then gone)
   panels?: (Panel | null)[]; sideHits?: number;
 }
@@ -401,6 +404,7 @@ async function boot() {
     return h;
   };
   const groundAt = (x: number, z: number) => Math.max(REAL ? 0 : heightAt(x, z), rampY(x, z), floorAt(x, z));
+  setSkateGround(groundAt); // the board rides the same ground: up the stunt ramps, onto the raised floors
   let maneMode = 0; // seconds of the gold glow (faster on foot and in the car)
 
   // car washes: drive through with the patrol on you to shake them (and get a fresh coat of paint)
@@ -802,8 +806,8 @@ async function boot() {
   Input.bindButton($('bSprint'), 'sprint'); Input.bindButton($('bRadio'), 'radio'); Input.bindButton($('bRadioPrev'), 'radioPrev'); Input.bindButton($('bLookL'), 'lookL'); Input.bindButton($('bLookR'), 'lookR'); Input.bindButton($('bMenu'), 'menu');
   Input.bindButton($('bFire'), 'fire'); Input.bindAim($('bFire')); Input.bindButton($('bAim'), 'aimTog'); Input.bindButton($('bShoulder'), 'shoulder'); Input.bindButton($('bSwap'), 'swap'); Input.bindButton($('bBoard'), 'board');
   const help = isTouch
-    ? 'LEFT THUMB MOVES (AND DRIVES). DRAG THE RIGHT SIDE TO LOOK. ACTION GETS IN CARS AND TALKS. FIRE SOAKS (SLIDE YOUR THUMB OFF FIRE TO SHOOT ANY WAY), AIM LOCKS ON (SWIPE FOR THE NEXT TARGET, ⇄ SWAPS SHOULDER), SWAP CHANGES BLASTERS. BOARD HOPS ON YOUR SKATEBOARD: JUMP TO OLLIE, FLIP AND GRAB IN THE AIR, LAND ON RAILS TO GRIND. IN A CAR, RADIO ▶ AND ◀ CHANGE STATIONS. TAP THE LITTLE MAP FOR THE CITY MAP.'
-    : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · CLICK OR F FIRE (AT THE MOUSE) · HOLD RIGHT MOUSE TO AIM AND LOCK ON (WHEEL OR FLICK FOR THE NEXT TARGET, TAB LOCK OFF/ON, X SWAP SHOULDER) · Q SWAP BLASTER · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP, HOLD Q GRAB (Q ON THE GROUND = MANUAL), A/D IN THE AIR SPIN · SHIFT RUN · R / T RADIO NEXT / PREVIOUS STATION · H HORN · RIGHT-DRAG TO LOOK (LEFT-DRAG IN A CAR) · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
+    ? 'LEFT THUMB MOVES (AND DRIVES). DRAG THE RIGHT SIDE TO LOOK. ACTION GETS IN CARS AND TALKS. FIRE SOAKS (SLIDE YOUR THUMB OFF FIRE TO SHOOT ANY WAY), AIM LOCKS ON (SWIPE FOR THE NEXT TARGET, ⇄ SWAPS SHOULDER), SWAP CHANGES BLASTERS. BOARD HOPS ON YOUR SKATEBOARD: JUMP TO OLLIE, FLIP AND GRAB IN THE AIR, LAND ON RAILS TO GRIND. OFF A STUNT RAMP: STEER SPINS THE CAR, GAS AND BRAKE FLIP IT, HAND BRAKE + STEER ROLLS IT; LAND IT WHEELS DOWN. IN A CAR, RADIO ▶ AND ◀ CHANGE STATIONS. TAP THE LITTLE MAP FOR THE CITY MAP.'
+    : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · CLICK OR F FIRE (AT THE MOUSE) · HOLD RIGHT MOUSE TO AIM AND LOCK ON (WHEEL OR FLICK FOR THE NEXT TARGET, TAB LOCK OFF/ON, X SWAP SHOULDER) · Q SWAP BLASTER · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP, HOLD Q GRAB (Q ON THE GROUND = MANUAL), A/D IN THE AIR SPIN · CAR IN THE AIR: A/D SPIN, W/S FLIP, SPACE + A/D ROLL, LAND WHEELS DOWN · SHIFT RUN · R / T RADIO NEXT / PREVIOUS STATION · H HORN · RIGHT-DRAG TO LOOK (LEFT-DRAG IN A CAR) · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
   $('menuHelp').textContent = help; // the controls live in the pause menu; the start screen is just the art + PLAY
   // phones and Bluetooth controllers (a TV has no keyboard: a remote's OK button is the tap browsers want before sound plays)
   Pads.init(); Pads.note = (big, small = '') => toast(big, small, 2600); Pads.mode = () => mode;
@@ -1172,6 +1176,13 @@ async function boot() {
       if (sk.landHit > 0) { const k = sk.landHit; sk.landHit = 0; sqV -= Math.min(4, k * 0.35); if (k > 5) footDust(sk.x, sk.z, Math.min(1, k / 12)); if (k > 7) camKick.y -= Math.min(0.2, 0.04 + (k - 7) * 0.02); }
       sk.apply(mane, board, now / 1000);
       P.x = sk.x; P.z = sk.z; P.y = sk.y; P.yaw = sk.yaw;
+      // a board doesn't roll on the river or a lake: touch the water and Mane goes in, board and all, and swims
+      // (Jack, 5 Dec 2026). The foot code picks up the swim next step
+      if (!sk.air && !sk.grind && inWater(sk.x, sk.z, mane.root)) {
+        boardOff(); P.vx *= 0.3; P.vz *= 0.3;
+        water.splashAt(P.x, 0.2, P.z, 8);
+        toast('SPLASH!', 'BOARDS DON\'T FLOAT, MANE. SWIM FOR THE BANK.', 1800); swimSaid = now + 20000;
+      }
       $('trick').innerHTML = sk.combo.names.length ? `<b>${sk.comboValue.toLocaleString()}</b>${sk.comboText}` : '';
       const bal = sk.balance;
       $('bal').style.display = bal === null ? 'none' : 'block';
@@ -2724,15 +2735,48 @@ async function boot() {
 
   // ---------- stunt ramps: hit one fast, fly, land it. Each spot pays once more the first time you clear it.
   for (const r of RAMPS) scene.add(makeRamp(r));
-  function stuntLand(car: Veh, hardness: number) {
+  // touching down after air control: how it lands. Wheels down (within about 35 degrees) is a landing; on its side or
+  // nose is a rough one (damage, speed gone); on the roof is a wreck of a landing. Spins, flips and rolls finished
+  // before a wheels-down landing are tricks, paid with the jump
+  const wrapPi = (a: number) => { a = (a + Math.PI) % (Math.PI * 2); if (a < 0) a += Math.PI * 2; return a - Math.PI; };
+  function airLand(car: Veh, tough: number): { rough: boolean; trick: string; pay: number } {
+    const tp = wrapPi(car.ap ?? 0), tr = wrapPi(car.roll), tilt = Math.max(Math.abs(tp), Math.abs(tr));
+    const spins = Math.round(Math.abs(car.airYaw ?? 0) / Math.PI), flips = Math.round(Math.abs(car.airFlip ?? 0) / (Math.PI * 2)), rolls = Math.round(Math.abs(car.airRoll ?? 0) / (Math.PI * 2));
+    // what's left of the spin when it lands: square to the way it's going (forward or backward) or skewed
+    const yawOff = Math.abs(wrapPi(Math.abs(car.airYaw ?? 0) - spins * Math.PI));
+    car.ap = 0; car.apv = 0; car.arv = 0; car.airYaw = 0; car.airFlip = 0; car.airRoll = 0;
+    car.roll = tr * 0.15; car.rv = 0; car.pv = (car.pv ?? 0) + tp * 2;
+    if (tilt > 2.1) {
+      Sound.sfx('crash', 0.7); feelHit(1); damage(car, 30 / tough); car.v *= 0.15; car.lat *= 0.2;
+      toast('ON THE ROOF!', 'LAND IT WHEELS DOWN. IT ROCKS BACK ONTO ITS TIRES, BARELY.', 1800);
+      return { rough: true, trick: '', pay: 0 };
+    }
+    if (tilt > 0.6) {
+      Sound.sfx('crash', 0.5); feelHit(0.6); damage(car, (6 + tilt * 8) / tough); car.v *= 0.6; car.lat *= 0.5;
+      if (!car.launch) toast('ROUGH LANDING', 'LEVEL IT OUT BEFORE IT TOUCHES DOWN', 1400);
+      return { rough: true, trick: '', pay: 0 };
+    }
+    const names: string[] = []; let pay = 0;
+    if (spins > 0 && yawOff < 0.6) { names.push(`${spins * 180}`); pay += spins * 75; }
+    if (flips > 0) { names.push(flips > 1 ? `${flips}X FLIP` : 'FLIP'); pay += flips * 200; }
+    if (rolls > 0) { names.push(rolls > 1 ? `${rolls}X BARREL ROLL` : 'BARREL ROLL'); pay += rolls * 200; }
+    return { rough: false, trick: names.join(' + '), pay };
+  }
+  function stuntLand(car: Veh, hardness: number, how?: { rough: boolean; trick: string; pay: number }) {
     const L = car.launch; car.launch = null;
-    if (!L) return;
+    // a trick off a small hop (no ramp, or too short to count as a jump) is still paid on its own
+    const trickOnly = () => {
+      if (!how || !how.trick || how.pay <= 0) return;
+      save.cash += how.pay; save.earned += how.pay; writeSave(save);
+      toast(how.trick, `CLEAN LANDING · +$${how.pay}`, 1800); Sound.sfx('pickup', 0.6);
+    };
+    if (!L) { trickOnly(); return; }
     const dist = Math.hypot(car.x - L.x, car.z - L.z), air = car.airT;
     // a Unique Stunt Jump (real map): judged and paid by the exploration layer, even when it falls short
     const unique = REAL && L.ramp >= 0 && explore ? explore.jumpLand(L.ramp, dist, air, L.peak ?? 0) : '';
-    if (air < 0.5 || dist < 8) return;
-    const clean = hardness < 13 && Math.abs(car.lat) < 4;
-    let bonus = Math.round(dist * 1.5 + air * 30);
+    if (air < 0.5 || dist < 8) { trickOnly(); return; }
+    const clean = hardness < 13 && Math.abs(car.lat) < 4 && !how?.rough;
+    let bonus = Math.round(dist * 1.5 + air * 30) + (how?.pay ?? 0);
     if (clean) bonus = Math.round(bonus * 1.5);
     save.jumps++; save.bestAir = Math.max(save.bestAir, +air.toFixed(1)); save.bestJump = Math.max(save.bestJump, Math.round(dist));
     const ramp = REAL ? undefined : RAMPS[L.ramp];
@@ -2742,7 +2786,7 @@ async function boot() {
       first = ` · STUNT SPOT ${save.stunts.length}/${RAMPS.length}: ${ramp.name} +$100`;
     }
     save.cash += bonus; save.earned += bonus; writeSave(save);
-    toast(!REAL && save.stunts.length === RAMPS.length && first ? 'EVERY STUNT SPOT CLEARED!' : clean ? 'BIG AIR, CLEAN LANDING!' : 'BIG AIR!', `${air.toFixed(1)} S IN THE AIR · ${Math.round(dist)} M · +$${bonus}${first}`, first ? 3600 : 2400);
+    toast(!REAL && save.stunts.length === RAMPS.length && first ? 'EVERY STUNT SPOT CLEARED!' : how?.trick ? `BIG AIR · ${how.trick}!` : clean ? 'BIG AIR, CLEAN LANDING!' : how?.rough ? 'BIG AIR, ROUGH LANDING' : 'BIG AIR!', `${air.toFixed(1)} S IN THE AIR · ${Math.round(dist)} M · +$${bonus}${first}`, first ? 3600 : 2400);
     Sound.sfx(first ? 'ding' : 'pickup', 0.6);
   }
 
@@ -5609,7 +5653,8 @@ async function boot() {
     else if ((thr <= 0.05 || car.dead) && !car.air) car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), (car.dead ? 6 : 3.5 / Math.pow(F.mass, 0.3)) * dt);
     // the handbrake locks the back wheels: it scrubs some speed, but mostly it lets the tail go
     if (hand) car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), (Math.abs(car.v) > 9 ? 6 : 14) * stopK * dt);
-    car.v = Math.max(-8, Math.min(Math.max(top, 0.01), car.v));
+    // (in the air nothing holds the speed back; spun round and landed backward it slides on and the tires drag it down)
+    if (!car.air) { if (car.v < -8) car.v = Math.min(-8, car.v + 16 * dt); else car.v = Math.min(Math.max(top, 0.01), car.v); }
     // the wheel turns in at the ride's own pace: a scooter snaps, an 18-wheeler winds
     car.steer += (steer - car.steer) * Math.min(1, dt * F.steerIn);
     // the drift: pull the handbrake at speed and the back steps out; keep the gas in and steer into it to hold it
@@ -5622,26 +5667,55 @@ async function boot() {
     const want = car.steer * (1.9 + drift * 1.1) * H.turn * grip / (1 + Math.abs(car.v) / (F.mass > 3 ? 26 : 40)) * Math.sign(car.v || 1);
     // the body has weight: it follows the wheels a beat behind (and a crash spin carries on until the tires catch it)
     car.spinT = Math.max(0, (car.spinT ?? 0) - dt);
-    const yawIn = car.spinT > 0 ? 1.4 + (1 - car.spinT) * 2 : F.yawIn * (car.air ? 0.15 : 1);
-    car.yr = (car.yr ?? 0) + (want - (car.yr ?? 0)) * Math.min(1, dt * yawIn);
+    // in the air (off a ramp, a hop): GTA-style air control. Steer spins it flat, gas and brake pitch the nose down
+    // and up, the handbrake held turns steer into a barrel roll. The car keeps flying the way it was going (it only
+    // leans its line a little toward the steer); the landing sorts out how it comes down (Jack, 5 Dec 2026)
+    const airCtl = car.air && !boat && !flying.has(car);
+    const rollIn = airCtl && Input.isDown('brake');
+    const heavy = Math.max(1, Math.sqrt(F.mass));
+    const airWant = airCtl ? (rollIn ? 0 : steer * (two ? 5 : 4.5) / heavy) : 0;
+    const yawIn = car.spinT > 0 ? 1.4 + (1 - car.spinT) * 2 : airCtl ? 5 : F.yawIn * (car.air ? 0.15 : 1);
+    car.yr = (car.yr ?? 0) + ((airCtl ? airWant : want) - (car.yr ?? 0)) * Math.min(1, dt * yawIn);
     const rate = car.yr;
-    car.yaw -= rate * dt;
-    // the tires only hold so much: turning hands some of the speed to a sideways slide that the grip pulls back in.
-    // the handbrake lets go of the back and the car swings around.
-    car.lat += car.v * rate * dt;
+    if (airCtl) {
+      // keep the flight: the world velocity stays put while the body turns under it
+      const s0 = Math.sin(car.yaw), c0 = Math.cos(car.yaw);
+      let wx = s0 * car.v + c0 * car.lat, wz = c0 * car.v - s0 * car.lat;
+      const sp = Math.hypot(wx, wz);
+      // lean the line: a nudge to the right of travel for steer right (left of the car is (cos yaw, -sin yaw))
+      if (sp > 1 && !rollIn) { const k = steer * 2.6 * dt / sp, nx = wx - wz * k, nz = wz + wx * k, s2 = Math.hypot(nx, nz) || 1; wx = nx * sp / s2; wz = nz * sp / s2; }
+      car.yaw -= rate * dt;
+      const s1 = Math.sin(car.yaw), c1 = Math.cos(car.yaw);
+      car.v = wx * s1 + wz * c1; car.lat = wx * c1 - wz * s1;
+      car.airYaw = (car.airYaw ?? 0) + rate * dt;
+      // pitch: gas noses it down, brake pulls it up; it keeps turning a beat after you let go
+      car.apv = (car.apv ?? 0) + (Input.y * 4.5 / heavy - (car.apv ?? 0)) * Math.min(1, dt * 5);
+      car.ap = (car.ap ?? 0) + car.apv * dt; car.airFlip = (car.airFlip ?? 0) + car.apv * dt;
+    } else {
+      car.yaw -= rate * dt;
+      // the tires only hold so much: turning hands some of the speed to a sideways slide that the grip pulls back in.
+      // the handbrake lets go of the back and the car swings around.
+      car.lat += car.v * rate * dt;
+    }
     // a loose rear end: on the throttle at speed the back lets go a little (muscle cars)
     const kick = loose * Math.max(0, thr) * Math.min(1, Math.max(0, car.v - 6) / 10);
     const hold = (9 * H.grip * (1 - kick * 0.6) * (1 - drift) + 1.4 * drift) * (car.flat >= 0 ? 0.75 : 1) * (1 - wet * 0.35);
     if (kick > 0 && Math.abs(car.steer) > 0.3) car.lat += car.steer * kick * car.v * 0.35 * dt;
-    car.lat *= Math.exp(-dt * hold);
-    // a slide scrubs speed, less so in a held drift (that's the fun of it)
-    car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), Math.abs(car.lat) * (0.12 - drift * 0.07) * dt);
+    if (!airCtl) {
+      car.lat *= Math.exp(-dt * hold);
+      // a slide scrubs speed, less so in a held drift (that's the fun of it)
+      car.v -= Math.sign(car.v) * Math.min(Math.abs(car.v), Math.abs(car.lat) * (0.12 - drift * 0.07) * dt);
+    }
     save.drove += Math.abs(car.v) * dt;
     const ox = car.x, oz = car.z;
     car.x += (Math.sin(car.yaw) * car.v + Math.cos(car.yaw) * car.lat) * dt; car.z += (Math.cos(car.yaw) * car.v - Math.sin(car.yaw) * car.lat) * dt;
     // body roll on the springs: a car leans out of the turn (tall and heavy ones more), sways past and settles;
     // a bike leans into it
-    if (two) car.roll += (car.steer * Math.min(1, Math.abs(car.v) / 9) * (car.model.style.kind === 'scooter' ? 0.5 : 0.42) - car.roll) * Math.min(1, dt * (car.model.style.kind === 'scooter' ? 10 : 6));
+    if (airCtl) {
+      // in the air the springs have nothing to push against: the roll is yours (handbrake + steer)
+      car.arv = (car.arv ?? 0) + ((rollIn ? -steer * 5.5 / heavy : 0) - (car.arv ?? 0)) * Math.min(1, dt * 5);
+      car.roll += car.arv * dt; car.rv = 0; car.airRoll = (car.airRoll ?? 0) + car.arv * dt;
+    } else if (two) car.roll += (car.steer * Math.min(1, Math.abs(car.v) / 9) * (car.model.style.kind === 'scooter' ? 0.5 : 0.42) - car.roll) * Math.min(1, dt * (car.model.style.kind === 'scooter' ? 10 : 6));
     else if (boat) car.roll += (car.steer * car.v / 40 - car.roll) * Math.min(1, dt * 3);
     else {
       const side = car.air ? 0 : -(car.v * rate + car.lat * 1.5) * 0.0065 * F.roll;
@@ -5666,7 +5740,7 @@ async function boot() {
     let gp = (ud.gp as number | undefined) ?? car.pitch;
     gp += ((two ? (thr > 0 && !car.dead ? -0.015 : hand || thr < 0 ? 0.03 : 0) * Math.min(1, Math.abs(car.v) / 10) : 0) - Math.atan(slope) - gp) * Math.min(1, dt * (car.air ? 3 : 10));
     ud.gp = gp;
-    car.pitch = gp + pBody;
+    car.pitch = gp + pBody + (car.ap ?? 0);
     const half = car.model.length / 2 - 0.95;
     let hit = false, side = 0;
     // every touch this frame with a known surface: its normal (out of the thing, toward the car), where along the
@@ -5794,7 +5868,7 @@ async function boot() {
         car.y = g; car.air = false; car.vy = 0;
         if (hard > 13) { Sound.sfx('crash', Math.min(0.6, hard / 25)); feelHit(Math.min(1, hard / 18)); damage(car, (hard - 13) * 2.2 / H.tough); car.v *= 0.85; }
         else Sound.sfx('land', 0.5);
-        stuntLand(car, hard);
+        stuntLand(car, hard, airLand(car, H.tough));
       }
     } else if (boat) { /* floating */ } else if (car.y - g > 0.35) {
       // off the top of a ramp: keep the climb as lift, with a little extra for the fun of it
@@ -6422,8 +6496,10 @@ async function boot() {
     const rcCam = !!car && car === rc.car;
     const ty = rcCam ? 0.4 : car ? (car.model.length > 9 ? 3 : 1.4) + car.y * (flying.has(car) ? 1 : 0.8) : 1.1 + P.y * (mode === 'board' ? 0.8 : 0.6) + scope * 0.35;
     const dist = (rcCam ? 3.2 : car ? 7.5 + car.model.length * 0.3 + Math.max(0, car.model.length - 8) * 0.6 + camSpeed * 3.4 : mode === 'board' ? 6.2 : 5.5) * (1 - scope * 0.6) * (1 + aimA * 0.45) * CAM_VIEWS[camView].d * (1 + jumpK * 0.2);
-    const yaw = car ? car.yaw : mode === 'board' ? sk.yaw : P.yaw;
-    const vel = car ? car.v : mode === 'board' ? sk.v : 1;
+    // spinning a car in the air: the camera stays on the line it's flying, not on the way the body faces
+    const flyLine = !!car && car.air && !flying.has(car) && Math.hypot(car.v, car.lat) > 2;
+    const yaw = flyLine ? Math.atan2(Math.sin(car!.yaw) * car!.v + Math.cos(car!.yaw) * car!.lat, Math.cos(car!.yaw) * car!.v - Math.sin(car!.yaw) * car!.lat) : car ? car.yaw : mode === 'board' ? sk.yaw : P.yaw;
+    const vel = flyLine ? Math.hypot(car!.v, car!.lat) : car ? car.v : mode === 'board' ? sk.v : 1;
     const behind = car && driveLook ? yaw + Math.PI + driveLook * Math.PI * 0.5 * -1 + driveLook * 0.25 : vel < -1 ? yaw : yaw + Math.PI;
     const moving = car ? Math.abs(car.v) > 1 || driveLook !== 0 : mode === 'board' ? Math.abs(sk.v) > 1 && !sk.air : Math.hypot(Input.x, Input.y) > 0.1 && Input.y > -0.3 && aimT <= 0;
     // auto-recenter: once you've let go of the camera for a moment it eases back around behind you
