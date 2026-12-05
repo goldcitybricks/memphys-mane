@@ -100,6 +100,8 @@ export class Radio {
     this.idx = Math.max(0, start);
   }
 
+  // a song host refused CORS, so its songs play on the plain element (on iPhones: full volume, can only be muted)
+  get plainSongs() { return noCors.size > 0; }
   // the element the current song is on
   private get out() { return this.cur?.bare ? this.bare : this.el; }
   get station() { return dial()[this.idx] ?? dial()[0]; }
@@ -134,12 +136,20 @@ export class Radio {
     else this.advance();
   }
 
+  // the SOUND menu's RADIO slider on the elements outside Web Audio (the routed one goes through Sound's radio bus).
+  // iPhones ignore an element's volume, so there the slider can only silence those (at 0) through `muted`.
+  level() {
+    const v = Sound.radioVol, off = Sound.muted || v <= 0;
+    if (this.live) { this.live.volume = Math.min(1, RADIO.volume * 2 * v); this.live.muted = off; }
+    this.bare.volume = RADIO.volume * v; this.bare.muted = off;
+    if (!this.routed) { this.el.volume = off ? 0 : RADIO.volume * v; this.el.muted = off; }
+  }
+
   // ---------- each frame
   step(dt: number, w: RadioWorld) {
     this.world = w;
-    if (this.live) this.live.muted = Sound.muted;
-    this.bare.muted = Sound.muted;
-    if (this.speaking && Sound.muted) { speechSynthesis.cancel(); }
+    this.level();
+    if (this.speaking && (Sound.muted || Sound.radioVol <= 0)) { speechSynthesis.cancel(); this.speaking = false; }
     if (!this.on || this.held) return;
     this.nudgeT -= dt;
     if (RADIO.nudge && this.nudgeT <= 0) { this.nudgeT = 2; this.nudgeCheck(); }
@@ -258,7 +268,7 @@ export class Radio {
   private route() {
     if (this.routed) return;
     this.gain = Sound.route(this.el); this.routed = !!this.gain;
-    if (this.gain) this.gain.gain.value = RADIO.volume;
+    if (this.gain) { this.gain.gain.value = RADIO.volume; this.el.volume = 1; this.el.muted = false; }
   }
   private play(seg: Seg, tok: number, joinMid: boolean) {
     this.cur = seg;
@@ -268,10 +278,10 @@ export class Radio {
       if (!seg.bare && crossOrigin(seg.url) && noCors.has(hostOf(seg.url))) seg.bare = true;
       const onBare = !!seg.bare, el = onBare ? this.bare : this.el;
       (seg.bare ? this.el : this.bare).pause();
-      if (seg.bare) { el.volume = RADIO.volume; el.muted = Sound.muted; }
+      if (seg.bare) this.level();
       else {
         this.route();
-        if (!this.routed) this.el.volume = Sound.muted ? 0 : RADIO.volume;
+        if (!this.routed) this.level();
         // a remote file has to come with CORS to go through Web Audio (or it plays as silence)
         if (crossOrigin(seg.url)) this.el.crossOrigin = 'anonymous'; else this.el.removeAttribute('crossorigin');
       }
@@ -295,9 +305,9 @@ export class Radio {
   }
   private say(text: string, tok: number) {
     const synth = window.speechSynthesis;
-    if (!text || !synth || Sound.muted || !RADIO.placeholderVoice) { setTimeout(() => { if (tok === this.token) this.advance(); }, Math.min(6000, 1200 + text.length * 40)); return; }
+    if (!text || !synth || Sound.muted || Sound.radioVol <= 0 || !RADIO.placeholderVoice) { setTimeout(() => { if (tok === this.token) this.advance(); }, Math.min(6000, 1200 + text.length * 40)); return; }
     const u = new SpeechSynthesisUtterance(text), v = this.station.voice;
-    u.pitch = v?.pitch ?? 1; u.rate = v?.rate ?? 1; u.volume = Math.min(1, RADIO.volume * 2.2);
+    u.pitch = v?.pitch ?? 1; u.rate = v?.rate ?? 1; u.volume = Math.min(1, RADIO.volume * 2.2 * Sound.radioVol);
     let done = false;
     const end = () => { if (done) return; done = true; this.speaking = false; if (tok === this.token) setTimeout(() => { if (tok === this.token) this.advance(); }, 350); };
     u.onend = end; u.onerror = end;
@@ -309,7 +319,7 @@ export class Radio {
     this.render();
     if (!RADIO.wevl.enabled || !RADIO.wevl.streamUrl) return;
     if (!this.live) { this.live = new Audio(); this.live.preload = 'none'; this.live.setAttribute('playsinline', ''); }
-    this.live.src = RADIO.wevl.streamUrl; this.live.volume = RADIO.volume * 2; this.live.muted = Sound.muted;
+    this.live.src = RADIO.wevl.streamUrl; this.level();
     void this.live.play().catch(() => { this.q('.rt').textContent = 'NO SIGNAL FROM WEVL RIGHT NOW'; this.reveal(3000); });
   }
 

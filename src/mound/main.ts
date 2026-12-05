@@ -23,6 +23,7 @@ import { Colliders, type Soft } from './collide';
 import { Input } from './input';
 import { PAD_HELP, Pads } from './pads';
 import { Sound } from './sound';
+import { soundMenu } from './soundmenu';
 import { jostle, Traffic, type Car, type Ped, type PedKind } from './traffic';
 import { signTex as signTexture } from './textures';
 import { useCars2 } from './models';
@@ -819,11 +820,11 @@ async function boot() {
     const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
     if (isTouch) { try { void (el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.()); } catch { /* not allowed */ } }
   });
-  const openMenu = () => { paused = true; Input.resetStick(); $('menu').style.display = 'flex'; $('mSound').textContent = Sound.muted ? 'SOUND OFF' : 'SOUND ON'; Sound.engine(false); Sound.siren(0); Sound.rain(0); radio.pause(true); $('statsBox').style.display = 'none'; $('exBox').style.display = 'none'; $('mapBox').style.display = 'block'; $('mStats').textContent = 'STATS'; showBigMap(); };
+  const sndMenu = soundMenu(radio); // the SOUND submenu (soundmenu.ts)
+  const openMenu = () => { paused = true; Input.resetStick(); $('menu').style.display = 'flex'; sndMenu.reset(); Sound.engine(false); Sound.siren(0); Sound.rain(0); radio.pause(true); $('statsBox').style.display = 'none'; $('exBox').style.display = 'none'; $('mapBox').style.display = 'block'; $('mStats').textContent = 'STATS'; showBigMap(); };
   const closeMenu = () => { paused = false; $('menu').style.display = 'none'; Input.clearPressed(); radio.pause(false); };
   $('mResume').addEventListener('click', closeMenu);
   $('mapwrap').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (!paused) openMenu(); });
-  $('mSound').addEventListener('click', () => { $('mSound').textContent = Sound.toggleMute() ? 'SOUND OFF' : 'SOUND ON'; });
   document.addEventListener('visibilitychange', () => { if (document.hidden && !paused) openMenu(); });
 
   // ---------- camera

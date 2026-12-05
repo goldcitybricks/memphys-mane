@@ -135,7 +135,7 @@ class PadsImpl {
     else this.navT -= dt;
     if (!this.active) this.focus?.classList.remove('padfocus');
     if (edge & ((1 << B.X) | (1 << B.TRI))) this.focus?.click();
-    if (edge & (1 << B.O)) { if (menu.id === 'padRoom') $('padClose')?.click(); else if (menu.id === 'menu') $('mResume')?.click(); }
+    if (edge & (1 << B.O)) { if (menu.id === 'padRoom') $('padClose')?.click(); else if (menu.id === 'menu') ($('sndBack')?.offsetParent ? $('sndBack') : $('mResume'))?.click(); }
     if (edge & (1 << B.START)) { if (menu.id === 'start') $('go')?.click(); else if (menu.id === 'menu') $('mResume')?.click(); else if (menu.id === 'padRoom') $('padClose')?.click(); }
     if (edge & (1 << B.SELECT) && menu.id === 'menu') $('mResume')?.click();
   }
