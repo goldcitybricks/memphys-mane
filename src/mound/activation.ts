@@ -173,14 +173,18 @@ function decal(tex: THREE.Texture, w: number, h: number) {
 }
 
 export interface Cart { model: CarModel; steer: THREE.Object3D[]; lights: THREE.Group; bulbs: THREE.InstancedMesh; glow: THREE.PointLight | null; seats: Record<'drive' | 'front' | 'back' | 'mid1' | 'mid2', THREE.Vector3> }
-export function makeCart(low: boolean): Cart {
+/** `golf`: the plain two-seat course cart (golfcarts.ts) on the same chassis: its own paint and seat color, a bag well
+ *  where the back rows were, a short roof, a cart number on the nose; no names, no lights, and Mane drives it */
+export interface GolfLook { body: string; seat: string; num: number }
+export function makeCart(low: boolean, golf?: GolfLook): Cart {
+  const G = !!golf, RZ = G ? 0.55 : 0; // RZ: the rear end comes forward on the short cart
   const root = new THREE.Group();
-  const body = new THREE.MeshStandardMaterial({ color: GUN, metalness: 0.65, roughness: 0.35 });
+  const body = new THREE.MeshStandardMaterial({ color: golf?.body ?? GUN, metalness: G ? 0.15 : 0.65, roughness: G ? 0.4 : 0.35 });
   const black = new THREE.MeshStandardMaterial({ color: '#141416', metalness: 0.2, roughness: 0.6 });
   const matte = new THREE.MeshStandardMaterial({ color: '#1c1c1f', roughness: 0.85 });
   const chrome = new THREE.MeshStandardMaterial({ color: '#d8dce2', metalness: 1, roughness: 0.2 });
-  const quilt = new THREE.MeshStandardMaterial({ map: quiltTex(), roughness: 0.55, color: '#ffffff' });
-  (quilt.map as THREE.Texture).wrapS = (quilt.map as THREE.Texture).wrapT = THREE.RepeatWrapping;
+  const quilt = golf ? new THREE.MeshStandardMaterial({ color: golf.seat, roughness: 0.6 }) : new THREE.MeshStandardMaterial({ map: quiltTex(), roughness: 0.55, color: '#ffffff' });
+  if (quilt.map) quilt.map.wrapS = quilt.map.wrapT = THREE.RepeatWrapping;
   const brake = new THREE.MeshStandardMaterial({ color: '#8a1010', emissive: '#ff2020', emissiveIntensity: 0.6 });
   const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = root) => {
     const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; parent.add(o); return o;
@@ -212,14 +216,30 @@ export function makeCart(low: boolean): Cart {
   add(box(W, 0.06, 2.45), matte, 0, 0.6, 0.2);
   for (const sx of [-1, 1]) add(box(0.06, 0.16, 2.45), body, sx * (W / 2 + 0.01), 0.53, 0.2);
   // the rear body under the back seat, red tail lights in it
-  add(box(W, 0.46, 0.95), body, 0, 0.72, -1.48).geometry.translate(0, 0, 0);
-  for (const sx of [-1, 1]) { add(box(0.18, 0.08, 0.03), brake, sx * 0.48, 0.82, -1.96); }
-  add(box(1.3, 0.1, 0.1), black, 0, 0.48, -1.98);
-  // the back seat's fold-down footrest and its grab bar
-  add(box(1.12, 0.05, 0.42), matte, 0, 0.56, -2.18);
-  for (const sx of [-1, 1]) add(box(0.04, 0.04, 0.42), black, sx * 0.56, 0.6, -2.18);
+  add(box(W, 0.46, 0.95), body, 0, 0.72, -1.48 + RZ);
+  for (const sx of [-1, 1]) { add(box(0.18, 0.08, 0.03), brake, sx * 0.48, 0.82, -1.96 + RZ); }
+  add(box(1.3, 0.1, 0.1), black, 0, 0.48, -1.98 + RZ);
+  if (golf) {
+    // the bag well: two golf bags strapped upright on the rear body, leaning back, irons and woods out the top
+    add(box(1.1, 0.06, 0.1), black, 0, 1.32, -0.62); // the strap bar
+    for (const [sx, c] of [[-1, '#1d3c6e'], [1, '#7a1c22']] as [number, string][]) {
+      const bag = new THREE.Group(); bag.position.set(sx * 0.27, 0.95, -0.95); bag.rotation.x = -0.28; root.add(bag);
+      const cloth = new THREE.MeshStandardMaterial({ color: c, roughness: 0.75 });
+      add(new THREE.CylinderGeometry(0.14, 0.13, 0.86, 12), cloth, 0, 0.43, 0, bag);
+      add(new THREE.CylinderGeometry(0.15, 0.15, 0.08, 12), black, 0, 0.86, 0, bag);
+      add(box(0.05, 0.5, 0.06), black, 0, 0.45, 0.14, bag); // the pocket
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * Math.PI * 2, sh = add(new THREE.CylinderGeometry(0.008, 0.008, 0.3, 4), chrome, Math.cos(a) * 0.07, 1.0, Math.sin(a) * 0.07, bag);
+        add(k < 2 ? new THREE.SphereGeometry(0.045, 8, 6) : box(0.035, 0.05, 0.08), k < 2 ? matte : chrome, 0, 0.16, 0, sh);
+      }
+    }
+  } else {
+    // the back seat's fold-down footrest and its grab bar
+    add(box(1.12, 0.05, 0.42), matte, 0, 0.56, -2.18);
+    for (const sx of [-1, 1]) add(box(0.04, 0.04, 0.42), black, sx * 0.56, 0.6, -2.18);
+  }
   // fender flares over the wheels
-  for (const z of [1.35, -1.38]) for (const sx of [-1, 1]) {
+  for (const z of [1.35, -1.38 + RZ]) for (const sx of [-1, 1]) {
     const f = add(new THREE.CylinderGeometry(0.44, 0.44, 0.3, 16, 1, true, 0, Math.PI).rotateZ(Math.PI / 2).rotateX(Math.PI / 2), black, sx * 0.68, 0.43, z);
     f.rotation.x = 0; (f.material as THREE.Material).side = THREE.DoubleSide;
   }
@@ -229,7 +249,7 @@ export function makeCart(low: boolean): Cart {
   const spokeM = new THREE.MeshStandardMaterial({ color: '#9a9ea6', metalness: 0.9, roughness: 0.3 });
   const wheels: THREE.Object3D[] = [], steer: THREE.Object3D[] = [];
   const R = 0.36;
-  for (const [z, fr] of [[1.35, true], [-1.38, false]] as [number, boolean][]) for (const sx of [-1, 1]) {
+  for (const [z, fr] of [[1.35, true], [-1.38 + RZ, false]] as [number, boolean][]) for (const sx of [-1, 1]) {
     const pivot = new THREE.Group(); pivot.position.set(sx * 0.64, R, z); root.add(pivot);
     const w = new THREE.Group(); pivot.add(w);
     add(new THREE.CylinderGeometry(R, R, 0.26, 20).rotateZ(Math.PI / 2), tireM, 0, 0, 0, w);
@@ -252,21 +272,24 @@ export function makeCart(low: boolean): Cart {
     return g;
   };
   // pods under the front two rows
-  add(box(1.12, 0.3, 0.5), black, 0, 0.78, 0.72);
-  add(box(1.12, 0.3, 0.5), black, 0, 0.78, -0.3);
-  seat(0.72, 0.99, 1); seat(-0.3, 0.99, 1); seat(-1.62, 1.02, -1);
-  // hip rails beside the middle and back rows, the grab bar behind the back row's heads
-  for (const sx of [-1, 1]) {
-    add(new THREE.TorusGeometry(0.18, 0.018, 6, 12, Math.PI).rotateY(Math.PI / 2), black, sx * 0.6, 1.06, -0.3);
-    add(new THREE.TorusGeometry(0.2, 0.018, 6, 12, Math.PI).rotateY(Math.PI / 2), black, sx * 0.6, 1.08, -1.62);
+  add(box(1.12, 0.3, 0.5), G ? body : black, 0, 0.78, 0.72);
+  seat(0.72, 0.99, 1);
+  if (!G) {
+    add(box(1.12, 0.3, 0.5), black, 0, 0.78, -0.3);
+    seat(-0.3, 0.99, 1); seat(-1.62, 1.02, -1);
+    // hip rails beside the middle and back rows, the grab bar behind the back row's heads
+    for (const sx of [-1, 1]) {
+      add(new THREE.TorusGeometry(0.18, 0.018, 6, 12, Math.PI).rotateY(Math.PI / 2), black, sx * 0.6, 1.06, -0.3);
+      add(new THREE.TorusGeometry(0.2, 0.018, 6, 12, Math.PI).rotateY(Math.PI / 2), black, sx * 0.6, 1.08, -1.62);
+    }
+    add(new THREE.CylinderGeometry(0.018, 0.018, 1.05, 8).rotateZ(Math.PI / 2), chrome, 0, 1.52, -1.3);
   }
-  { const bar = add(new THREE.CylinderGeometry(0.018, 0.018, 1.05, 8).rotateZ(Math.PI / 2), chrome, 0, 1.52, -1.3); void bar; }
   // ---- the dash, the steering column and wheel (driver's side, +x)
   add(box(W - 0.04, 0.1, 0.14), black, 0, 1.0, 1.4);
   const col = add(new THREE.CylinderGeometry(0.025, 0.03, 0.55, 8), black, 0.3, 1.05, 1.28); col.rotation.x = -0.55;
   const wheel = add(new THREE.TorusGeometry(0.17, 0.02, 8, 24), black, 0.3, 1.3, 1.15); wheel.rotation.x = -0.6 + Math.PI / 2 - Math.PI / 2; wheel.rotation.y = 0; wheel.rotation.set(-0.95, 0, 0);
   // ---- the roof: black, on three posts a side (the front pair rakes back from the dash)
-  const ROOF_Y = 2.08, RF = 1.32, RB = -1.95;
+  const ROOF_Y = 2.08, RF = 1.32, RB = G ? -0.8 : -1.95;
   add(box(W + 0.08, 0.07, RF - RB), black, 0, ROOF_Y, (RF + RB) / 2);
   add(box(W + 0.12, 0.11, 0.08), black, 0, ROOF_Y - 0.01, RF);
   add(box(W + 0.12, 0.11, 0.08), black, 0, ROOF_Y - 0.01, RB);
@@ -277,9 +300,12 @@ export function makeCart(low: boolean): Cart {
   };
   for (const sx of [-1, 1]) {
     post(sx * 0.6, 1.0, 1.45, ROOF_Y, RF - 0.08);
-    post(sx * 0.62, 0.62, 0.15, ROOF_Y, 0.1);
-    post(sx * 0.62, 0.95, -0.95, ROOF_Y, -1.0);
-    post(sx * 0.62, 0.95, -1.92, ROOF_Y, RB + 0.06);
+    if (G) post(sx * 0.62, 0.95, -0.2, ROOF_Y, RB + 0.06); // the short cart: one pair behind the seat, raked back
+    else {
+      post(sx * 0.62, 0.62, 0.15, ROOF_Y, 0.1);
+      post(sx * 0.62, 0.95, -0.95, ROOF_Y, -1.0);
+      post(sx * 0.62, 0.95, -1.92, ROOF_Y, RB + 0.06);
+    }
     // a small side mirror on the front post
     add(box(0.03, 0.1, 0.14), black, sx * 0.7, 1.55, 1.3);
   }
@@ -290,17 +316,24 @@ export function makeCart(low: boolean): Cart {
   ws.position.set(0, (wy0 + wy1) / 2, (wz0 + wz1) / 2); ws.rotation.x = -Math.atan2(wz0 - wz1, wy1 - wy0); root.add(ws);
   const hinge = add(box(W - 0.06, 0.02, 0.02), black, 0, (wy0 + wy1) / 2, (wz0 + wz1) / 2);
   void hinge;
-  // ---- the names: ACTIVATION STATION where the maker's badge was (nose) and down both sides, MEMPHYS on the roof lip
-  const nameT = wordTex([['ACTIVATION', '#ffffff', 0.3], ['STATION', '#5ce1ff', 0.74]], 512, 192);
-  const nose = decal(nameT, 0.42, 0.16); nose.position.set(0, 0.89, 1.99); nose.rotation.x = -0.75; root.add(nose);
-  const sideT = wordTex([['ACTIVATION STATION', '#ffffff', 0.5]], 1024, 128);
-  for (const sx of [-1, 1]) { const d = decal(sideT, 0.92, 0.115); d.position.set(sx * (W / 2 + 0.002), 0.82, -1.48); d.rotation.y = sx * Math.PI / 2; root.add(d); }
-  const memT = wordTex([['MEMPHYS', '#f5c542', 0.5]], 512, 96);
-  for (const [z, ry] of [[RF + 0.042, 0], [RB - 0.042, Math.PI]] as [number, number][]) { const d = decal(memT, 0.6, 0.11); d.position.set(0, ROOF_Y - 0.01, z); d.rotation.y = ry; root.add(d); }
-  const backT = wordTex([['ACTIVATION', '#ffffff', 0.3], ['STATION', '#5ce1ff', 0.74]], 512, 192);
-  { const d = decal(backT, 0.5, 0.19); d.position.set(0, 0.7, -1.958); d.rotation.y = Math.PI; root.add(d); }
+  if (golf) {
+    // the course's cart number on the nose
+    const nT = wordTex([[String(golf.num), '#f4f1e8', 0.5]], 128, 128);
+    const n = decal(nT, 0.16, 0.16); n.position.set(0, 0.89, 1.99); n.rotation.x = -0.75; root.add(n);
+  } else {
+    // ---- the names: ACTIVATION STATION where the maker's badge was (nose) and down both sides, MEMPHYS on the roof lip
+    const nameT = wordTex([['ACTIVATION', '#ffffff', 0.3], ['STATION', '#5ce1ff', 0.74]], 512, 192);
+    const nose = decal(nameT, 0.42, 0.16); nose.position.set(0, 0.89, 1.99); nose.rotation.x = -0.75; root.add(nose);
+    const sideT = wordTex([['ACTIVATION STATION', '#ffffff', 0.5]], 1024, 128);
+    for (const sx of [-1, 1]) { const d = decal(sideT, 0.92, 0.115); d.position.set(sx * (W / 2 + 0.002), 0.82, -1.48); d.rotation.y = sx * Math.PI / 2; root.add(d); }
+    const memT = wordTex([['MEMPHYS', '#f5c542', 0.5]], 512, 96);
+    for (const [z, ry] of [[RF + 0.042, 0], [RB - 0.042, Math.PI]] as [number, number][]) { const d = decal(memT, 0.6, 0.11); d.position.set(0, ROOF_Y - 0.01, z); d.rotation.y = ry; root.add(d); }
+    const backT = wordTex([['ACTIVATION', '#ffffff', 0.3], ['STATION', '#5ce1ff', 0.74]], 512, 192);
+    { const d = decal(backT, 0.5, 0.19); d.position.set(0, 0.7, -1.958); d.rotation.y = Math.PI; root.add(d); }
+  }
   // ---- the Christmas lights: a string swagged around the inside of the roof and twice across it
-  const lights = new THREE.Group(); lights.visible = false; root.add(lights);
+  const lights = new THREE.Group(); lights.visible = false;
+  if (!G) root.add(lights);
   const bulbPts: THREE.Vector3[] = [], wire: number[] = [];
   const swag = (a: THREE.Vector3, b: THREE.Vector3, drops: number, sag: number, per: number) => {
     for (let k = 0; k < drops; k++) {
@@ -328,17 +361,20 @@ export function makeCart(low: boolean): Cart {
   bulbPts.forEach((p, i) => { mtx.makeTranslation(p.x, p.y, p.z); bulbs.setMatrixAt(i, mtx); bulbs.setColorAt(i, col2.set(BULB_C[i % BULB_C.length]).multiplyScalar(1.6)); });
   bulbs.frustumCulled = false; lights.add(bulbs);
   // a warm glow over the seats (desktop: phones go by the bulbs alone)
-  const glow = low ? null : new THREE.PointLight('#ffb070', 0, 5.5, 2);
+  const glow = low || G ? null : new THREE.PointLight('#ffb070', 0, 5.5, 2);
   if (glow) { glow.position.set(0, 1.85, -0.3); glow.castShadow = false; lights.add(glow); }
-  const model: CarModel = { root, wheels, front, brake, length: 4.2, width: 1.42, style: { body: GUN, kind: 'sedan', name: 'ACTIVATION STATION', id: 'activation-station' }, top: 9, accel: 3, glass: ws };
+  const model: CarModel = golf
+    ? { root, wheels, front, brake, length: 3.5, width: 1.42, style: { body: golf.body, kind: 'sedan', name: 'GOLF CART', id: 'golf-cart' }, top: 8.5, accel: 3.2, glass: ws }
+    : { root, wheels, front, brake, length: 4.2, width: 1.42, style: { body: GUN, kind: 'sedan', name: 'ACTIVATION STATION', id: 'activation-station' }, top: 9, accel: 3, glass: ws };
   root.userData.seat = 1.0;
   root.userData.doorZ = 0.7;
-  root.userData.selfDriven = true;
+  if (!G) root.userData.selfDriven = true;
   // the seats: where a rider's root goes (feet on the floor, bottom on the cushion)
   const seats = {
     drive: new THREE.Vector3(0.3, 0.6, 0.66), front: new THREE.Vector3(-0.3, 0.6, 0.66),
     mid1: new THREE.Vector3(0.3, 0.6, -0.36), mid2: new THREE.Vector3(-0.3, 0.6, -0.36), back: new THREE.Vector3(-0.28, 0.6, -1.56),
   };
+  if (G) root.userData.openSeat = seats.drive; // out in the open: game/step.ts sits Mane at the wheel
   return { model, steer, lights, bulbs, glow, seats };
 }
 const BULB_C = ['#ff2a2a', '#22e04a', '#2a6aff', '#ffd21a', '#ff7a1a', '#c040ff', '#ff4aa0', '#1ae0e0'];

@@ -455,7 +455,8 @@ export function installDamage(wld: World) {
     wld.camYaw = v.yaw + Math.PI;
     if (isTwo(v.model.style.kind) || isBoat(v.model.style.kind)) v.doorT = 0;
     const spec = specOf(v.model.style);
-    const nm = v.model.style.name ?? FAMILY_NAMES[v.model.style.kind], fam = spec ? CAT_NAMES[spec.cat] : FAMILY_NAMES[v.model.style.kind], tip = spec ? spec.tip : RIDE_TIPS[v.model.style.kind] ?? '';
+    const own = v.model.root.userData.rideTip as [string, string] | undefined; // a ride's own family + tip (the golf carts)
+    const nm = v.model.style.name ?? FAMILY_NAMES[v.model.style.kind], fam = own?.[0] ?? (spec ? CAT_NAMES[spec.cat] : FAMILY_NAMES[v.model.style.kind]), tip = own?.[1] ?? (spec ? spec.tip : RIDE_TIPS[v.model.style.kind] ?? '');
     // the RIDES list: every roster slot you've driven
     const rid = spec?.id ?? (v.cannon ? 'engine-9' : '');
     if (rid && spec?.ride !== false && !wld.save.driven.includes(rid)) { wld.save.driven.push(rid); writeSave(wld.save); if (!v.cannon) setTimeout(() => wld.toast('NEW RIDE', `${nm} · ${wld.save.driven.length}/${COLLECTIBLE.length} ON THE RIDES LIST`, 1800), 2100); }

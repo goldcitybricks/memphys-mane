@@ -9,8 +9,6 @@ export const RIVERFRONT_SPECS: Spec[] = [
   { n: 'Clifford Davis-Odell Horton Federal Building', h: 47, wall: '#f0f0ec', trim: '#e4e4e0', win: 'grid', bay: 1.7, base: 6, baseC: '#30363c', piers: true },
   { n: 'Comfort Inn Downtown', h: 40, wall: '#ebe8e2', trim: '#d2cdc4', win: 'grid', bay: 3.2, base: 4.5, baseC: '#3a3a3c' },
   { n: 'Claridge House', h: 68, wall: '#d6d4ce', trim: '#bcb8b0', win: 'strip', bay: 4.2, base: 5, baseC: '#2e3236' },
-  { n: 'Raymond James Tower', h: 105, wall: '#94705e', trim: '#7e5e4e', win: 'grid', bay: 2.6, base: 8, baseC: '#2e2a28' },
-  { n: '100 North Main', h: 131, wall: '#ecebe6', trim: '#d6d4cc', win: 'grid', bay: 2.2, base: 6, baseC: '#2e3236', piers: true, top: '#e2e0d8' },
   { n: 'Courtyard Memphis Downtown', h: 14, wall: '#e4ded2', trim: '#c8bfae', win: 'grid', bay: 3.4, base: 4.2 },
   { n: 'MOXY Memphis Downtown', h: 24, wall: '#9a5a44', trim: '#e0d0b4', win: 'grid', bay: 2.8, brick: true, base: 4.4 },
   // ---- Madison to Union: the old terra-cotta and brick towers along Front and Main
