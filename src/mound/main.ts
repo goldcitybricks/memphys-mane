@@ -48,7 +48,8 @@ import { makeInspector } from './inspector';
 import { CAST, CAST_BY_ID, castLine, districtAt, fits as castFits, pickCast, speedOf, temperArch, type Cast } from './cast';
 import { useClassicPeople } from './models';
 import { setupGraphics } from './graphics';
-import { AMMO, BLASTERS, CARRY, FOREGRIP, Water, blasterIcons, holdInHand, makeAmmoCan, makeBlaster, makePack, type AmmoType, type WetHit } from './blasters';
+import { GearUI, STASH_BACK, STASH_CASH, SCANNER_R, WATERWORKS, makeStash, makeWaterworks, stashSpots } from './gear';
+import { AMMO, BLASTERS, CARRY, FOREGRIP, WHEEL_GROUPS, Water, blasterIcons, holdInHand, makeAmmoCan, makeBlaster, makePack, type AmmoType, type WetHit } from './blasters';
 import { BAT_DUR, CHOP_DUR, ManeMoves, poseSwim, reach, relaxHand, setFist, swimSurge } from './hands';
 import { JAM_SPOT, Skater, heightAt, makeBoard, setSkateGround } from './skate';
 import { alongPath, giveWay, HEAT_MAX, HEAT_TITLES, Heat, nearestRoad, type Officer, type Unit } from './heat';
@@ -81,6 +82,7 @@ interface MoundSave {
   stunts: number[]; bestAir: number; bestJump: number; jumps: number; notes: { x: number; z: number; text: string }[]; mapHide?: string[]; goldBlue: boolean; helped: number; litter: number; tips: number;
   wear?: Wear; closet?: string[]; // what Mane has on, and the clothes he owns (wardrobe.ts)
   ex?: ExSave; // exploration: Vinyl Records and the rest (explore/state.ts). `cans` is the old Golden Can list, kept as is
+  stash?: string[]; stashAt?: Record<string, number>; scanner?: boolean; // water gear (gear.ts): stashes found, when each has water again (Date.now), the STASH SCANNER
 }
 const EMPTY: MoundSave = { cans: [], bestRun: 0, runs: 0, bestJam: 0, bestCombo: 0, soaked: 0, cash: 0, carried: [0], fit: '', maxHeat: 0, owned: ['pendleton'], home: '', clock: -1, garage: {}, played: 0, walked: 0, drove: 0, rides: 0, writeups: 0, washes: 0, earned: 0, driven: [], stunts: [], bestAir: 0, bestJump: 0, jumps: 0, notes: [], goldBlue: false, helped: 0, litter: 0, tips: 0 };
 // places to live: the first one's yours; the others are for sale. door = where you rest, bay = the garage spot at the curb
@@ -818,7 +820,7 @@ async function boot() {
   Input.bindButton($('bFire'), 'fire'); Input.bindAim($('bFire')); Input.bindButton($('bAim'), 'aimTog'); Input.bindButton($('bShoulder'), 'shoulder'); Input.bindButton($('bSwap'), 'swap'); Input.bindButton($('bBoard'), 'board');
   const help = isTouch
     ? 'LEFT THUMB MOVES (AND DRIVES). DRAG THE RIGHT SIDE TO LOOK. ACTION GETS IN CARS AND TALKS. FIRE SOAKS (SLIDE YOUR THUMB OFF FIRE TO SHOOT ANY WAY), AIM LOCKS ON (SWIPE FOR THE NEXT TARGET, ⇄ SWAPS SHOULDER), SWAP CHANGES BLASTERS. BOARD HOPS ON YOUR SKATEBOARD: JUMP TO OLLIE, FLIP AND GRAB IN THE AIR, LAND ON RAILS TO GRIND. OFF A STUNT RAMP: STEER SPINS THE CAR, GAS AND BRAKE FLIP IT, HAND BRAKE + STEER ROLLS IT; LAND IT WHEELS DOWN. IN A CAR, RADIO ▶ AND ◀ CHANGE STATIONS. TAP THE LITTLE MAP FOR THE CITY MAP.'
-    : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · CLICK OR F FIRE (AT THE MOUSE) · HOLD RIGHT MOUSE TO AIM AND LOCK ON (WHEEL OR FLICK FOR THE NEXT TARGET, TAB LOCK OFF/ON, X SWAP SHOULDER) · Q SWAP BLASTER · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP, HOLD Q GRAB (Q ON THE GROUND = MANUAL), A/D IN THE AIR SPIN · CAR IN THE AIR: A/D SPIN, W/S FLIP, SPACE + A/D ROLL, LAND WHEELS DOWN · SHIFT RUN · R / T RADIO NEXT / PREVIOUS STATION · H HORN · RIGHT-DRAG TO LOOK (LEFT-DRAG IN A CAR) · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
+    : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · CLICK OR F FIRE (AT THE MOUSE) · HOLD RIGHT MOUSE TO AIM AND LOCK ON (WHEEL OR FLICK FOR THE NEXT TARGET, TAB LOCK OFF/ON, X SWAP SHOULDER) · Q SWAP BLASTER, HOLD Q FOR THE WEAPON WHEEL (MOUSE WHEEL PICKS INSIDE A SLOT), 1-8 STRAIGHT TO A SLOT · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP, HOLD Q GRAB (Q ON THE GROUND = MANUAL), A/D IN THE AIR SPIN · CAR IN THE AIR: A/D SPIN, W/S FLIP, SPACE + A/D ROLL, LAND WHEELS DOWN · SHIFT RUN · R / T RADIO NEXT / PREVIOUS STATION · H HORN · RIGHT-DRAG TO LOOK (LEFT-DRAG IN A CAR) · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
   $('menuHelp').textContent = help; // the controls live in the pause menu; the start screen is just the art + PLAY
   // phones and Bluetooth controllers (a TV has no keyboard: a remote's OK button is the tap browsers want before sound plays)
   Pads.init(); Pads.note = (big, small = '') => toast(big, small, 2600); Pads.mode = () => (mode === 'car' && isHeli(cur) ? 'heli' : mode);
@@ -998,7 +1000,7 @@ async function boot() {
     gameMin = (gameMin + dt * clockRate) % 1440;
     streetClock.hour = gameMin / 60;
     skyStep(dt); crowdStep(dt);
-    updatePicks(dt, now);
+    updatePicks(dt, now); gearStep(dt);
     heatStep(dt, now); radioStep(dt, now); washStep(dt, now); modStep(); smokeStep(dt); gateStep(dt); wreckStep(dt); homeStep(); autosave(dt); fitStep(dt, now); waypointStep(dt);
     if (hyd <= 0 && !dry.on) startDry();
     hud();
@@ -1009,8 +1011,8 @@ async function boot() {
       else if (Input.isDown('swap')) { swapHeld += dt / timeScale; if (swapHeld > 0.22 && !wheelOpen) openWheel(); }
       else if (swapHeld > 0) { if (wheelOpen) closeWheel(true); else cycleWeapon(); swapHeld = 0; }
       if (wheelOpen && !Input.touch && Math.hypot(Input.x, Input.y) > 0.5) wheelPick(Input.x, -Input.y);
-      if (Input.consume('nextW')) cycleWeapon(1);
-      if (Input.consume('prevW')) cycleWeapon(-1);
+      if (Input.consume('nextW')) { if (wheelOpen) slotCycle(1); else cycleWeapon(1); }
+      if (Input.consume('prevW')) { if (wheelOpen) slotCycle(-1); else cycleWeapon(-1); }
       const ix = wheelOpen || jack || downT > 0 || sip.on ? 0 : Input.x, iy = wheelOpen || jack || downT > 0 || sip.on ? 0 : Input.y;
       const { fx, fz } = camForward();
       const rx = -fz, rz = fx;
@@ -1020,7 +1022,7 @@ async function boot() {
       const aiming = aimT > 0;
       const run_ = Input.isDown('sprint') || (isTouch && mag > 0.95);
       // aiming slows him to a strafe, scoped in to a creep
-      const aimK = scope > 0.3 ? 0.5 : aiming ? 0.8 : 1;
+      const aimK = (scope > 0.3 ? 0.5 : aiming ? 0.8 : 1) * (jet > 0.05 ? 0.55 : 1); // the HYDRANT HOG spinning: a heavy plod
       const speed = (run_ ? 8.5 : 5) * (maneMode > 0 ? 1.5 : 1) * mag * (swimming ? 0.3 + 0.3 * swimSurge(swimPh) : 1) * aimK * (stumbleT > 0 ? 0.35 : 1);
       // momentum: back on his feet after a ride or a teleport, he starts from a standstill
       if (!wasFoot || Math.hypot(P.x - footX, P.z - footZ) > 4) { P.vx = 0; P.vz = 0; lastYaw = P.yaw; }
@@ -1179,6 +1181,8 @@ async function boot() {
       if (patient) prompt = 'GIVE A COLD ONE';
       const vend = vendors.find((v) => near(v.x, v.z, 2.6));
       if (vend) prompt = `${vend.what} $${vend.price}`;
+      const ww = wworks.find((w) => near(w.fx, w.fz, 2.4));
+      if (ww) prompt = 'SHOP AT MEMPHYS WATERWORKS';
       const exAct = explore?.interact(P.x, P.z) ?? null;
       if (exAct) prompt = exAct.label;
       if (shop && near(shop.x, shop.z, 2)) prompt = `SHOP AT ${SHOP_NAME}`;
@@ -1195,6 +1199,7 @@ async function boot() {
         else if (prompt === 'TALK TO MALIK') say('MALIK', MALIK[mIdx++ % MALIK.length], () => headPos(malik.root, 2.1));
         else if (patient && prompt === 'GIVE A COLD ONE') giveCold(patient);
         else if (vend && prompt.startsWith(vend.what)) buyVend(vend);
+        else if (ww && prompt === 'SHOP AT MEMPHYS WATERWORKS') openGear(ww);
         else if (hm) useHome(hm);
         else if (stand) buyWater(stand.free, stand.shop);
         else if (unit && prompt === 'TAKE THE CRUISER') takeCruiser(unit);
@@ -2815,6 +2820,9 @@ async function boot() {
     if (places) for (const h of homes) out.push({ x: h.door.x, z: h.door.z, color: save.owned.includes(h.id) ? '#3ae07a' : '#9fe0ff', letter: save.owned.includes(h.id) ? 'H' : '$', r: 8 });
     if (places) for (const f of fits) out.push({ x: f.x, z: f.z, color: '#ff8ad8', letter: 'F', r: 6 });
     if (places && shop) out.push({ x: shop.x, z: shop.z, color: '#f5c542', letter: 'C', r: 7 });
+    if (places) for (const w of wworks) out.push({ x: w.x, z: w.z, color: '#1c8fa8', letter: 'G', r: 8 });
+    // gear stashes: the ones you've found, when they've got water again; with the STASH SCANNER, unfound ones near you
+    { const a = actorPos(); for (const s of stashes) { const found = save.stash!.includes(s.id); if (found ? stocked(s.id) && places : save.scanner && Math.hypot(a.x - s.x, a.z - s.z) < SCANNER_R) out.push({ x: s.x, z: s.z, color: found ? '#2a6ad4' : '#3ae0a0', letter: found ? 'S' : '?', r: 5 }); } }
     if (places) for (const k of picks) if (k.kind === 'stand') out.push({ x: k.x, z: k.z, color: '#5ce1ff', letter: 'M', r: 6 }); else if (k.kind === 'blaster' && !carried.includes(k.b!)) out.push({ x: k.x, z: k.z, color: '#ffffff', letter: '+', r: 5 });
     for (const c of services.calls) if (c.state !== 'done') out.push({ x: c.x, z: c.z, color: c.kind === 'fire' ? '#ff5a1a' : '#ffffff', letter: '!', r: 7, ring: '#d42a2a' });
     if (litter) out.push({ x: litter.ped.x, z: litter.ped.z, color: '#b8e05a', letter: '!', r: 6 });
@@ -4499,7 +4507,7 @@ async function boot() {
     const e = explore, js = e?.jumpStats, money = e?.ex.money ?? {};
     const groups: [string, [string, string][]][] = [
       ['EXPLORATION', [['VINYL RECORDS', `${e?.vinylCount ?? 0}/${VINYL.length}`], ['SPLASHGATES', `${e?.gateCount ?? 0}/${GATE_SITES.length}`], ['RIDES LIST', `${save.driven.filter((d) => COLLECTIBLE.some((c) => c.id === d)).length}/${COLLECTIBLE.length}`],
-        ['PLACES OWNED', `${homes.filter((h) => save.owned.includes(h.id)).length}/${homes.length}`], ['WALKED', `${(save.walked / 1609).toFixed(1)} MI`], ['DROVE', `${(save.drove / 1609).toFixed(1)} MI`]]],
+        ['PLACES OWNED', `${homes.filter((h) => save.owned.includes(h.id)).length}/${homes.length}`], ['GEAR STASHES', `${save.stash?.length ?? 0}/${stashes.length}`], ['WEAPONS', `${carried.length}/${BLASTERS.length}`], ['WALKED', `${(save.walked / 1609).toFixed(1)} MI`], ['DROVE', `${(save.drove / 1609).toFixed(1)} MI`]]],
       ['CHALLENGES', [['MAYHEM', `${e?.mayhemCount ?? 0}/20 (${e?.mayhemLive ?? 0} PLAYABLE NOW)`], ['MAYHEM TRIES / FAILS', `${Object.values(e?.mayhemStats.tries ?? {}).reduce((a, n) => a + n, 0)} / ${e?.mayhemStats.fails ?? 0}`],
         ...((REAL ? [['UNIQUE STUNT JUMPS', `${e?.jumpCount ?? 0}/${RAMPS.length}`], ['STUNT TRIES / MISSES', `${js?.tries ?? 0} / ${js?.fails ?? 0}`], ['STUNT BESTS', `${js?.bestDist ?? 0} M · ${js?.bestHeight ?? 0} M UP · ${js?.bestAir ?? 0} S`]] : [['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`]]) as [string, string][]),
         ['RIB RUNS', String(save.runs)], ['BEST RIB RUN', `$${save.bestRun}`], ['BEST SKATE JAM', save.bestJam.toLocaleString()], ['BEST COMBO', save.bestCombo.toLocaleString()],
@@ -4525,52 +4533,177 @@ async function boot() {
   if (!MURALS_ON) $('mMurals').style.display = 'none'; // shelved until the real photos are in (murals.ts)
   $('mMurals').addEventListener('click', () => { if (explore) explore.openMurals(); else toast('MURAL MAP', 'THE MURALS ARE ON THE REAL MAP', 1600); });
 
-  // ---------- the blaster wheel
+  // ---------- the blaster wheel (GTA style, Jack 5 Dec 2026): eight slots, one kind of weapon each (WHEEL_GROUPS).
+  // Point at a slot to pick it; a slot holding more than one cycles with ◀ ▶ (tap them on a phone), the mouse wheel
+  // or L2/R2, and remembers what you picked there. 1-8 on the keyboard jump straight to a slot (again to cycle)
   let wheelOpen = false, wheelSel = -1, swapHeld = 0;
-  // hands first, then the arsenal in the classic order: melee, pistol, SMG, shotgun, rifles, heavy, thrown
-  const SLOTS = [-1, 6, 0, 7, 2, 3, 8, 5, 1, 4, 9, 10, 11];
+  const SLOTS = WHEEL_GROUPS;
+  const slotPick = SLOTS.map((g) => g.items[0]); // what each slot hands you
+  const slotOf = (b: number) => SLOTS.findIndex((g) => g.items.includes(b));
+  const have = (b: number) => b < 0 || carried.includes(b);
+  const inSlot = (i: number) => SLOTS[i].items.filter(have);
+  const pickOf = (i: number) => { const h = inSlot(i); return h.includes(slotPick[i]) ? slotPick[i] : h[0] ?? SLOTS[i].items[0]; };
   const wheelEl = $('wheel');
-  const slotEls = SLOTS.map((b, i) => {
+  const slotEls = SLOTS.map((_, i) => {
     const el = document.createElement('div'); el.className = 'slot';
-    el.innerHTML = b < 0 ? `<img src="${HAND_IMG}" alt=""><span>HANDS</span>` : `${icons[b] ? `<img src="${icons[b]}" alt="">` : ''}<span>${BLASTERS[b].name}</span>`;
-    el.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); wheelSel = i; renderWheel(); closeWheel(true); });
-    el.addEventListener('pointerenter', () => { wheelSel = i; renderWheel(); });
+    el.innerHTML = '<em></em><img alt=""><span></span><i class="wPrev">◀</i><i class="wNext">▶</i><u></u>';
+    // a touch on a slot holding more than one picks the slot first (its ◀ ▶ come up), a second touch takes it
+    el.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); if (e.pointerType !== 'mouse' && wheelSel !== i && inSlot(i).length > 1) { wheelSel = i; renderWheel(); Sound.sfx('blip', 0.25, 1.2); return; } wheelSel = i; renderWheel(); closeWheel(true); });
+    el.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') { wheelSel = i; renderWheel(); } });
+    for (const [c, d] of [['.wPrev', -1], ['.wNext', 1]] as const) el.querySelector(c)!.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); wheelSel = i; slotCycle(d); });
     wheelEl.appendChild(el); return el;
   });
+  function slotCycle(d: number) {
+    const i = wheelSel; if (i < 0) return;
+    const h = inSlot(i); if (h.length < 2) return;
+    slotPick[i] = h[(h.indexOf(pickOf(i)) + d + h.length) % h.length]; renderWheel(); Sound.sfx('blip', 0.25, 1.4);
+  }
   wheelEl.addEventListener('pointerdown', (e) => { e.preventDefault(); closeWheel(false); });
+  wheelEl.addEventListener('wheel', (e) => { e.preventDefault(); if (Math.abs(e.deltaY) > 3) slotCycle(e.deltaY > 0 ? 1 : -1); }, { passive: false });
   window.addEventListener('mousemove', (e) => { if (wheelOpen) wheelPick(e.clientX - innerWidth / 2, e.clientY - innerHeight / 2, 40); });
+  // 1-8: straight to a slot (pressed again, the next one in it)
+  window.addEventListener('keydown', (e) => {
+    const n = /^Digit([1-8])$/.exec(e.code); if (!n || e.repeat || paused || mode !== 'foot' || jack || downT > 0 || sip.on) return;
+    const i = +n[1] - 1, h = inSlot(i); if (!h.length) { toast(SLOTS[i].name, 'NOTHING IN THIS SLOT YET. FIND ONE OR BUY ONE AT MEMPHYS WATERWORKS', 1500); return; }
+    if (wheelOpen) { wheelSel = i; renderWheel(); return; }
+    if (slotOf(wpn) === i && h.length > 1) slotPick[i] = h[(h.indexOf(wpn) + 1) % h.length];
+    equip(pickOf(i));
+  });
   $('wIcon').addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); if (mode === 'foot' && !paused) { if (wheelOpen) closeWheel(false); else openWheel(); } });
   function layoutWheel() {
-    const R = Math.min(190, innerHeight * 0.42);
-    slotEls.forEach((el, i) => { const a = Math.PI / 2 + (i * Math.PI * 2) / SLOTS.length; el.style.left = `calc(50% + ${Math.cos(a) * R}px)`; el.style.top = `calc(50% + ${Math.sin(a) * R}px)`; });
+    const R = Math.min(150, innerHeight * 0.34, innerWidth * 0.36);
+    wheelEl.style.setProperty('--wr', `${R * 2 + 100}px`);
+    slotEls.forEach((el, i) => { const a = -Math.PI / 2 + (i * Math.PI * 2) / SLOTS.length; el.style.left = `calc(50% + ${Math.cos(a) * R}px)`; el.style.top = `calc(50% + ${Math.sin(a) * R}px)`; });
   }
   function renderWheel() {
-    slotEls.forEach((el, i) => { const b = SLOTS[i]; el.classList.toggle('off', b >= 0 && !carried.includes(b)); el.classList.toggle('sel', i === wheelSel); });
-    const b = SLOTS[wheelSel];
-    $('wMid').innerHTML = b === undefined ? '' : b < 0 ? `HANDS<small>FIRE TO PUNCH · TAP FOR A COMBO · ${carried.length} OF ${BLASTERS.length} FOUND</small>`
-      : carried.includes(b) ? `${BLASTERS[b].name}<small>${BLASTERS[b].role} · ${ammoText(b)}${BLASTERS[b].max ? ` · ${AMMO[BLASTERS[b].ammo].water}` : ''}<br>${BLASTERS[b].tip}</small>`
-      : `${BLASTERS[b].name}<small>${BLASTERS[b].role} · NOT FOUND YET. IT'S OUT IN THE CITY, OR TAKE ONE OFF AN OFFICER.</small>`;
+    slotEls.forEach((el, i) => {
+      const h = inSlot(i), b = pickOf(i);
+      el.classList.toggle('off', !h.length); el.classList.toggle('sel', i === wheelSel); el.classList.toggle('many', h.length > 1);
+      (el.querySelector('em') as HTMLElement).textContent = `${i + 1} ${SLOTS[i].name}`;
+      const img = el.querySelector('img') as HTMLImageElement, src = b < 0 ? HAND_IMG : icons[b] ?? '';
+      if (img.getAttribute('src') !== src) img.src = src;
+      (el.querySelector('span') as HTMLElement).textContent = !h.length ? '—' : b < 0 ? 'HANDS' : BLASTERS[b].name;
+      (el.querySelector('u') as HTMLElement).textContent = h.length > 1 ? `${h.indexOf(b) + 1}/${h.length}` : '';
+    });
+    const i = wheelSel, b = i >= 0 ? pickOf(i) : undefined, n = i >= 0 ? inSlot(i).length : 0;
+    $('wMid').innerHTML = b === undefined ? '' : !n ? `${SLOTS[i].name}<small>NOTHING HERE YET. ${SLOTS[i].items.filter((k) => k >= 0).map((k) => BLASTERS[k].name).join(', ')}: OUT IN THE CITY, IN A GEAR STASH, OR AT MEMPHYS WATERWORKS</small>`
+      : b < 0 ? `HANDS<small>FIRE TO PUNCH · TAP FOR A COMBO · ${carried.length} OF ${BLASTERS.length} FOUND</small>`
+      : `${BLASTERS[b].name}<small>${BLASTERS[b].role} · ${ammoText(b)}${BLASTERS[b].max ? ` · ${AMMO[BLASTERS[b].ammo].water}` : ''}<br>${BLASTERS[b].tip}${n > 1 ? `<br><b>◀ ▶ ${isTouch ? 'FOR THE OTHER' : 'OR MOUSE WHEEL FOR THE OTHER'} ${n - 1}${isTouch ? ' · TAP AGAIN TO TAKE IT' : ''}</b>` : ''}</small>`;
   }
   function wheelPick(dx: number, dy: number, min = 0) {
     if (Math.hypot(dx, dy) < min) return;
     const step = (Math.PI * 2) / SLOTS.length;
-    let a = Math.atan2(dy, dx) - Math.PI / 2; a = ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    let a = Math.atan2(dy, dx) + Math.PI / 2; a = ((a % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
     const i = Math.round(a / step) % SLOTS.length;
     if (i !== wheelSel) { wheelSel = i; renderWheel(); }
   }
-  function openWheel() { wheelOpen = true; layoutWheel(); wheelSel = SLOTS.indexOf(wpn); renderWheel(); wheelEl.style.display = 'block'; Sound.sfx('blip', 0.3); }
+  function openWheel() { wheelOpen = true; layoutWheel(); wheelSel = slotOf(wpn); if (wheelSel >= 0) slotPick[wheelSel] = wpn; renderWheel(); wheelEl.style.display = 'block'; Sound.sfx('blip', 0.3); }
   function closeWheel(apply: boolean) {
     if (!wheelOpen) return;
     wheelOpen = false; wheelEl.style.display = 'none'; swapHeld = 0;
-    const b = SLOTS[wheelSel];
-    if (apply && b !== undefined && (b < 0 || carried.includes(b)) && b !== wpn) equip(b);
+    if (!apply || wheelSel < 0 || !inSlot(wheelSel).length) return;
+    const b = pickOf(wheelSel);
+    if (b !== wpn) equip(b);
   }
   function equip(b: number, say_ = true) {
     if (b !== wpn) { drawT = 0.28; fireT = Math.max(fireT, 0.15); }
     wpn = b; charge = 0; jet = 0; showWeapon(); Sound.sfx('clang', 0.3, 1.4);
     if (say_) toast(b < 0 ? 'HANDS' : BLASTERS[b].name, b < 0 ? (isTouch ? 'PUNCH: TAP FOR JAB, CROSS, HOOK' : 'F TO PUNCH: TAP FOR JAB, CROSS, HOOK') : `${BLASTERS[b].tip} · ${AMMO[BLASTERS[b].ammo].water}`, 1400);
   }
-  function cycleWeapon(dir = 1) { const order = [-1, ...carried]; equip(order[(order.indexOf(wpn) + dir + order.length) % order.length]); }
+  // Q tap / L2 R2: the next thing you carry, in wheel order
+  function cycleWeapon(dir = 1) { const order = SLOTS.flatMap((g) => g.items.filter(have)); const b = order[(order.indexOf(wpn) + dir + order.length) % order.length]; const i = slotOf(b); if (i >= 0) slotPick[i] = b; equip(b); }
+
+  // ---------- WATER GEAR (gear.ts): MEMPHYS WATERWORKS, the gear shop, and the hidden gear stashes
+  save.stash ??= []; save.stashAt ??= {};
+  // which way the street is from a sidewalk spot (null off the real map, or nowhere near one)
+  const streetDir = (x: number, z: number) => {
+    if (!realTraffic) return null;
+    for (const d of [3.5, 6, 9]) for (let k = 0; k < 16; k++) { const a = (k / 16) * Math.PI * 2; if (realTraffic.offRoad(x + Math.sin(a) * d, z + Math.cos(a) * d)) return a; }
+    return null;
+  };
+  const clear = (x: number, z: number, r: number) => C.free(x - r, z - r, x + r, z + r) && !world.waterAt?.(x, z);
+  // the nearest open spot to (x, z): rings out to 4 m
+  const openNear = (x: number, z: number, r: number) => {
+    if (clear(x, z, r)) return { x, z };
+    for (let d = 0.6; d <= 4; d += 0.6) for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2, q = { x: x + Math.cos(a) * d, z: z + Math.sin(a) * d }; if (clear(q.x, q.z, r)) return q; }
+    return { x, z };
+  };
+  const rack = [12, 13, 14, 15, 1, 8, 3, 4].map((b) => ({ kind: BLASTERS[b].kind, make: () => makeBlaster(BLASTERS[b].kind) }));
+  const wworks = WATERWORKS.map((w) => {
+    let [x, z] = REAL ? w.real : w.classic, yaw = 0;
+    if (realTraffic) {
+      const p = realTraffic.sidewalkAt(x, z), a = streetDir(p.x, p.z); x = p.x; z = p.z;
+      if (a !== null) {
+        yaw = a;
+        // slide along the walk until the kiosk and the spot in front of it are clear (a tree, a lamp, a planter)
+        const tx = Math.cos(a), tz = -Math.sin(a), bx = x - Math.sin(a) * 1.3, bz = z - Math.cos(a) * 1.3;
+        const tries = [0, 4, -4, 8, -8, 12, -12, 16, -16, 20, -20, 24, -24, 28, -28, 32, -32, 36, -36, 40, -40];
+        for (const t of tries) {
+          const cx = bx + tx * t, cz = bz + tz * t;
+          if ([-1.4, 0, 1.4].every((u) => clear(cx + tx * u, cz + tz * u, 0.5)) && clear(cx + Math.sin(a) * 1.5, cz + Math.cos(a) * 1.5, 0.45)) { x = cx; z = cz; break; }
+          if (t === -40) { x = bx; z = bz; }
+        }
+      }
+    } else { const p = { x, z }; C.resolve(p, 2); x = p.x; z = p.z; }
+    const g = makeWaterworks(rack); g.position.set(x, heightAt(x, z), z); g.rotation.y = yaw; scene.add(g);
+    const c = Math.cos(yaw), sn = Math.sin(yaw);
+    C.addPoly([[-1.7, -1.05], [1.7, -1.05], [1.7, 0.5], [-1.7, 0.5]].flatMap(([a, b]) => [x + a * c + b * sn, z - a * sn + b * c]), 2.6);
+    return { ...w, x, z, yaw, fx: x + sn * 1.5, fz: z + c * 1.5, g };
+  });
+  const gearUI = new GearUI($('exBox'), {
+    cash: () => save.cash,
+    spend: (n) => { if (save.cash < n) return false; save.cash -= n; writeSave(save); Sound.sfx('pickup', 0.4, 1.3); return true; },
+    has: (b) => carried.includes(b), ammo: (b) => ammo[b], carried: () => carried,
+    give: (b) => { if (!carried.includes(b)) carried.push(b); ammo[b] = BLASTERS[b].max; save.carried = carried; writeSave(save); const i = slotOf(b); if (i >= 0) slotPick[i] = b; equip(b, false); },
+    refill: (t) => { let n = 0; for (const b of carried) if (BLASTERS[b].max && (t === 'all' || BLASTERS[b].ammo === t) && ammo[b] < BLASTERS[b].max) { ammo[b] = BLASTERS[b].max; n++; } showWeapon(); return n; },
+    scanner: () => !!save.scanner, buyScanner: () => { save.scanner = true; writeSave(save); },
+    stashes: () => ({ found: save.stash!.length, of: stashes.length }),
+    icon: (b) => icons[b] ?? '',
+    close: () => closeMenu(),
+  });
+  function openGear(w: typeof wworks[number]) {
+    if (heat.level >= 3) { toast('SHUTTERS DOWN', 'TOO MUCH HEAT OUT HERE. LOSE IT AND COME BACK', 1800); Sound.sfx('whiff', 0.4); return; }
+    if (wheelOpen) closeWheel(false);
+    openMenu();
+    $('mapBox').style.display = 'none'; $('statsBox').style.display = 'none'; $('exBox').style.display = 'block'; $('mStats').textContent = 'MAP';
+    gearUI.show(w.where);
+  }
+  // the stashes: a MEMPHYS cooler tucked off the street, no map icon (the STASH SCANNER shows the ones near you)
+  const stashRing = new THREE.MeshBasicMaterial({ color: '#7fe6ff', transparent: true, opacity: 0.55 });
+  const stashes = stashSpots(REAL_ZONES, !REAL).map((s) => {
+    let x = s.x, z = s.z;
+    if (realTraffic) {
+      const p = realTraffic.sidewalkAt(x, z), a = streetDir(p.x, p.z); x = p.x; z = p.z;
+      if (a !== null) { const q = { x: x - Math.sin(a) * 2.2, z: z - Math.cos(a) * 2.2 }; C.resolve(q, 0.6); if (clear(q.x, q.z, 0.45)) { x = q.x; z = q.z; } }
+    } else { const p = { x, z }; C.resolve(p, 0.8); x = p.x; z = p.z; }
+    ({ x, z } = openNear(x, z, 0.45));
+    C.addCircle(x, z, 0.42); // solid: he grabs it from beside it, he doesn't stand in it
+    const g = makeStash(); g.position.set(x, heightAt(x, z), z); g.rotation.y = (x * 7.3 + z) % 6.28; scene.add(g);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.03, 4, 20), stashRing); ring.rotation.x = Math.PI / 2; ring.position.y = 0.08; g.add(ring);
+    return { ...s, x, z, g, ring, lid: g.userData.lid as THREE.Object3D };
+  });
+  const stocked = (id: string) => (save.stashAt![id] ?? 0) <= Date.now();
+  function gearStep(dt: number) {
+    const a = actorPos();
+    for (const s of stashes) {
+      const d = Math.abs(a.x - s.x) + Math.abs(a.z - s.z);
+      if (d > 80) continue;
+      const full = stocked(s.id);
+      s.lid.rotation.x += ((full ? 0 : -1.9) - s.lid.rotation.x) * Math.min(1, dt * 6);
+      s.ring.visible = full; if (full) s.ring.rotation.z += dt;
+      if (!full || mode !== 'foot' || Math.hypot(P.x - s.x, P.z - s.z) > 1.5 || downT > 0 || jack) continue;
+      const first = !save.stash!.includes(s.id);
+      if (first) { save.stash!.push(s.id); save.cash += STASH_CASH; save.earned += STASH_CASH; }
+      const gun = s.gun !== undefined && first && !carried.includes(s.gun) ? s.gun : -1;
+      for (const b of carried) if (BLASTERS[b].max) ammo[b] = BLASTERS[b].max;
+      if (gun >= 0) { carried.push(gun); ammo[gun] = BLASTERS[gun].max; save.carried = carried; const i = slotOf(gun); if (i >= 0) slotPick[i] = gun; equip(gun, false); }
+      save.stashAt![s.id] = Date.now() + STASH_BACK; writeSave(save);
+      hyd = Math.min(100, hyd + 25); showWeapon(); stats();
+      Sound.sfx(gun >= 0 ? 'maneMode' : 'pickup', 0.6);
+      toast(first ? `GEAR STASH ${save.stash!.length} OF ${stashes.length}` : 'GEAR STASH',
+        gun >= 0 ? `THE ${BLASTERS[gun].name}! ${BLASTERS[gun].role} · ${BLASTERS[gun].tip}` : first ? `+$${STASH_CASH} AND EVERY TANK FULL · ${s.zone}` : 'EVERY TANK FULL. IT FILLS BACK UP IN TEN MINUTES', 2800);
+    }
+  }
 
   // ---------- hands: punches. Whoever gets one goes over backward, sees stars, and gets up grumbling.
   let swingT = 0; // a throw's arm swing
@@ -4772,6 +4905,7 @@ async function boot() {
   }
 
   // ---------- the water arsenal: every weapon fires the way its classic counterpart does
+  let hoseN = 0;
   let wasHeld = false, holdT = 0, detonated = false, scope = 0, scopeWant = 0, lockOn: { x: number; z: number; y: number; who: string } | null = null;
   type Thrown = { kind: 'bottle' | 'charge'; obj: THREE.Object3D; x: number; y: number; z: number; vx: number; vy: number; vz: number; stuck: boolean; t: number };
   const thrown: Thrown[] = [];
@@ -5178,6 +5312,55 @@ async function boot() {
           charge = 0;
         }
         break;
+      // the big four (MEMPHYS WATERWORKS, gear.ts)
+      case 'hog': { // hold to spin the barrels up, then a torrent from all six; let go and they spin down
+        const spin = guns[wpn].userData.spin as THREE.Object3D | undefined;
+        if (held && has) { aimT = 0.4; jet = Math.min(1, jet + dt / 0.45); showCharge = jet < 1 ? jet : 0; if (jet < 1 && Math.random() < dt * 10) Sound.sfx('piston', 0.12, 2.2); }
+        else { jet = Math.max(0, jet - dt * 1.6); if (held && pressed) empty(); }
+        if (spin) spin.rotation.z += dt * 40 * jet;
+        if (held && jet >= 1) {
+          if (!has) empty();
+          else if (fireT <= 0) {
+            fireT = 0.035; use(); recoil(0.07, 0.35);
+            for (let k = 0; k < 2; k++) { const a = (Math.random() - 0.5) * 0.08, c = Math.cos(a), sn = Math.sin(a); water.shoot(mx, my, mz, fx * c + fz * sn, up + (Math.random() - 0.5) * 0.05, -fx * sn + fz * c, 25, { size: 0.085, spread: 0.05, r: 0.8 }); }
+            shake = Math.max(shake, 0.04); if (Math.random() < 0.35) Sound.sfx('spray', 0.2, 0.9);
+          }
+        }
+        break;
+      }
+      case 'flood': // one giant torpedo that flies flat and bursts like a broken water main
+        if (pressed) {
+          aimT = 0.7;
+          if (!has) empty();
+          else if (fireT <= 0) {
+            fireT = 1.6; use(); recoil(1.4, 5, 0.05); muzzle(mx, my + 0.15, mz, fx, fz, 10); shake = Math.max(shake, 0.25);
+            water.shoot(mx + fx * 0.6, my + 0.15, mz + fz * 0.6, fx, up * 0.3, fz, 30, { ball: true, size: 0.5, spread: 0.002, grav: 0.12, boom: 6.5, life: 1.4 });
+            Sound.sfx('geyser', 0.6, 0.6); setTimeout(() => Sound.sfx('piston', 0.35, 0.8), 700);
+          }
+        }
+        break;
+      case 'hose': // a long hard stream: every few drops hits like a burst and knocks them off their feet
+        if (held) {
+          aimT = 0.4;
+          if (!has) empty();
+          else if (fireT <= 0) {
+            fireT = 0.022; use(); recoil(0.05, 0.6); hoseN++;
+            water.shoot(mx, my, mz, fx, up * 0.7, fz, 34, { size: 0.1, spread: 0.012, grav: 0.45, ...(hoseN % 6 === 0 ? { pow: 4, r: 1 } : {}) });
+            if (Math.random() < 0.3) Sound.sfx('spray', 0.24, 0.7);
+          }
+        }
+        break;
+      case 'slush': // a pump gun: a fan of iced slush, every chunk a little burst
+        if (pressed) {
+          aimT = 0.5;
+          if (!has) empty();
+          else if (fireT <= 0) {
+            fireT = 0.95; use(); shake = Math.max(shake, 0.14); recoil(1, 2.6); muzzle(mx, my, mz, fx, fz, 7);
+            for (let i = 0; i < 9; i++) { const a = (i - 4) * 0.075 + (Math.random() - 0.5) * 0.04, c = Math.cos(a), sn = Math.sin(a); water.shoot(mx, my, mz, fx * c + fz * sn, up + (Math.random() - 0.4) * 0.12, -fx * sn + fz * c, 20, { size: 0.12, spread: 0.02, pow: 4, r: 1.1, life: 1.2 }); }
+            Sound.sfx('geyser', 0.35, 1.9); setTimeout(() => Sound.sfx('piston', 0.3, 1.5), 400);
+          }
+        }
+        break;
       case 'charge': { // tap to toss one, hold to set them all off
         const placed = thrown.filter((t) => t.kind === 'charge');
         if (held && !detonated && holdT > 0.4 && placed.length) {
@@ -5219,7 +5402,7 @@ async function boot() {
       if (c < 1) mane.armR.rotation.x = Math.min(mane.armR.rotation.x, -Math.acos(c));
     }
     guns.forEach((g, i) => (g.visible = i === wpn));
-    pack.visible = b.kind === 'pack';
+    pack.visible = b.kind === 'pack' || b.kind === 'hose'; // BIG MUDDY's hose runs back to the same tanks
     // the bat rides on the shoulder and swings with both hands; the long blasters get the other hand under the barrel
     // once they come up to aim
     if (b.kind === 'slugger') { const { both } = moves.poseBat(mane); fistL = both > 0.3; }
@@ -6030,6 +6213,15 @@ async function boot() {
   barkMesh.count = 0; barkMesh.frustumCulled = false; scene.add(barkMesh);
   const barks: { x: number; y: number; z: number; nx: number; nz: number; s: number; t: number }[] = [];
   let barkDirty = false;
+  // the FLOOD STAGE's torpedo: a burst like a water main, a ring of splashes round it, a geyser up the middle
+  let booms = 0;
+  water.onBoom = (x, y, z, r) => {
+    booms++;
+    burstAt(x, y, z, r);
+    for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; water.burst(x + Math.cos(a) * r * 0.6, y, z + Math.sin(a) * r * 0.6, 1.2); }
+    water.jet(x, Math.max(heightAt(x, z), y), z, 40, 9, 2.4, 0.11);
+    shake = Math.max(shake, Math.max(0.1, 0.45 - Math.hypot(x - P.x, z - P.z) * 0.012));
+  };
   water.onBlock = (x, y, z, vx, vz, big) => {
     const t = C.treeAt(x, z); if (!t) return;
     if (big) { streetLitter?.drop(t.x, t.z, 6, 3, lowSpec ? 8 : 14); return; }
@@ -7167,6 +7359,8 @@ async function boot() {
     for (const k of picks) if (k.kind === 'stand') dot(k.x, k.z, '#5ce1ff', 3); else if (k.kind === 'blaster' && !carried.includes(k.b!)) dot(k.x, k.z, '#ffffff', 2.2);
     if (mode !== 'car' || cur !== blue) dot(blue.x, blue.z, '#5ca0ff', 3);
     for (const w of washes) dot(w.x, w.z, '#3a7ae0', 3);
+    for (const w of wworks) dot(w.x, w.z, '#1c8fa8', 3.4);
+    if (save.scanner) { const fl = Math.floor(performance.now() / 400) % 2 === 0; for (const s of stashes) if (!save.stash!.includes(s.id) && Math.hypot(tx - s.x, tz - s.z) < SCANNER_R) dot(s.x, s.z, fl ? '#3ae0a0' : '#1a6a50', 2.6); }
     for (const h of homes) if (save.owned.includes(h.id)) dot(h.door.x, h.door.z, '#3ae07a', 3.2);
     { const fl = Math.floor(performance.now() / 160) % 2 === 0; for (const u of heat.units) dot(u.x, u.z, fl ? '#ff2a2a' : '#2a6aff', 3.2); }
     for (const gt of gateFound()) { dot(gt.x, gt.z, '#1a6aff', 4.6); dot(gt.x, gt.z, '#7fe6ff', 3.2); }
@@ -7208,7 +7402,9 @@ async function boot() {
   // a hook for testing
   (window as unknown as { __mound: unknown }).__mound = {
     P, get car() { return cur; }, heli, skyH: SKY_H, run, jam, get explore() { return explore; }, sk, vehicles, traffic, ammo, picks, save, get carried() { return carried; }, get wpn() { return wpn; }, get hyd() { return hyd; }, set hyd(v: number) { hyd = v; }, get wheelOpen() { return wheelOpen; }, get mode() { return mode; },
-    give: (b: number) => { if (!carried.includes(b)) carried.push(b); ammo[b] = BLASTERS[b].max; equip(b, false); }, get thrown() { return thrown.length; }, get dropped() { return dropped.length; }, get scope() { return scope; }, get lock() { return lockOn; },
+    give: (b: number) => { if (!carried.includes(b)) carried.push(b); ammo[b] = BLASTERS[b].max; equip(b, false); },
+    gear: { shops: wworks.map((w) => ({ id: w.id, x: Math.round(w.x), z: Math.round(w.z), fx: w.fx, fz: w.fz, yaw: w.yaw })), stashes: stashes.map((s) => ({ id: s.id, zone: s.zone, x: s.x, z: s.z, gun: s.gun })), open: (i = 0) => openGear(wworks[i]), get wheel() { return { open: wheelOpen, sel: wheelSel, pick: [...slotPick] }; }, openWheel: () => openWheel(), closeWheel: (apply = true) => closeWheel(apply), sel: (i: number) => { wheelSel = i; renderWheel(); }, cycle: (d: number) => slotCycle(d), get booms() { return booms; }, get drops() { return water.drops.length; } },
+    get thrown() { return thrown.length; }, get dropped() { return dropped.length; }, get scope() { return scope; }, get lock() { return lockOn; },
     enterCar: () => enterCar(blue), radio, enterVeh: (v: Veh) => enterCar(v), exitCar, startRun, startJam, boardOn, boardOff, takeRide, camera, renderer, scene,
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },
     heat, addHeat, washes, fits, shop, openShop, closeShop, modBays, openMods: (b = 0) => openMods(modBays[b]), closeMods: () => modUI.close(), get modOpen() { return modOpen; }, modCar: (v: Veh, m: Mods) => { v.mods = { ...m }; modCar(v, v.mods); }, modUI: () => modUI, rosterVeh: (id: string, x: number, z: number, yaw: number) => rosterVeh(id, x, z, yaw), putOn, get shopOpen() { return shopOpen; }, homes, useHome, statsHtml, C, world, RAMPS, groundAt, homeRewards, services, engine, vendors, locals, get litter() { return litter; }, startLitter: () => startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => dropCash(x, z, n), soak: (p: Ped) => soak(p), get bills() { return bills.length; }, incident: () => startIncident(true), openMenu, closeMenu, get waypoint() { return waypoint; }, get timeScale() { return timeScale; }, get stuntSlow() { return stuntSlow(); },
