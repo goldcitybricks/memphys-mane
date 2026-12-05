@@ -126,9 +126,9 @@ function beatUp(c: CarModel, style: CarStyle, seed: number, door: boolean) {
     onPart(c, p, c.parts?.doorR);
   }
 }
-// ALTERCATION: the paper-tag mid-size sedan. Long, smooth, a fastback-ish rear glass over a short deck, a wide
+// ULTIMA: the paper-tag mid-size sedan. Long, smooth, a fastback-ish rear glass over a short deck, a wide
 // chrome bar across the grille and the trunk. About a third come beat up, a few with the back glass taped over
-function makeAltercation(style: CarStyle, seed: number) {
+function makeUltima(style: CarStyle, seed: number) {
   const prof = { L: 4.86, W: 1.83, base: 0.31, belt: 0.98, hood: [0.9, 0.86] as [number, number], cabin: [-1.6, -0.95, 0.35, 1.38] as [number, number, number, number], roof: 1.46, trunk: 1.0 };
   const c = makeCar({ ...style, kind: 'sedan', prof, wheel: 0.35 });
   const chrome = lam('#e0e0e8', { metalness: 1, roughness: 0.18 });
@@ -140,9 +140,9 @@ function makeAltercation(style: CarStyle, seed: number) {
   if (seed % 5 === 1) taped(c, prof);
   return optimizeCar(c);
 }
-// BOUNDLESS GT: the paper-tag sport coupe. A long hood, a roof that swoops down to a short deck with a lip spoiler,
+// UNLIMITED: the paper-tag sport coupe. A long hood, a roof that swoops down to a short deck with a lip spoiler,
 // twin exhausts, dark aftermarket wheels on most. Loud and always in a hurry
-function makeBoundless(style: CarStyle, seed: number) {
+function makeUnlimited(style: CarStyle, seed: number) {
   const c = makeCar({ ...style, kind: 'coupe', prof: { L: 4.66, W: 1.82, base: 0.27, belt: 0.9, hood: [0.84, 0.8], cabin: [-1.25, -0.6, 0.05, 1.05], roof: 1.36, trunk: 0.93 }, wheel: 0.37 });
   const paint = lam(style.body, { metalness: 0.45, roughness: 0.28 }), dark = lam('#141418', { metalness: 0.6, roughness: 0.35 });
   onPart(c, box(1.3, 0.045, 0.14, paint, 0, 0.97, -c.length / 2 + 0.2), c.parts?.trunk); // the lip spoiler
@@ -895,10 +895,10 @@ export const ROSTER: Spec[] = [
   S('backbeat', 'BACKBEAT', 'COMPACT', 'coupe', ['#7a3a1a', '#1a3a2a', '#c8a020', '#26262c', '#8a1a1a', '#2a3a6a'], 'REAR-DRIVE MUSCLE. PUSH IT AND THE TAIL COMES AROUND', { top: 32, accel: 13, turn: 1.1, grip: 0.74, tough: 1.1, loose: 0.55 },
     { built: true, make: makeBackbeat, where: { traffic: 1.3, parked: 1.2, zones: { 'OVERTON SQUARE': 1.6, 'BEALE STREET': 1.4 }, night: 2.6, late: 3.2 } }),
   // the paper-tag pair · 2 (one SEDAN, one COMPACT): drive-out tags, no fear. Modest numbers everywhere (realtraffic.ts caps how many are out)
-  S('altercation', 'ALTERCATION', 'SEDAN', 'sedan', ['#b8bcc4', '#8a1a22', '#5a5e66', '#f0f0ee', '#1a1a22', '#2a3a5a'], 'PAPER-TAG SEDAN. DRIVE-OUT TAG, NO BLINKERS, NO FEAR', { top: 30, accel: 11, turn: 1.1, grip: 0.95, tough: 0.85 },
-    { built: true, reckless: true, make: makeAltercation, where: { traffic: 1.8, parked: 0.6, night: 1.4 } }),
-  S('boundless-gt', 'BOUNDLESS GT', 'COMPACT', 'coupe', ['#8a1a22', '#1a1a22', '#f0f0ee', '#b8bcc4', '#3a3e46'], 'PAPER-TAG SPORT COUPE. LOUD, LOW, ALWAYS LATE FOR SOMETHING', { top: 34, accel: 13.5, turn: 1.12, grip: 0.86, tough: 0.85, loose: 0.35 },
-    { built: true, reckless: true, make: makeBoundless, where: { traffic: 1.1, parked: 0.4, night: 1.8, late: 2.2 } }),
+  S('ultima', 'ULTIMA', 'SEDAN', 'sedan', ['#b8bcc4', '#8a1a22', '#5a5e66', '#f0f0ee', '#1a1a22', '#2a3a5a'], 'PAPER-TAG SEDAN. DRIVE-OUT TAG, NO BLINKERS, NO FEAR', { top: 30, accel: 11, turn: 1.1, grip: 0.95, tough: 0.85 },
+    { built: true, reckless: true, make: makeUltima, where: { traffic: 1.8, parked: 0.6, night: 1.4 } }),
+  S('unlimited', 'UNLIMITED', 'COMPACT', 'coupe', ['#8a1a22', '#1a1a22', '#f0f0ee', '#b8bcc4', '#3a3e46'], 'PAPER-TAG SPORT COUPE. LOUD, LOW, ALWAYS LATE FOR SOMETHING', { top: 34, accel: 13.5, turn: 1.12, grip: 0.86, tough: 0.85, loose: 0.35 },
+    { built: true, reckless: true, make: makeUnlimited, where: { traffic: 1.1, parked: 0.4, night: 1.8, late: 2.2 } }),
   // Sedans, wagons and limos · 4
   S('gateway', 'GATEWAY', 'SEDAN', 'sedan', ['#b8b8c0', '#f0f0ee', '#2a3a5a', '#c8b898', '#5a5a62', '#6a2a2a', '#2a2a30'], 'THE EVERYDAY SEDAN. PREDICTABLE, EVERYWHERE', { top: 27, accel: 10, turn: 1.0, grip: 1.05, tough: 1.0 },
     { built: true, make: makeGateway, where: { traffic: 4, parked: 3, zones: { DOWNTOWN: 1.3, 'MEDICAL DISTRICT': 1.5, CROSSTOWN: 1.3 } } }),

@@ -210,7 +210,7 @@ export class RealTraffic extends Traffic implements StreetNav {
     const rkN = (this.cars as RCar[]).filter((o) => o.rk).length;
     for (let k = 0; k < 6 && specOf(style)?.reckless && rkN >= this.rkMax; k++) style = pickStyle(this.n++, zone, road, R);
     // and always a few: every twelfth car is one until the cap is reached (left to chance, some days there were none)
-    if (this.n % 12 === 6 && rkN < this.rkMax && !specOf(style)?.reckless) style = styleOf(SPEC.get(rkN % 3 === 1 ? 'boundless-gt' : 'altercation')!, R);
+    if (this.n % 12 === 6 && rkN < this.rkMax && !specOf(style)?.reckless) style = styleOf(SPEC.get(rkN % 3 === 1 ? 'unlimited' : 'ultima')!, R);
     const model = makeVehicle(style, this.n);
     if (isTwo(style.kind)) addRider(model, this.n * 17 + 3);
     model.root.userData.tilt = [model.length, model.width]; // tips to the slope (terrain.ts)

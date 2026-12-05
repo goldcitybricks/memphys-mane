@@ -1,4 +1,4 @@
-// The paper-tag cars (roster `reckless`: ALTERCATION, BOUNDLESS GT) in real traffic: are a few of them out, do they
+// The paper-tag cars (roster `reckless`: ULTIMA, UNLIMITED) in real traffic: are a few of them out, do they
 // drive like maniacs (faster than everyone, lane dives, passes over the line, running red lights) and does the street
 // survive them (no NaN, nobody stuck for good, wrecks happen but don't pile up forever).
 //   npm run build && npx vite preview --port 4173 &   then
