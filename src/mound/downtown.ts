@@ -419,7 +419,8 @@ export interface Downtown { root: THREE.Group; setNight(n: number): void; dresse
 
 export function buildDowntown(D: RealData, C: Colliders, lowSpec: boolean, reserve: Set<number> = new Set()): Downtown {
   const root = new THREE.Group(); root.name = 'downtown';
-  const spots: { n: string; x: number; z: number; yaw: number }[] = []; root.userData.spots = spots; // where each storefront is (for testing)
+  // where each storefront is: x/z a camera spot out in the street (for testing), door = the middle of the shopfront on the sidewalk
+  const spots: { n: string; x: number; z: number; yaw: number; door: { x: number; z: number; yaw: number } }[] = []; root.userData.spots = spots;
   PX = lowSpec ? 14 : 20;
   const GEN = lowSpec ? 8 : 12; // the plain storefronts
   const dayGlow: [THREE.MeshStandardMaterial, number, number][] = []; // [material, day, night]
@@ -541,7 +542,8 @@ export function buildDowntown(D: RealData, C: Colliders, lowSpec: boolean, reser
       for (let k = 0; k < 4; k++) { const u = new THREE.Mesh(new THREE.ConeGeometry(1.1, 0.3, 8), new THREE.MeshStandardMaterial({ color: k % 2 ? '#2a5a9a' : '#c8282e' })); u.position.set(f.len * (k + 0.5) / 4, h + 2.4, -2); fr.add(u); const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.4), darkMetal); pole.position.set(f.len * (k + 0.5) / 4, h + 1.2, -2); fr.add(pole); }
     }
     root.add(fr);
-    spots.push({ n: L.band?.text ?? L.blades?.[0]?.text ?? L.painted?.text ?? '', x: (f.ax + f.ex) / 2 + f.nx * 12, z: (f.az + f.ez) / 2 + f.nz * 12, yaw: Math.atan2(-f.nx, -f.nz) });
+    spots.push({ n: L.band?.text ?? L.blades?.[0]?.text ?? L.painted?.text ?? '', x: (f.ax + f.ex) / 2 + f.nx * 12, z: (f.az + f.ez) / 2 + f.nz * 12, yaw: Math.atan2(-f.nx, -f.nz),
+      door: { x: (f.ax + f.ex) / 2 + f.nx * 1.8, z: (f.az + f.ez) / 2 + f.nz * 1.8, yaw: Math.atan2(f.nx, f.nz) } });
   }
 
   function apply(list: Spec[], seed0: number) {
@@ -682,7 +684,7 @@ export function buildDowntown(D: RealData, C: Colliders, lowSpec: boolean, reser
       sign.rotation.y = Math.PI / 2; fr.add(sign); // the face looks up and down the street, as the real one does
       const v = new THREE.Vector3(sign.position.x, 0, sign.position.z).applyEuler(fr.rotation).add(fr.position); C.addCircle(v.x, v.z, 0.9);
       root.add(fr);
-      spots.push({ n: 'LORRAINE', x: v.x + f.nx * 14, z: v.z + f.nz * 14, yaw: Math.atan2(-f.nx, -f.nz) });
+      spots.push({ n: 'LORRAINE', x: v.x + f.nx * 14, z: v.z + f.nz * 14, yaw: Math.atan2(-f.nx, -f.nz), door: { x: v.x + f.nx * 1.8, z: v.z + f.nz * 1.8, yaw: Math.atan2(f.nx, f.nz) } });
       used.add(i);
     }
   }

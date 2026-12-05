@@ -155,6 +155,9 @@ export class Trains {
           pts.push({ x, z, y: a.deck && b.deck ? a.y + (b.y - a.y) * s / n : railGround(x, z), deck: a.deck && b.deck }); // (over a street's underpass the track carries straight across)
         }
       }
+      // never on track another train is on or still has ahead of it (two freights ran through each other): a route
+      // that touches any other train's line, a crossing included, is passed over for another
+      if (this.clash(pts)) continue;
       let L = 0; const acc = pts.map((p, i) => (i ? (L += Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z)) : 0));
       const nCars = (low ? 4 : 6) + Math.floor(Math.random() * (low ? 4 : 9));
       const cars = [loco(), ...Array.from({ length: nCars }, (_, i) => freight(i + Math.floor(Math.random() * 7)))];
@@ -166,6 +169,17 @@ export class Trains {
       this.trains.push({ pts, acc, L, s: len + 2, v: top, top, cars, len, hornAt: 0, done: false, wait: 0 });
       return;
     }
+  }
+  // does this run of track come within 3 m of the line any train now running is on (parallel tracks are further apart)
+  clash(pts: { x: number; z: number }[]) {
+    if (!this.trains.length) return false;
+    const g = new Map<string, { x: number; z: number }[]>(), C = 6;
+    for (const T of this.trains) for (const p of T.pts) { const k = `${Math.floor(p.x / C)},${Math.floor(p.z / C)}`; (g.get(k) ?? g.set(k, []).get(k)!).push(p); }
+    for (const p of pts) {
+      const i0 = Math.floor(p.x / C), j0 = Math.floor(p.z / C);
+      for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) for (const q of g.get(`${i},${j}`) ?? []) if ((q.x - p.x) ** 2 + (q.z - p.z) ** 2 < 9) return true;
+    }
+    return false;
   }
   private at(T: Train, s: number) {
     const a = T.acc; s = Math.max(0, Math.min(T.L, s));

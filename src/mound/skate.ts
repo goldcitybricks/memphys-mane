@@ -54,6 +54,11 @@ export function heightAt(x: number, z: number) {
   return h;
 }
 
+// the ground the board rolls on: the plaza by default; main.ts hands in its own (the stunt ramps, raised floors)
+// so the board rides up a stunt ramp and launches off the lip instead of sinking through it (Jack, 5 Dec 2026)
+let ground: (x: number, z: number) => number = heightAt;
+export function setSkateGround(f: (x: number, z: number) => number) { ground = f; }
+
 // ---- the board model
 export interface Board { root: THREE.Group; trick: THREE.Group }
 export function makeBoard(): Board {
@@ -112,7 +117,7 @@ export class Skater {
   landHit = 0;
 
   start(x: number, z: number, yaw: number, v: number) {
-    Object.assign(this, { x, z, yaw, v, y: heightAt(x, z), vy: 0, air: false, spin: 0, flip: null, grab: null, grind: null, manual: null, bail: 0, chain: 0 });
+    Object.assign(this, { x, z, yaw, v, y: ground(x, z), vy: 0, air: false, spin: 0, flip: null, grab: null, grind: null, manual: null, bail: 0, chain: 0 });
     this.combo = { names: [], pts: 0 };
   }
 
@@ -171,7 +176,7 @@ export class Skater {
       if (inp.y < -0.2) this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), 9 * -inp.y * dt);
       this.v -= Math.sign(this.v) * Math.min(Math.abs(this.v), 0.35 * dt);
       // slopes speed you up going down and slow you going up
-      const ahead = heightAt(this.x + fx * 0.3, this.z + fz * 0.3) - heightAt(this.x - fx * 0.3, this.z - fz * 0.3);
+      const ahead = ground(this.x + fx * 0.3, this.z + fz * 0.3) - ground(this.x - fx * 0.3, this.z - fz * 0.3);
       this.v -= 9.8 * (ahead / 0.6) * dt * 0.9;
       this.v = Math.max(-9, Math.min(top * 1.2, this.v));
       this.yaw -= this.steer * 2.3 * dt * Math.min(1, 0.4 + Math.abs(this.v) / 6) * (this.v < -0.5 ? -1 : 1);
@@ -191,6 +196,8 @@ export class Skater {
     } else {
       // ---- in the air
       this.spin -= inp.x * 6.8 * dt;
+      // and a little steer on the way down: lean the line left or right to line up the landing
+      this.yaw -= inp.x * 0.45 * dt;
       if (inp.flip && !this.flip && !this.grab) this.startFlip(inp);
       if (inp.grab && !this.flip) {
         if (!this.grab) { const n = GRABS[dirOf(inp)]; this.grab = { name: n, t: 0, amt: 0 }; this.add(n, 120, ev); }
@@ -212,10 +219,10 @@ export class Skater {
     const ox = this.x, oz = this.z, oy = this.y;
     this.x += fx * this.v * dt; this.z += fz * this.v * dt;
     if (this.air) { this.vy -= 18 * dt; this.y += this.vy * dt; }
-    let h = heightAt(this.x, this.z);
+    let h = ground(this.x, this.z);
     // a wall of a feature: bonk
     if (h > (this.air ? this.y + 0.05 : oy + 0.3)) {
-      this.x = ox; this.z = oz; this.v = -this.v * 0.25; h = heightAt(ox, oz);
+      this.x = ox; this.z = oz; this.v = -this.v * 0.25; h = ground(ox, oz);
       if (!this.air && Math.abs(this.v) > 1.5) ev.push({ kind: 'bonk', text: '' });
     }
     const p = { x: this.x, z: this.z };
@@ -257,8 +264,11 @@ export class Skater {
         this.flip = null; this.grab = null; this.vy = 0; this.chain = 0;
       }
     } else {
+      // off a lip: the climb up to it carries on as lift (a stunt ramp throws you up and out, a curb just drops you).
+      // The climb is last step's: this step's drop off the lip would read as a fall
+      const climb = this.groundVy;
       this.groundVy = (h - oy) / Math.max(dt, 1e-3);
-      if (h < this.y - 0.08) { this.air = true; this.vy = Math.max(0, this.groundVy * 0.6); this.spin = 0; this.groundVy = 0; }
+      if (h < this.y - 0.08) { this.air = true; this.vy = Math.max(0, climb) * 1.15; this.spin = 0; this.groundVy = 0; }
       else this.y = h;
     }
   }
