@@ -63,6 +63,7 @@ import type { ExSave } from './explore/state';
 import { jumpRamps } from './explore/jumps';
 import { GATE_COOL, GATE_FIND_R, GATE_SITES } from './explore/splashgates';
 import { Radio } from './radio/radio';
+import { flingHooks } from './reactions';
 
 declare const __BUILD__: string;
 const $ = (id: string) => document.getElementById(id)!;
@@ -3633,6 +3634,7 @@ async function boot() {
       o.t += dt;
       const far = Math.hypot(p.x - P.x, p.z - P.z) > 170;
       // moved (pushed, recycled to another street), gone, or long forgotten: let them get up on their own
+      if (p.rx?.fl && o.t < 2.5) { o.x = p.x; o.z = p.z; } // (still flying or skidding from the hit: out cold where they end up)
       if (!traffic.peds.includes(p) || Math.hypot(p.x - o.x, p.z - o.z) > 4 || far || (!o.called && o.t > 75) || o.t > 100) { outCold.delete(p); continue; }
       if (p.down < 1.5) traffic.hold(p, 2);
       if (!o.called && o.t > 4 && services.revives < 2) {
@@ -4104,6 +4106,9 @@ async function boot() {
   const CAR_HIT = ['MY HIP!', 'YOU BLIND?!', 'I GOT A LAWYER, MANE!', 'WATCH WHERE YOU DRIVIN\'!', 'THAT\'S A SIDEWALK, MANE!', 'I SAW MY WHOLE LIFE!', 'NOT AGAIN!'];
   const CAR_DROP = ['TAKE IT! TAKE IT! JUST STOP HITTING ME!', 'OK OK, YOU WIN! HERE!', 'THAT\'S ALL I GOT, MANE!', 'MY POCKETS! EVERYTHING FELL OUT!'];
   const CAR_REACT = ['OOOH!', 'Y\'ALL SEE THAT?', 'I\'M RECORDING THIS.', 'MANE, THAT\'S A PERSON!', 'MANE DID NOT JUST...'];
+  // somebody thrown by a car (reactions.ts startFling) lands with a thud and stops at walls
+  flingHooks.thud = (x, z, k) => { if (k > 0.15 && Math.hypot(x - P.x, z - P.z) < 60) { Sound.sfx('land', 0.25 + 0.5 * k, 0.7 + Math.random() * 0.2); } };
+  flingHooks.solid = (p) => C.resolve(p, 0.32, 0, true).hit;
   function carHits(now: number) {
     if (mode !== 'car' || cur.dead || cur.air) return;
     // riding the trolley is a fare, not a getaway: it drives itself and stops for people, so whoever is beside it is just
@@ -4116,10 +4121,9 @@ async function boot() {
       if (o.down > 0 || (o.x - cur.x) ** 2 + (o.z - cur.z) ** 2 > 64 || apart(o.rig.root)) continue;
       const dx = o.x - cur.x, dz = o.z - cur.z, a = dx * fx + dz * fz, sd = dx * fz - dz * fx;
       if (Math.abs(a) > L + 0.35 || Math.abs(sd) > W + 0.35) continue;
-      const out = W + 0.4 - Math.abs(sd), ss = Math.sign(sd) || 1;
-      o.x += fz * out * ss; o.z += -fx * out * ss;
-      if (!fast) continue;
-      heat.knock(o, cur.x, cur.z, 6); addHeat(4);
+      if (o.fl) continue; // (already thrown: in the air or skidding off)
+      if (!fast) { const out = W + 0.4 - Math.abs(sd), ss = Math.sign(sd) || 1; o.x += fz * out * ss; o.z += -fx * out * ss; continue; }
+      heat.fling(o, cur.x, cur.z, fx * cur.v, fz * cur.v); addHeat(4);
       Sound.sfx('tonk', 0.8, 0.5); feelHit(0.4); cur.v *= 0.85;
       say('OFFICER', ['OFFICER DOWN!', 'HIT AND RUN ON A COP, MANE?!', 'MY KNEE!'][Math.floor(Math.random() * 3)], () => new THREE.Vector3(o.x, 1.6, o.z), 1400);
     }
@@ -4127,13 +4131,13 @@ async function boot() {
       if (!p.rig.root.visible || (p.x - cur.x) ** 2 + (p.z - cur.z) ** 2 > 64 || apart(p.rig.root)) continue;
       const dx = p.x - cur.x, dz = p.z - cur.z, a = dx * fx + dz * fz, sd = dx * fz - dz * fx;
       if (Math.abs(a) > L + 0.35 || Math.abs(sd) > W + 0.35) continue;
-      // nobody ends up under the car: whoever's in its footprint goes off to the side they're on
-      const out = W + 0.36 - Math.abs(sd), ss = Math.sign(sd) || 1;
-      p.x += fz * out * ss; p.z += -fx * out * ss; C.resolve(p, 0.32); p.rig.root.position.x = p.x; p.rig.root.position.z = p.z;
-      if (!fast || p.down > 0 || now < (carHitAt.get(p) ?? 0)) continue;
+      if (p.rx?.fl && p.rx.fl.landT < 0) continue; // (in the air already: the throw carries them clear)
+      const hitNow = fast && p.down <= 0 && now >= (carHitAt.get(p) ?? 0);
+      // nobody ends up under the car: whoever's in its footprint (and not being hit right now) goes off to the side they're on
+      if (!hitNow) { const out = W + 0.36 - Math.abs(sd), ss = Math.sign(sd) || 1; p.x += fz * out * ss; p.z += -fx * out * ss; C.resolve(p, 0.32); p.rig.root.position.x = p.x; p.rig.root.position.z = p.z; continue; }
       if (litter && litter.ped === p) { caughtLitterbug(); continue; }
       carHitAt.set(p, now + 1500);
-      traffic.knock(p, p.x - fx * sg + fz * ss * 0.6, p.z - fz * sg - fx * ss * 0.6, 'car'); // thrown along the way the car was going
+      traffic.knock(p, cur.x - fx * sg * L, cur.z - fz * sg * L, 'car', fx * cur.v, fz * cur.v); // thrown along the way the car was going
       if (Math.abs(cur.v) > 7) knockOut(p);
       Sound.sfx('tonk', 0.8, 0.5 + Math.random() * 0.2); feelHit(0.38); addHeat(1.2);
       damage(cur, 1.5 / (HANDLING[cur.model.style.kind]?.tough ?? 1), true); cur.v *= 0.85;
@@ -4148,6 +4152,17 @@ async function boot() {
         say('', CAR_HIT[Math.floor(Math.random() * CAR_HIT.length)], () => new THREE.Vector3(p.x, 2.2, p.z), 1100);
       }
       react(p.x, p.z, p, CAR_REACT);
+    }
+    // crews, owners, bystanders who came for him: standing there shooting is no cover from a car
+    for (const w of crews.who) {
+      if ((w.x - cur.x) ** 2 + (w.z - cur.z) ** 2 > 64 || apart(w.rig.root)) continue;
+      const dx = w.x - cur.x, dz = w.z - cur.z, a = dx * fx + dz * fz, sd = dx * fz - dz * fx;
+      if (Math.abs(a) > L + 0.35 || Math.abs(sd) > W + 0.35 || (w.fl && w.fl.landT < 0)) continue;
+      if (!fast || w.fl) { const out = W + 0.4 - Math.abs(sd), ss = Math.sign(sd) || 1; w.x += fz * out * ss; w.z += -fx * out * ss; C.resolve(w, 0.4); w.rig.root.position.x = w.x; w.rig.root.position.z = w.z; continue; }
+      crews.runOver(w, cur.x - fx * sg * L, cur.z - fz * sg * L, fx * cur.v, fz * cur.v);
+      Sound.sfx('tonk', 0.85, 0.5 + Math.random() * 0.15); feelHit(0.4); addHeat(1.2);
+      damage(cur, 1.5 / (HANDLING[cur.model.style.kind]?.tough ?? 1), true); cur.v *= 0.85;
+      say('', CAR_HIT[Math.floor(Math.random() * CAR_HIT.length)], () => new THREE.Vector3(w.x, 2.2, w.z), 1100);
     }
   }
   function bonk(p: Ped, _bat = false) {

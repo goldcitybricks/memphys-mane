@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import type { Colliders } from './collide';
 import { animateWalk, makePerson, type CarModel, type Rig } from './models';
+import { clearReaction, poseFling, startFling, type Fling } from './reactions';
 
 export interface Crew { name: string; short: string; color: string; trim: string; turf: string[]; rides: string[]; car: string[]; foot: string[]; quit: string[]; spot: string[] }
 // original clubs, not anybody real: what holds them together is a hobby and a corner of town
@@ -61,6 +62,7 @@ type Who = {
   weapon: 'gun' | 'bat' | 'balloon' | null; swing: number; lobT: number;
   vx?: number; vz?: number; // how they're moving (they ease into it and out of it)
   foe?: number; // squaring off with another crew (a turf war): that crew's index
+  fl?: Fling; // run down by Mane's ride: in the air, on the ground, getting up (reactions.ts)
 };
 // a turf war: the home crew and a rival going at it on the corner, nothing to do with Mane (unless he joins in)
 const RUMBLE = ['THIS IS OUR BLOCK!', 'Y\'ALL LOST?', 'WRONG SIDE OF TOWN!', 'GET OFF OUR CORNER!', 'SOAK \'EM!', 'NOT TODAY!'];
@@ -270,13 +272,17 @@ export class Crews {
       if (!w.owner && w.crew >= 0) w.mad = this.mad(w.crew, now);
       // an owner gives up after a while, or once you're long gone
       if (w.owner && w.mad && !w.quit && (now - w.born > 30000 || d > 55)) { w.mad = false; w.quit = now; }
-      // car coming: dive for the curb
-      if (s.mode === 'car' && Math.abs(s.car.v) > 4 && d < 3.2 && w.dive <= 0) {
-        const fx = Math.sin(s.car.yaw), fz = Math.cos(s.car.yaw), side = (w.x - ax) * fz - (w.z - az) * fx >= 0 ? 1 : -1;
-        w.dive = 0.5; w.diveX = fz * side * 6; w.diveZ = -fx * side * 6; H.sfx('whiff', 0.3, 0.8);
-        // (the trolley drives itself: nobody holds a ride on it against Mane)
-        if (w.crew >= 0 && !w.owner && s.car.model.style.id !== 'main-line-trolley') this.beef.set(w.crew, Math.max(this.beef.get(w.crew) ?? 0, now + 30000));
+      // run down: thrown, down a while, then back up and madder (nobody dives clear any more: they stand there
+      // shooting, so a car aimed at them hits them; main.ts carHits calls runOver)
+      if (w.fl) {
+        w.fl.t += dt;
+        w.rig.root.rotation.set(0, poseFling(w.rig, w.fl, w, dt), 0); w.rig.root.position.x = w.x; w.rig.root.position.z = w.z;
+        if (w.fl.t >= w.fl.dur) { w.fl = undefined; clearReaction(w.rig); w.daze = 0.5; }
+        continue;
       }
+      // a car bearing down on them: the crew takes it personally
+      // (the trolley drives itself: nobody holds a ride on it against Mane)
+      if (s.mode === 'car' && Math.abs(s.car.v) > 4 && d < 3.2 && w.crew >= 0 && !w.owner && s.car.model.style.id !== 'main-line-trolley') this.beef.set(w.crew, Math.max(this.beef.get(w.crew) ?? 0, now + 30000));
       if (w.dive > 0) {
         w.dive -= dt; w.x += w.diveX * dt; w.z += w.diveZ * dt; this.C.resolve(w, 0.4);
         w.rig.body.rotation.z = Math.sin((1 - w.dive / 0.5) * Math.PI) * 0.9 * Math.sign(w.diveX * Math.cos(w.yaw) - w.diveZ * Math.sin(w.yaw) || 1);
@@ -438,6 +444,15 @@ export class Crews {
     else this.badge.style.display = 'none';
   }
 
+  // hit by Mane's ride going (vx, vz): thrown, and it counts like a big soaking (two of these and they're done)
+  runOver(w: Who, cx: number, cz: number, vx: number, vz: number) {
+    if (w.fl && w.fl.landT < 0) return;
+    w.dive = 0; w.daze = 0; w.swing = -1;
+    clearReaction(w.rig); w.rig.root.rotation.z = 0;
+    w.fl = startFling(w.x, w.z, cx, cz, vx, vz, 2.0);
+    this.hit(w, 12);
+    if (w.quit) w.quit = performance.now() + w.fl.dur * 1000; // (they walk off once they're back up)
+  }
   // Mane's water: true when it struck one of them
   wet(x: number, y: number, z: number, burst: boolean, r: number): boolean {
     if (y > 2.2) return false;
@@ -453,7 +468,7 @@ export class Crews {
     const fx = Math.sin(yaw), fz = Math.cos(yaw);
     let best: Who | null = null, bd = bat ? 2.4 : 1.9;
     for (const w of this.who) {
-      if (w.quit || w.dive > 0) continue;
+      if (w.quit || w.dive > 0 || w.fl) continue;
       const dx = w.x - px, dz = w.z - pz, d = Math.hypot(dx, dz);
       if (d < bd && dx * fx + dz * fz > d * 0.3) { bd = d; best = w; }
     }

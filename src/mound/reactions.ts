@@ -5,6 +5,7 @@
 //
 // A reaction only poses the Memphis people (classic.ts rigs: body, arms, legs, knees and elbows, and a head bone).
 // The older rigged bodies keep their clip-based flinch.
+import * as THREE from 'three';
 import type { Rig } from './models';
 
 export type Hit = 'slap' | 'spray' | 'splash' | 'car';
@@ -16,7 +17,7 @@ export type Style =
   | 'shimmy' | 'shield' | 'flail' | 'fistShake' | 'cheer' | 'turnAway'
   // the big splash
   | 'drip' | 'slip' | 'wipeFace' | 'shakeOff';
-export interface Reaction { style: Style; hit: Hit; t: number; dur: number; flee: number; x0: number; z0: number; yaw0: number; dir: number }
+export interface Reaction { style: Style; hit: Hit; t: number; dur: number; flee: number; x0: number; z0: number; yaw0: number; dir: number; fl?: Fling }
 
 const TEMPER: Record<string, Temper> = {
   mechanic: 'tough', utility: 'tough', guard: 'tough', police: 'tough', hooper: 'tough', courier: 'tough', busDriver: 'tough', producer: 'tough', bealePlayer: 'tough', bandMember: 'tough',
@@ -72,6 +73,7 @@ export function clearReaction(r: Rig) {
 // pose one frame of a reaction. Moves the person (p.x, p.z, yaw) for the ones that step or spin. Returns the yaw to face.
 export function poseReaction(r: Rig, R: Reaction, p: { x: number; z: number }, dt: number): number {
   R.t += dt;
+  if (R.fl) { R.fl.t = R.t; R.fl.dur = R.dur; return poseFling(r, R.fl, p, dt); }
   const e = R.t, D = R.dur, out = Math.min(1, e / 0.25), back = ramp(e, D - 0.6, D); // ease in, then settle back at the end
   const head = r.root.userData.head as import('three').Object3D | undefined;
   const b = r.body, aL = r.armL, aR = r.armR, rzL = aL.userData.rz ?? 0, rzR = aR.userData.rz ?? 0;
@@ -236,4 +238,110 @@ export function poseReaction(r: Rig, R: Reaction, p: { x: number; z: number }, d
     }
   }
   return yaw;
+}
+
+// ---------- run over: thrown by a car, for real. The car takes their legs, they go up and tumble through the air
+// (head over heels, twisting, arms and legs going), come down with a thud, bounce, skid along the street, end up
+// flat on their back or their front, lie there soaked, and climb back up. How far and how high comes from how fast the
+// car was going: a bump at 15 km/h sits them down off the bumper, a hit at 70 sends them over the next car.
+// Works on any rig (body, arms, legs; elbows and the head bone when it has them): street people, crews, officers.
+export interface Fling {
+  t: number; dur: number; // time since the hit and the whole thing, getting up included (the caller keeps these)
+  vx: number; vz: number; vy: number; h: number; // flight
+  pitch: number; twist: number; roll: number; yaw: number; wp: number; wt: number; wr: number; wy: number; // tumble
+  bounces: number; landT: number; p0: number; t0: number; r0: number; pT: number; tT: number; hard: number; side: number;
+}
+// main.ts plugs in the thud on landing and the walls (a body that flies into a building stops there)
+export const flingHooks = {
+  thud: (_x: number, _z: number, _k: number) => {},
+  solid: (_p: { x: number; z: number }) => false,
+};
+const G = 21, COM = 0.9, FLAT = 1.45, BOUNCE = 0.38;
+const wrap = (a: number) => { a %= Math.PI * 2; if (a > Math.PI) a -= Math.PI * 2; if (a < -Math.PI) a += Math.PI * 2; return a; };
+// (x, z): where they are; (cx, cz): the car's middle; (vx, vz): the car's velocity; lie: seconds flat on the ground
+export function startFling(x: number, z: number, cx: number, cz: number, vx: number, vz: number, lie = 1.6): Fling {
+  const sp = Math.hypot(vx, vz) || 1, ux = vx / sp, uz = vz / sp;
+  const hard = Math.max(0, Math.min(1, (sp - 3) / 17));
+  // off the side of the bumper they were on, mostly along the way the car was going, a bit faster than it
+  const side = Math.sign((x - cx) * uz - (z - cz) * ux) || (Math.random() < 0.5 ? 1 : -1);
+  const fwd = sp * (0.9 + 0.3 * hard) + 0.8, lat = 1 + 2.2 * Math.random() * (0.4 + hard);
+  const fvx = ux * fwd + uz * side * lat, fvz = uz * fwd - ux * side * lat;
+  const vy = 2.4 + 6.6 * hard + Math.random() * 1.2 * hard;
+  // facing the way they're thrown, legs taken out from under them: the head goes back toward the car
+  const face = Math.random() < 0.5 ? 1 : -1;
+  const yaw = Math.atan2(fvx, fvz) + (face < 0 ? Math.PI : 0) + (Math.random() - 0.5) * 0.6;
+  const wp = -face * (3.2 + 7.5 * hard + Math.random() * 2);
+  const air = (2 * vy / G) * (1 + BOUNCE + BOUNCE * BOUNCE); // most it can be in the air, both bounces
+  return {
+    t: 0, dur: air + 0.35 + lie * (0.7 + 0.6 * hard) + 0.9,
+    vx: fvx, vz: fvz, vy, h: 0, pitch: 0, twist: 0, roll: 0, yaw,
+    wp, wt: (Math.random() - 0.5) * 11 * hard, wr: side * (0.6 + Math.random()) * hard, wy: (Math.random() - 0.5) * 3 * hard,
+    bounces: 0, landT: -1, p0: 0, t0: 0, r0: 0, pT: 0, tT: 0, hard, side,
+  };
+}
+const _q = new THREE.Quaternion(), _qa = new THREE.Quaternion(), _v = new THREE.Vector3(), _X = new THREE.Vector3(1, 0, 0), _Y = new THREE.Vector3(0, 1, 0), _Z = new THREE.Vector3(0, 0, 1);
+// one frame (the caller moves F.t on): moves p, poses the rig, returns the yaw for the root
+export function poseFling(r: Rig, F: Fling, p: { x: number; z: number }, dt: number): number {
+  const e = F.t, D = F.dur, head = r.root.userData.head as THREE.Object3D | undefined;
+  const aL = r.armL, aR = r.armR, rzL = aL.userData.rz ?? 0, rzR = aR.userData.rz ?? 0;
+  const elbow = (a: THREE.Object3D, v: number) => { if (a.children[0]) a.children[0].userData.f = Math.abs(v) < 1e-3 ? undefined : v; };
+  const move = (k: number) => {
+    const ox = p.x, oz = p.z; p.x += F.vx * dt * k; p.z += F.vz * dt * k;
+    if (flingHooks.solid(p)) { // into a wall: stop dead, a little back off it
+      const mx = p.x - ox - F.vx * dt * k, mz = p.z - oz - F.vz * dt * k; // how far the wall pushed them
+      if (mx * F.vx + mz * F.vz < 0) { if (F.landT < 0) flingHooks.thud(p.x, p.z, Math.min(1, Math.hypot(F.vx, F.vz) / 12)); F.vx *= -0.15; F.vz *= -0.15; }
+    }
+  };
+  let pitch: number, twist: number, roll: number, fly = 0, lieK = 0;
+  if (F.landT < 0) {
+    // in the air
+    F.vy -= G * dt; F.h += F.vy * dt; move(1);
+    F.pitch += F.wp * dt; F.twist += F.wt * dt; F.roll = Math.max(-0.7, Math.min(0.7, F.roll + F.wr * dt)); F.yaw += F.wy * dt;
+    if ((F.h <= 0 && F.vy < 0) || e > D - 1.2) {
+      const k = F.h <= 0 ? -F.vy : 0; F.h = 0;
+      flingHooks.thud(p.x, p.z, Math.min(1, k / 9));
+      if (k > 3.2 && F.bounces < 2) {
+        // a bounce: some of the spin goes out of it every time
+        F.bounces++; F.vy = k * BOUNCE; F.vx *= 0.55; F.vz *= 0.55; F.wp *= 0.45; F.wt *= 0.4; F.wr *= -0.5; F.wy *= 0.4;
+      } else {
+        // down for good: they settle flat, on the back or the front, whichever way they were nearest
+        F.landT = e; F.p0 = wrap(F.pitch); F.t0 = F.twist; F.r0 = F.roll;
+        F.pT = Math.abs(F.p0) <= Math.PI / 2 ? (F.p0 < 0 || (F.p0 === 0 && F.wp < 0) ? -FLAT : FLAT) : (F.p0 > 0 ? Math.PI - FLAT : -(Math.PI - FLAT));
+        F.tT = Math.round(F.twist / Math.PI) * Math.PI;
+        F.vy = 0;
+      }
+    }
+    pitch = F.pitch; twist = F.twist; roll = F.roll; fly = 1;
+  } else {
+    // skidding to a stop on the street, then lying there
+    const f = Math.exp(-dt * 4.2); F.vx *= f; F.vz *= f; move(1);
+    const s = ramp(e - F.landT, 0, 0.28);
+    lieK = s;
+    pitch = F.p0 + (F.pT - F.p0) * s; twist = F.t0 + (F.tT - F.t0) * s; roll = F.r0 * (1 - s);
+  }
+  // getting back up over the last 0.9 s (never while still flying)
+  const up = F.landT < 0 ? 0 : ramp(e, Math.max(F.landT + 0.4, D - 0.9), D);
+  pitch *= 1 - up; twist = twist * (1 - up); roll *= 1 - up;
+  // the tumble turns them about their middle, not their feet; on the ground the body rests on the street
+  _q.setFromAxisAngle(_X, pitch).multiply(_qa.setFromAxisAngle(_Z, roll)).multiply(_qa.setFromAxisAngle(_Y, twist));
+  _v.set(0, 1, 0).applyQuaternion(_q);
+  const clear = 0.16 + (COM - 0.16) * Math.abs(_v.y);
+  _v.set(0, COM, 0).applyQuaternion(_q);
+  r.body.quaternion.copy(_q);
+  r.body.position.set(-_v.x, clear + F.h - _v.y, -_v.z);
+  r.root.position.y = 0;
+  // arms and legs: flailing in the air, flung out on the ground, back in on the way up
+  const w = 1 - up, ph = e * 13 + F.side;
+  const air = fly * w, lay = (fly ? 0 : 1) * w;
+  aL.rotation.set((-2.3 + Math.sin(ph) * 1.1) * air + (-0.5 + 0.2 * Math.sin(F.side * 3)) * lay, 0, rzL + (0.9 + Math.sin(ph * 0.7) * 0.4) * air + 1.25 * lay * lieK + 0.9 * lay * (1 - lieK));
+  aR.rotation.set((-2.3 + Math.sin(ph + 2.1) * 1.1) * air + (-1.9 * (F.side > 0 ? 1 : 0.2)) * lay, 0, rzR - (0.9 + Math.cos(ph * 0.7) * 0.4) * air - 1.1 * lay);
+  elbow(aL, (-0.6 + Math.sin(ph * 1.3) * 0.5) * air - 0.3 * lay); elbow(aR, (-0.6 + Math.cos(ph * 1.3) * 0.5) * air - 0.5 * lay);
+  r.legL.rotation.set((Math.sin(ph * 0.9) * 0.9 - 0.3) * air + -0.35 * lay, 0, 0.25 * air + 0.12 * lay);
+  r.legR.rotation.set((-Math.sin(ph * 0.9 + 0.8) * 0.8 + 0.2) * air + 0.15 * lay, 0, -0.2 * air - 0.1 * lay);
+  if (head) {
+    head.rotation.set(Math.sin(e * 9) * 0.35 * air, 0, 0);
+    // on the ground a second later: the head comes up, shaking it off ("what just happened")
+    if (!fly && e - F.landT > 0.8) head.rotation.y = Math.sin(e * 3.2) * 0.45 * w * ramp(e - F.landT, 0.8, 1.2);
+  }
+  return F.yaw;
 }
