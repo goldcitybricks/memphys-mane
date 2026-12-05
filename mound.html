@@ -281,12 +281,17 @@
     @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
     @media (max-height: 420px) { #zone { font-size: 17px; } body:not(.touch) #mapwrap { width: 104px; height: 104px; } #timer { font-size: 22px; } #toast { font-size: 20px; } }
     /* CLIP IT (clips.ts, clipui.ts): the button by MENU, the "clip saved" note, the review screen */
-    #bClip { left: 50%; top: 6px; transform: translateX(-50%); width: auto; height: 30px; border-radius: 8px; padding: 0 10px; gap: 6px; font-size: 11px; bottom: auto; border-color: #ff6a5a; color: #ffd0c8; cursor: pointer; display: none; }
-    body.touch #bClip { transform: none; margin-left: 40px; }
+    /* bottom left, just above the minimap: the top of the screen is the clock, cash, the run timer / fare readout and MENU */
+    #bClip { left: max(14px, env(safe-area-inset-left)); bottom: 166px; top: auto; width: auto; height: 30px; border-radius: 8px; padding: 0 10px; gap: 6px; font-size: 11px; border-color: #ff6a5a; color: #ffd0c8; cursor: pointer; display: none; }
+    body.touch #bClip { left: calc(max(18px, env(safe-area-inset-left)) + 167px); bottom: calc(max(10px, env(safe-area-inset-bottom)) + 96px); width: 46px; height: 46px; padding: 0; border-radius: 50%; flex-direction: column; gap: 2px; font-size: 9px; }
+    body.touch #bClip b { display: none; }
     #bClip.on { display: flex; }
     #bClip i { width: 8px; height: 8px; border-radius: 50%; background: #ff3a2a; box-shadow: 0 0 6px #ff3a2a; animation: recDot 1.6s ease-in-out infinite; }
     @keyframes recDot { 50% { opacity: 0.25; } }
-    #clipNote { position: absolute; left: 50%; top: 44px; transform: translateX(-50%); display: none; align-items: center; gap: 8px; padding: 5px 6px 5px 12px; background: rgba(7,10,28,0.85); border: 2px solid #ff6a5a; border-radius: 10px; pointer-events: auto; white-space: nowrap; z-index: 5; }
+    #clipNote { position: absolute; left: max(14px, env(safe-area-inset-left)); bottom: 204px; display: none; align-items: center; gap: 8px; padding: 5px 6px 5px 12px; background: rgba(7,10,28,0.85); border: 2px solid #ff6a5a; border-radius: 10px; pointer-events: auto; white-space: nowrap; z-index: 5; }
+    /* phones: a small card over the stick's corner, clear of FIRE and the LOOK buttons */
+    body.touch #clipNote { left: max(18px, env(safe-area-inset-left)); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 134px); width: 140px; box-sizing: border-box; flex-wrap: wrap; justify-content: space-between; white-space: normal; padding: 6px 6px 6px 10px; gap: 4px; }
+    body.touch #clipNote span { width: 100%; font-size: 11px; }
     #clipNote span { color: #ffd0c8; font-size: 12px; }
     #clipNote button { font: 800 12px ui-monospace, Menlo, monospace; color: var(--ink); background: var(--gold); border: 0; border-radius: 6px; padding: 6px 10px; cursor: pointer; }
     #clipNote #clipX { background: transparent; color: #fff; padding: 6px 6px; }
@@ -328,7 +333,7 @@
     <div id="prompt"></div>
     <div id="respect">Respect +</div>
   <div id="toast"></div>
-    <div class="btn" id="bClip" role="button" aria-label="Clip it: keep the last few seconds"><i></i>CLIP IT</div>
+    <div class="btn" id="bClip" role="button" aria-label="Clip it: keep the last few seconds"><i></i>CLIP<b>IT · V</b></div>
     <div id="clipNote"><span id="clipNoteT">CLIP SAVED</span><button id="clipReview">REVIEW</button><button id="clipX" aria-label="Dismiss">&#10005;</button></div>
   <div id="mayhemHud"></div>
   <div id="exNote"></div>
