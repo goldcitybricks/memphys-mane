@@ -537,7 +537,7 @@ function buildCorner(D: RealData, C: Colliders, root: THREE.Group, ids: Map<stri
       const mx = (ax + bx) / 2, mz = (az + bz) / 2, a = (mx - NE[0]) * eY[0] + (mz - NE[1]) * eY[1], b = (mx - NE[0]) * nC[0] + (mz - NE[1]) * nC[1];
       if (l < 1.5 || a > 50 || b > 60 || (a > 15 && b > 8)) continue;
       const main = l > 6 && Math.abs(Math.atan2(bz - az, bx - ax)) > 0.4 && Math.abs(Math.atan2(bz - az, bx - ax)) < 1.2; // the long diagonal toward the plaza
-      fronts.push({ at: [mx, mz], paint: (P, L) => store(P, L, main ? 'River Suds Soap Co.' : L > 9 ? 'Spin City Records' : undefined), top: H });
+      fronts.push({ at: [mx, mz], paint: (P, L) => store(P, L, main ? 'River Suds Soap Co.' : L > 9 ? 'Wasted Records' : undefined), top: H });
     }
     building(p, H, wallMat('ne', tan), fronts);
     // the columned walk: white columns out front of the diagonal faces, a tile roof sloping down to them
