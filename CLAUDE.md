@@ -86,6 +86,7 @@ Pointers, not prose. Find the system here, open only those files. Line numbers a
 - Test: `npm run build && npx vite preview --port 4173`, then `node tools/explore/check.mjs` (NODE_PATH=$(npm root -g)). Performance: `node tools/explore/perf.mjs` (Explore.step time, map icons).
 
 **Controls / mobile**
+- Loading screen: mound.html `#loading` (Jack's key art `public/assets/mound/loading.webp` / `loading_sm.webp`, words + `#loadBar` in the black strip under Mane's foot); main.ts `loadBar` ~193.
 - Open world: `input.ts` (`Input`: keys, mouse, touch stick, `consume`, `takeCam`), `pads.ts` (gamepads + phones via room code), `net/link.ts`, `net/pad.ts`; touch layout CSS + buttons in `mound.html` (`body.touch`). Camera `camera_` ~4973.
 - Missions: `core/controls.ts`; per-mode touch UIs in `ui/UIScene.ts`, `FightUI.ts`, `DriveUI.ts`, `ShooterUI.ts`.
 

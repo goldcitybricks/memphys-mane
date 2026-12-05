@@ -190,9 +190,11 @@ async function boot() {
   let realData: RealData | null = null;
   // the real ground under it (the bluff, the river bottoms, the hills of Midtown); flat if it can't load
   const realP = REAL ? Promise.all([loadReal().then((d) => { realData = d; }), loadTerrain()]) : Promise.resolve();
-  try { A = await loadAssets(renderer, (f) => { $('loadP').textContent = `LOADING THE NEIGHBORHOOD... ${Math.round(f * 100)}%`; }, lowSpec); await peopleP; await humansP; $('loadP').textContent = REAL ? 'LOADING MEMPHIS...' : $('loadP').textContent; await realP; }
-  catch { $('loadP').textContent = "COULDN'T LOAD THE NEIGHBORHOOD. CHECK YOUR CONNECTION AND RELOAD."; return; }
-  $('loadP').textContent = 'BUILDING THE BLOCK...';
+  // loading screen bar (mound.html #loadBar): fills with the assets, then stripes while Memphis is built
+  const loadBar = (f: number | null) => { if (f === null) $('loadBar').classList.add('busy'); else ($('loadFill') as HTMLElement).style.width = `${Math.max(2, Math.round(f * 100))}%`; };
+  try { A = await loadAssets(renderer, (f) => { $('loadP').textContent = `LOADING THE NEIGHBORHOOD... ${Math.round(f * 100)}%`; loadBar(f); }, lowSpec); await peopleP; await humansP; if (REAL) { $('loadP').textContent = 'LOADING MEMPHIS...'; loadBar(null); } await realP; }
+  catch { $('loadP').textContent = "COULDN'T LOAD THE NEIGHBORHOOD. CHECK YOUR CONNECTION AND RELOAD."; $('loading').classList.add('err'); $('loadBar').style.display = 'none'; return; }
+  $('loadP').textContent = 'BUILDING THE BLOCK...'; loadBar(null);
   await new Promise((r) => setTimeout(r, 20));
 
   const scene = new THREE.Scene();

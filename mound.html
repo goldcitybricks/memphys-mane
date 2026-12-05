@@ -9,6 +9,8 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" href="icon-180.png" />
+  <link rel="preload" as="image" href="assets/mound/loading.webp" media="(min-width: 1001px), (min-height: 1001px)" />
+  <link rel="preload" as="image" href="assets/mound/loading_sm.webp" media="(max-width: 1000px) and (max-height: 1000px)" />
   <title>MEMPHYS Mane: Open World "MEMPHYS TN"</title>
   <style>
     :root { --gold: #f5c542; --goldHi: #fff1a8; --ink: #070a1c; --cream: #f2e6b8; --font: 800 14px/1.25 ui-monospace, Menlo, Consolas, monospace; }
@@ -188,6 +190,27 @@
     .overlay button, .overlay a.button { pointer-events: auto; font: 800 15px ui-monospace, Menlo, monospace; color: var(--goldHi); background: transparent; border: 3px solid var(--gold); padding: 10px 20px; min-width: 240px; cursor: pointer; text-decoration: none; text-transform: uppercase; }
     .overlay button:hover, .overlay a.button:hover { background: rgba(245,197,66,0.2); }
     #loading { display: flex; }
+    /* loading screen: Jack's key art; words + bar sit in the black strip under Mane's foot.
+       Layers: sharp art, then a dark wash over a cover-sized copy (fills any bars around it). */
+    #loading { padding: 0; overflow: hidden; --art: url(assets/mound/loading.webp);
+      background: var(--art) 40% 100% / cover no-repeat, linear-gradient(rgba(6,7,13,0.9), rgba(6,7,13,0.9)), var(--art) 50% 50% / cover no-repeat, #06070d; }
+    @media (max-width: 1000px) and (max-height: 1000px) { #loading { --art: url(assets/mound/loading_sm.webp); } }
+    @media (min-aspect-ratio: 16/9) { #loading { background-size: auto 100%, auto, cover; background-position: 50% 100%, 0 0, 50% 50%; } }
+    #loading h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    #loadBox { position: absolute; left: 50%; bottom: max(1.1vh, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(90vw, 62vh, 520px); display: flex; flex-direction: column; align-items: center; gap: 0.7vh; }
+    #loadP { font-family: 'Arial Black', 'Arial Rounded MT Bold', Impact, sans-serif; font-weight: 900; font-size: clamp(10px, 2.3vh, 22px); letter-spacing: 0.06em; color: var(--gold) !important; -webkit-text-stroke: 1px #2a1606; paint-order: stroke fill; text-shadow: 0 2px 0 #5a2c08, 0 0 12px rgba(245,197,66,0.35); line-height: 1.15 !important; max-width: none !important; white-space: nowrap; }
+    #loadBar { width: 100%; height: clamp(6px, 1.25vh, 13px); border: 2px solid var(--gold); border-radius: 99px; background: rgba(0,0,0,0.6); box-shadow: 0 0 10px rgba(245,197,66,0.3); overflow: hidden; box-sizing: border-box; }
+    #loadFill { display: block; height: 100%; width: 2%; border-radius: 99px; background: linear-gradient(180deg, var(--goldHi), var(--gold) 55%, #d08a1c); transition: width 0.25s; }
+    #loadBar.busy #loadFill { width: 100%; background: repeating-linear-gradient(-45deg, var(--gold) 0 10px, var(--goldHi) 10px 20px); background-size: 28px 100%; animation: loadBusy 0.6s linear infinite; }
+    @keyframes loadBusy { to { background-position: 28px 0; } }
+    #loading.err #loadP { white-space: normal; color: #ffb0a0 !important; }
+    /* phone portrait: the art as a wide band (Mane + the title), words just under his foot */
+    @media (orientation: portrait) {
+      #loading { background-size: 160vw auto, auto, cover; background-position: 50% calc(44vh - 56vw), 0 0, 40% 50%; }
+      #loadBox { bottom: auto; top: calc(44vh + 27vw); width: min(76vw, 420px); gap: 1.6vw; }
+      #loadP { font-size: clamp(10px, 3.5vw, 20px); }
+      #loadBar { height: clamp(7px, 2.4vw, 13px); }
+    }
     /* short landscape phones: the screens fit, and scroll if they still don't (the safe areas keep clear of the notch and home bar) */
     .overlay { overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; box-sizing: border-box; padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
     .overlay:not(#menu) { justify-content: flex-start; } .overlay:not(#menu) > :first-child { margin-top: auto; } .overlay:not(#menu) > :last-child { margin-bottom: auto; } /* centred, but scrolls from the top when too tall */
@@ -253,7 +276,7 @@
     <div class="btn" id="bMenu">MENU</div>
   </div>
   <div id="wheel"><div class="ring"></div><div class="mid" id="wMid"></div></div>
-  <div class="overlay" id="loading"><h1>MEMPHYS TN</h1><p id="loadP">LOADING THE NEIGHBORHOOD...</p></div>
+  <div class="overlay" id="loading"><h1>MEMPHYS TN</h1><div id="loadBox"><p id="loadP">LOADING THE NEIGHBORHOOD...</p><div id="loadBar"><i id="loadFill"></i></div></div></div>
   <div class="overlay" id="locked">
     <h1>MEMPHYS TN IS LOCKED</h1>
     <p>BEAT MISSION 10, THE SOURCE, TO OPEN UP THE OPEN WORLD, MEMPHYS TN.</p>
