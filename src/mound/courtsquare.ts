@@ -2,8 +2,8 @@
 // square itself, from Jack's aerial reference shots (30 Nov 2026). Modeled and painted in our own style; no photo
 // pixels are used. Heights and looks are read off the aerials, outlines come from OpenStreetMap.
 //
-//  north side, Main to Second: the Lincoln American Tower (white terra-cotta shaft, stepped crown and spire), the
-//    CA2 Building, the tan brick building with the red tile roof, a white six-story, and the Tennessee Club
+//  north side, Main to Second: the Lincoln American Tower and the CA2 Building (both drawn by lincolnamerican.ts now;
+//    their specs here are the fallback), the tan brick building with the red tile roof, a white six-story, and the Tennessee Club
 //    (rusticated sandstone, the round tower with its Moorish loggia and red cone) on the Second Street corner; the white Lowenstein building behind the tower
 //  south side, Main to Second: the D.T. Porter Building (16 floors of brown brick, a roof deck), the low white
 //    storefronts, the Court Square Building, and the Exchange Building (19 floors, green copper mansard)
