@@ -3,41 +3,48 @@
  "songs": [],
  "ids": [
   {
-   "text": "The Neighborhood Line. Eighty eight point nine. What's the city thinking?"
+   "text": "The Neighborhood Line. Eighty eight point nine. What's the city thinking?",
+   "tts": "voice/id-01-d558a47a.mp3"
   }
  ],
  "drops": [
   {
-   "text": "The lines are open. Call the Neighborhood Line."
+   "text": "The lines are open. Call the Neighborhood Line.",
+   "tts": "voice/drop-01-353c2c60.mp3"
   }
  ],
  "ads": [],
  "talk": [
   {
    "title": "CALLER: POTHOLES ON POPLAR",
-   "text": "Caller, you're on the Neighborhood Line. Yeah, I just want to say, the potholes on Poplar? I lost a hubcap. Twice."
+   "text": "Caller, you're on the Neighborhood Line. Yeah, I just want to say, the potholes on Poplar? I lost a hubcap. Twice.",
+   "tts": "voice/talk-01-4be21783.mp3"
   },
   {
    "title": "SPORTS TALK",
-   "text": "Sports talk on the Neighborhood Line. Grizz fans, the phones are open. Tell us how you really feel."
+   "text": "Sports talk on the Neighborhood Line. Grizz fans, the phones are open. Tell us how you really feel.",
+   "tts": "voice/talk-02-4475c9c1.mp3"
   },
   {
    "title": "ADVICE HOUR",
-   "text": "Advice hour. Caller says their cousin keeps borrowing the car and bringing it back on empty. Folks, what do we tell her?"
+   "text": "Advice hour. Caller says their cousin keeps borrowing the car and bringing it back on empty. Folks, what do we tell her?",
+   "tts": "voice/talk-03-dc038e95.mp3"
   },
   {
    "title": "BREAKING: CHASE DOWNTOWN",
    "text": "We're getting calls about a police chase across the city right now. Stay off the main roads, Memphis.",
    "tags": [
     "chase"
-   ]
+   ],
+   "tts": "voice/talk-04-db0d8dc5.mp3"
   },
   {
    "title": "WEATHER WATCH",
    "text": "Rain coming down hard. If the street's flooding, turn around. Don't drive through it.",
    "tags": [
     "rain"
-   ]
+   ],
+   "tts": "voice/talk-05-56632557.mp3"
   }
  ]
 }

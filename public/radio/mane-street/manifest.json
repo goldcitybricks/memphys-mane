@@ -14,30 +14,35 @@
  ],
  "ids": [
   {
-   "text": "Mane Street Radio. Ninety six point seven. Turn it up till the trunk rattles."
+   "text": "Mane Street Radio. Ninety six point seven. Turn it up till the trunk rattles.",
+   "tts": "voice/id-01-26911dba.mp3"
   }
  ],
  "drops": [
   {
-   "text": "You locked in with Mane Street Radio. Stay hydrated, Memphis."
+   "text": "You locked in with Mane Street Radio. Stay hydrated, Memphis.",
+   "tts": "voice/drop-01-067f097c.mp3"
   },
   {
    "text": "Orange Mound, I see you. This one's for the Mound.",
    "tags": [
     "zone:ORANGE MOUND"
-   ]
+   ],
+   "tts": "voice/drop-02-3d7df51f.mp3"
   },
   {
    "text": "Late night in the 901. Keep it moving.",
    "tags": [
     "night"
-   ]
+   ],
+   "tts": "voice/drop-03-1af8630e.mp3"
   },
   {
    "text": "Sirens all over the city right now. Whoever that is, ride safe.",
    "tags": [
     "wanted"
-   ]
+   ],
+   "tts": "voice/drop-04-678dccd9.mp3"
   }
  ],
  "ads": [],

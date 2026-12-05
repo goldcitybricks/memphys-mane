@@ -9,7 +9,8 @@
  ],
  "ids": [
   {
-   "text": "River After Dark. One oh seven point one. The city at night."
+   "text": "River After Dark. One oh seven point one. The city at night.",
+   "tts": "voice/id-01-a2aeb569.mp3"
   }
  ],
  "drops": [
@@ -17,17 +18,20 @@
    "text": "River lights on your left. Slow jams on your radio.",
    "tags": [
     "zone:RIVERFRONT"
-   ]
+   ],
+   "tts": "voice/drop-01-5d7e847f.mp3"
   },
   {
    "text": "After midnight on Beale. You know what time it is.",
    "tags": [
     "night",
     "zone:BEALE STREET"
-   ]
+   ],
+   "tts": "voice/drop-02-d0d24fb5.mp3"
   },
   {
-   "text": "Late night Memphis. Keep it smooth."
+   "text": "Late night Memphis. Keep it smooth.",
+   "tts": "voice/drop-03-a82805f3.mp3"
   }
  ],
  "ads": [],

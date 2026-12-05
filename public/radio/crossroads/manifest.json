@@ -9,18 +9,21 @@
  ],
  "ids": [
   {
-   "text": "The Crossroads. One oh one point five. Roots, rock and rockabilly."
+   "text": "The Crossroads. One oh one point five. Roots, rock and rockabilly.",
+   "tts": "voice/id-01-1e254995.mp3"
   }
  ],
  "drops": [
   {
-   "text": "Long road south? We'll ride with you."
+   "text": "Long road south? We'll ride with you.",
+   "tts": "voice/drop-01-5d3b0f1c.mp3"
   },
   {
    "text": "Crosstown, you're rocking with the Crossroads.",
    "tags": [
     "zone:CROSSTOWN"
-   ]
+   ],
+   "tts": "voice/drop-02-9f0c2f97.mp3"
   }
  ],
  "ads": [],
