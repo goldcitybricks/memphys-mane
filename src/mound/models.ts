@@ -40,7 +40,7 @@ function maneWrap() {
 }
 const INK = new THREE.MeshBasicMaterial({ color: '#141010', side: THREE.BackSide });
 // a black outline: the same shape a little bigger, drawn inside out behind it
-function inked<T extends THREE.Mesh>(m: T, k = 1.12, kx = k, kz = k) {
+export function inked<T extends THREE.Mesh>(m: T, k = 1.12, kx = k, kz = k) {
   const o = new THREE.Mesh(m.geometry, INK);
   o.scale.set(kx, k, kz); o.castShadow = false; o.userData.ink = true;
   m.add(o);
