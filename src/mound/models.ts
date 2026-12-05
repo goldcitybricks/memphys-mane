@@ -6,6 +6,7 @@ import { memphysCanTex, signTex } from './textures';
 import { makeSkinned, walkSkinned, type PersonOpts, type SkinState } from './people';
 import { walkHuman, type HumanState } from './humans';
 import { makeCar2, setCars2Quality, type CarParts } from './cars';
+import { ManeFace } from './maneface';
 
 const lam = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0, ...o });
 const shade = <T extends THREE.Object3D>(o: T) => { o.traverse((c) => { if ((c as THREE.Mesh).isMesh) { c.castShadow = true; c.receiveShadow = true; } }); return o; };
@@ -24,7 +25,7 @@ function classicArch(seed: number, o: PersonOpts): Arch {
   if (o.look === 'elder') return seed % 3 === 0 ? 'churchLady' : 'porchElder';
   return STREET[((seed * 7919) >>> 0) % STREET.length];
 }
-export interface Rig { root: THREE.Group; body: THREE.Group; armL: THREE.Object3D; armR: THREE.Object3D; legL: THREE.Object3D; legR: THREE.Object3D; glow?: THREE.Mesh; skin?: SkinState; human?: HumanState }
+export interface Rig { root: THREE.Group; body: THREE.Group; armL: THREE.Object3D; armR: THREE.Object3D; legL: THREE.Object3D; legR: THREE.Object3D; glow?: THREE.Mesh; face?: ManeFace; skin?: SkinState; human?: HumanState }
 
 // MEMPHYS Mane, after Jack's mascot art: a cream MEMPHYS can with the face printed on it (the label is baked from
 // the art by tools/mound/mane_label.py), black rubber-hose arms and legs, white four-finger cartoon gloves and
@@ -33,7 +34,8 @@ declare const __BUILD__: string;
 let wrapTex: THREE.Texture | null = null;
 function maneWrap() {
   if (!wrapTex) {
-    wrapTex = new THREE.TextureLoader().load('assets/mound/mane_wrap.jpg?v=' + __BUILD__);
+    // the label with the face taken off: his face goes on over it (maneface.ts), so it can move
+    wrapTex = new THREE.TextureLoader().load('assets/mound/mane_blank.jpg?v=' + __BUILD__);
     wrapTex.colorSpace = THREE.SRGBColorSpace; wrapTex.anisotropy = 4;
   }
   return wrapTex;
@@ -118,6 +120,7 @@ export function makeMane(): Rig {
   const R = 0.33, Y0 = 0.36, Y1 = 1.22;
   const label = inked(new THREE.Mesh(new THREE.CylinderGeometry(R, R, Y1 - Y0, 40, 1, true, Math.PI, Math.PI * 2), lam({ map: maneWrap(), roughness: 0.55, metalness: 0, color: new THREE.Color(1.1, 1.08, 1.03), emissiveMap: maneWrap(), emissive: new THREE.Color(0.42, 0.41, 0.39) })), 1, 1.045, 1.045);
   label.position.y = (Y0 + Y1) / 2; body.add(label);
+  const face = new ManeFace(label, R, Y0, Y1);
   const metal = lam({ color: '#ece8dc', roughness: 0.35, metalness: 0.45 });
   const top = inked(new THREE.Mesh(new THREE.LatheGeometry([[R, Y1], [0.318, 1.265], [0.292, 1.295], [0.298, 1.312], [0.286, 1.326], [0.255, 1.32], [0, 1.312]].map(([x, y]) => new THREE.Vector2(x, y)), 40), metal), 1, 1.045, 1.045);
   const bottom = inked(new THREE.Mesh(new THREE.LatheGeometry([[0, 0.305], [0.24, 0.298], [0.29, 0.312], [0.322, 0.34], [R, Y0]].map(([x, y]) => new THREE.Vector2(x, y)), 40), metal), 1, 1.045, 1.045);
@@ -147,7 +150,7 @@ export function makeMane(): Rig {
   const glow = new THREE.Mesh(new THREE.SphereGeometry(0.9, 12, 8), new THREE.MeshBasicMaterial({ color: '#f5c542', transparent: true, opacity: 0.25, depthWrite: false }));
   glow.position.y = 0.8; glow.visible = false; root.add(glow);
   body.traverse((c) => { if ((c as THREE.Mesh).isMesh && !c.userData.ink) { c.castShadow = true; c.receiveShadow = true; } });
-  return { root, body, armL, armR, legL, legR, glow };
+  return { root, body, armL, armR, legL, legR, glow, face };
 }
 
 // people on the sidewalks: rounded limbs, a hoodie or tee, a head with hair or a cap

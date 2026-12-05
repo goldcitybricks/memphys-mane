@@ -8,7 +8,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { buildWorld, MAP_SCALE, setMapScale } from './world';
-import { footprint, RealTraffic } from './realtraffic';
+import { footprint, pushOutBox, RealTraffic } from './realtraffic';
 import { WetLook } from './wetlook';
 import { dropFrame, liftFrame, slopeAt, loadTerrain, surfaceY, groundY, railGround, railDug, decksAt, standY as terrainStand, curbY } from './terrain';
 import { bridgeKeep, bridgeOpen, nearBridge, onDeck, toSU, PW, deckY, DX, DZ, STOP } from './bridge';
@@ -61,7 +61,7 @@ import { streetClock } from './traffic';
 import { Crews } from './crews';
 import { Potholes, classicPotholes, realPotholes } from './potholes';
 import { PARTNERS, REAL_WASHES, SAVE_SPOTS, roadSpot, sideToward } from './places';
-import { Explore, MAP_CATS, type MapCat } from './explore';
+import { Explore, MAP_CATS, MURALS_ON, type MapCat } from './explore';
 import { VINYL } from './explore/vinyl';
 import type { ExSave } from './explore/state';
 import { jumpRamps } from './explore/jumps';
@@ -929,6 +929,7 @@ async function boot() {
     if (stuntSlow()) timeScale *= 0.45;
     if (paused || mode !== 'car') Sound.squeal(0);
     if (!paused) step(devFreeze ? 0 : dt * timeScale, now);
+    if (!paused) faceStep(devFreeze ? 0 : dt * timeScale);
     clipStep(now);
     peopleDt = paused ? 0 : dt * timeScale;
     realWorld?.stream(camera.position.x, camera.position.z);
@@ -938,6 +939,16 @@ async function boot() {
     // a desktop that can't keep up on High steps down to Normal first
     if (gfx.high && !keepHigh && now > 12000 && fps < 30 && !paused) { gfx.set(false, false); gfxLabel(); fps = 45; toast('GRAPHICS: NORMAL', 'HIGH WAS TOO HEAVY HERE. YOU CAN TURN IT BACK ON IN THE MENU', 2600); }
     else if (quality === 1 && now > 8000 && fps < 28 && !paused) { quality = 0; renderer.setPixelRatio(Math.min(window.devicePixelRatio, lowSpec ? 1 : 1.1)); resize(); }
+  }
+
+  // ---------- Mane's face (maneface.ts): what he's going through, read off the game each frame
+  function faceStep(dt: number) {
+    mane.face!.step(dt, {
+      down: downT > 0 || dry.on, busted: bust.on, hyd, heat: heat.level, sip: sip.on, glow: maneMode > 0,
+      aim: mode === 'foot' && (aimT > 0 || aimMode), fight: fistL || fistR,
+      fall: mode !== 'car' && !P.grounded && !swimming && P.vy < -9, air: mode === 'car' && cur.air && cur.airT > 0.5,
+      cash: save.cash, shake,
+    });
   }
 
   // ---------- Unique Stunt Jumps: slow motion for the flight
@@ -1077,6 +1088,7 @@ async function boot() {
       const myY = ((mane.root.userData.standY as number | undefined) ?? 0) + P.y;
       const level = (o: THREE.Object3D, y = 0) => !REAL || Math.abs(((o.userData.standY as number | undefined) ?? myY) + y - myY) < 2.6;
       for (const c of traffic.cars) if (level(c.model.root)) pushOut(P, c.x, c.z, c.yaw, 0.42, c.model);
+      if (realTraffic) for (const t of realTraffic.trailers) if (level(t.car.model.root)) pushOutBox(P, t.x, t.z, t.yaw, t.hl, t.hw, 0.42); // an 18-wheeler's trailer
       for (const v of vehicles) if (v.model.root.visible && level(v.model.root, v.y)) pushOut(P, v.x, v.z, v.yaw, 0.42, v.model);
       for (const u of heat.units) if (level(u.model.root)) pushOut(P, u.x, u.z, u.yaw, 0.42, u.model);
       // people are solid: Mane bumps into them and slides around instead of walking through
@@ -2652,7 +2664,7 @@ async function boot() {
   $('zIn').addEventListener('click', () => bigmap.setZoom(bigmap.zoom * 1.5));
   $('zOut').addEventListener('click', () => bigmap.setZoom(bigmap.zoom / 1.5));
   $('zMe').addEventListener('click', () => { const a = actorPos(); if (bigmap.zoom < 2) bigmap.zoom = 2.5; bigmap.center(a.x, a.z); bigmap.draw(); });
-  const LEGEND: [string, string, string][] = [['#fff1a8', '', 'YOU'], ['#d43a3a', 'T', "UNCLE T'S PIT"], ['#b07cff', 'S', 'SKATE JAM'], ['#5ca0ff', 'B', 'BIG BLUE'], ['#5ce1ff', 'M', 'MEMPHYS MACHINE'], ['#ffffff', '+', 'BLASTER'], ['#3a7ae0', 'W', 'CAR WASH'], ['#ff8ad8', 'F', 'FRESH FIT'], ['#3ae07a', 'H', 'HOME'], ['#9fe0ff', '$', 'FOR SALE'], ['#ff7a1a', '^', 'STUNT SPOT'], ['#ff5a1a', '!', 'CALL FOR HELP'], ['#b8e05a', '!', 'LITTERBUG'], ['#c8202a', '9', 'ENGINE 9'], ['#1c9f98', 'L', 'CITY LOOP BUS'], ['#2a6a3a', '~', 'MUD ISLAND LAUNCH'], ['#ff2a2a', '', 'PATROL'], ['#7fe6ff', 'G', 'SPLASHGATE · LOSES THE HEAT'], ['#ff3a2a', '!', 'MAYHEM'], ['#3ae0a0', 'C', 'GAMESOVER CARDS'], ['#e8c070', '', 'HISTORICAL MARKER'], ['#ff6ad5', '', 'MURAL'], ['#6a6a72', '', 'FOUND']];
+  const LEGEND: [string, string, string][] = [['#fff1a8', '', 'YOU'], ['#d43a3a', 'T', "UNCLE T'S PIT"], ['#b07cff', 'S', 'SKATE JAM'], ['#5ca0ff', 'B', 'BIG BLUE'], ['#5ce1ff', 'M', 'MEMPHYS MACHINE'], ['#ffffff', '+', 'BLASTER'], ['#3a7ae0', 'W', 'CAR WASH'], ['#ff8ad8', 'F', 'FRESH FIT'], ['#3ae07a', 'H', 'HOME'], ['#9fe0ff', '$', 'FOR SALE'], ['#ff7a1a', '^', 'STUNT SPOT'], ['#ff5a1a', '!', 'CALL FOR HELP'], ['#b8e05a', '!', 'LITTERBUG'], ['#c8202a', '9', 'ENGINE 9'], ['#1c9f98', 'L', 'CITY LOOP BUS'], ['#2a6a3a', '~', 'MUD ISLAND LAUNCH'], ['#ff2a2a', '', 'PATROL'], ['#7fe6ff', 'G', 'SPLASHGATE · LOSES THE HEAT'], ['#ff3a2a', '!', 'MAYHEM'], ['#3ae0a0', 'C', 'GAMESOVER CARDS'], ['#e8c070', '', 'HISTORICAL MARKER'], ...(MURALS_ON ? [['#ff6ad5', '', 'MURAL'] as [string, string, string]] : []), ['#6a6a72', '', 'FOUND']];
   // category toggles on the big map, saved
   function mapCats() {
     const hide = save.mapHide ?? [];
@@ -4084,7 +4096,7 @@ async function boot() {
         ...((REAL ? [['UNIQUE STUNT JUMPS', `${e?.jumpCount ?? 0}/${RAMPS.length}`], ['STUNT TRIES / MISSES', `${js?.tries ?? 0} / ${js?.fails ?? 0}`], ['STUNT BESTS', `${js?.bestDist ?? 0} M · ${js?.bestHeight ?? 0} M UP · ${js?.bestAir ?? 0} S`]] : [['STUNT SPOTS', `${save.stunts.length}/${RAMPS.length}`]]) as [string, string][]),
         ['RIB RUNS', String(save.runs)], ['BEST RIB RUN', `$${save.bestRun}`], ['BEST SKATE JAM', save.bestJam.toLocaleString()], ['BEST COMBO', save.bestCombo.toLocaleString()],
         ['JUMPS', String(save.jumps)], ['LONGEST JUMP', `${save.bestJump} M`], ['MOST AIR', `${save.bestAir} S`]]],
-      ['EDUCATION', [['AQUIFER CARDS', `${e?.cardCount ?? 0}/50`], ['KNOWLEDGE', `${Math.round(((e?.cardCount ?? 0) / 50) * 100)}%`], ['HISTORICAL MARKERS', `${e?.markerCount ?? 0}/${e?.markers.length ?? 0}`], ['MURALS SEEN', `${e?.muralCount ?? 0}/${e?.murals.length ?? 0}`]]],
+      ['EDUCATION', [['AQUIFER CARDS', `${e?.cardCount ?? 0}/50`], ['KNOWLEDGE', `${Math.round(((e?.cardCount ?? 0) / 50) * 100)}%`], ['HISTORICAL MARKERS', `${e?.markerCount ?? 0}/${e?.markers.length ?? 0}`], ...(MURALS_ON ? [['MURALS SEEN', `${e?.muralCount ?? 0}/${e?.murals.length ?? 0}`] as [string, string]] : [])]],
       ['ECONOMY', [['CASH ON HAND', `$${save.cash}`], ['CASH EARNED', `$${save.earned}`], ['TIPS PICKED UP', `$${save.tips}`], ['STUNT MONEY', `$${(money.jumps ?? 0).toLocaleString()}`], ['MAYHEM MONEY', `$${(money.mayhem ?? 0).toLocaleString()}`]]],
       ['GENERAL', [['TIME IN THE CITY', `${hh}H ${String(mm).padStart(2, '0')}M`], ['PEOPLE COOLED OFF', String(save.soaked)], ['RIDES BORROWED', String(save.rides)], ['NEIGHBORS HELPED', String(save.helped)], ['LITTERBUGS CAUGHT', String(save.litter)],
         ['HIGHEST HEAT', String(save.maxHeat)], ['TIMES WRITTEN UP', String(save.writeups)], ['CAR WASHES', String(save.washes)], ['CLOTHES OWNED', `${ITEMS.filter((i) => i.price && save.closet?.includes(i.id)).length}/${ITEMS.filter((i) => i.price).length}`]]],
@@ -4102,6 +4114,7 @@ async function boot() {
   // the AQUIFER CARD ALBUM (pause menu)
   $('mCards').addEventListener('click', () => { if (explore) explore.openAlbum(); else toast('CARDS', 'THE CARD ALBUM IS ON THE REAL MAP', 1600); });
   $('mJournal').addEventListener('click', () => { if (explore) explore.openJournal(); else toast('JOURNAL', 'THE HISTORY JOURNAL IS ON THE REAL MAP', 1600); });
+  if (!MURALS_ON) $('mMurals').style.display = 'none'; // shelved until the real photos are in (murals.ts)
   $('mMurals').addEventListener('click', () => { if (explore) explore.openMurals(); else toast('MURAL MAP', 'THE MURALS ARE ON THE REAL MAP', 1600); });
 
   // ---------- the blaster wheel
@@ -5153,10 +5166,12 @@ async function boot() {
     return best;
   }
   function takeRide(c: Car) {
+    const semi = !!realTraffic?.isSemi(c); realTraffic?.unhitch(c); // an 18-wheeler off Lamar: bolted into one ride
     traffic.remove(c);
     (c.model.root.userData.rider as THREE.Object3D | undefined)?.removeFromParent(); c.model.root.userData.rider = undefined;
     const v = addVeh(c.model, c.x, c.z, c.yaw, c.model.style.name ?? FAMILY_NAMES[c.model.style.kind]); save.rides++;
     v.taken = performance.now();
+    if (semi) { v.door.position.set(c.model.width / 2 - 0.02, 2.0, SEMI_DOOR_Z); v.door.scale.set(1, 1.6, 1.2); } // the cab door, way up front
     const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
     if (c.aether) say('AETHERCAR', AETHER_RIDE[rIdx++ % AETHER_RIDE.length], () => new THREE.Vector3(v.x, 2.4, v.z), 2600);
     else if (c.spill) { c.spill = 0; c.model.root.rotation.z = 0; c.model.root.position.y = 0; } // a bike lying in the road: its rider is still picking themselves up
@@ -5951,7 +5966,10 @@ async function boot() {
       } else if (!(c.spill ?? 0)) { c.spill = 6; }
     }
     for (const c of traffic.cars) if (!plowed.has(c) && level(c.model.root)) bump(c.x, c.z, c.yaw, () => { if (hard && c.bump <= 0) { addHeat(1); if (!c.aether) say('DRIVER', RAMMED[Math.floor(Math.random() * RAMMED.length)], () => new THREE.Vector3(c.x, 2.4, c.z), 1800); } c.bump = 0.5; c.speed = 0; c.hold = Math.max(c.hold, hard ? 2.5 : 0); },
-      { mass: feelOf(c.model).mass, oyaw: c.yaw, vx: Math.sin(c.yaw) * c.speed, vz: Math.cos(c.yaw) * c.speed, shove: (dvx, dvz, w) => knockCar(c, dvx, dvz, w) });
+      { mass: feelOf(c.model).mass, oyaw: c.yaw, vx: Math.sin(c.yaw) * c.speed, vz: Math.cos(c.yaw) * c.speed, shove: (dvx, dvz, w) => knockCar(c, dvx, dvz, w) }, c.model.length);
+    // an 18-wheeler's trailer: a wall of a thing, it doesn't budge for you
+    if (realTraffic) for (const t of realTraffic.trailers) if (level(t.car.model.root)) bump(t.x, t.z, t.yaw, () => { t.car.hold = Math.max(t.car.hold, hard ? 2 : 0); },
+      { mass: 8, oyaw: t.yaw, vx: Math.sin(t.yaw) * t.car.speed, vz: Math.cos(t.yaw) * t.car.speed }, t.hl * 2);
     for (const u of heat.units) if (level(u.model.root)) bump(u.x, u.z, u.yaw, () => { if (hard && !u.leave && performance.now() > rammed) { rammed = performance.now() + 1500; addHeat(3); say('OFFICER', 'THAT\'S A CITY VEHICLE!', () => new THREE.Vector3(u.x, 2.6, u.z), 1600); }
       // a knock takes its speed once; while the two stay touching it only bleeds off (cutting it to 30% every frame of
       // contact stopped it dead, then it pulled up into you again: the pulsing on your bumper)

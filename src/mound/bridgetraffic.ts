@@ -27,14 +27,15 @@ interface Body { x: number; z: number; y: number; yaw: number; hl: number; hw: n
 interface Veh {
   L: number; d: number; v: number; max: number; len: number;
   nose: number; rear: number; // how far its front bumper is ahead of d, and its tail behind it (a semi's trailer runs well past its axles)
-  model?: CarModel; liv?: (typeof LIVERIES)[number]; // a car or a box truck (a ride as it is), or an 18-wheeler's livery
+  model?: CarModel; liv?: Livery; // a car or a box truck (a ride as it is), or an 18-wheeler's livery
   parts: { o: THREE.Object3D; back: number; front: number; hl: number; hw: number }[]; // each piece spans path d-back .. d+front
   bodies: Body[];
 }
 
 // ---------- an 18-wheeler: a long-nose tractor and a 53-foot trailer, built here (original livery)
 const lam = (c: string, o: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.55, ...o });
-const LIVERIES = [
+export interface Livery { cab: string; box: string; band: string; word: string; reefer?: boolean; can?: boolean }
+export const LIVERIES: Livery[] = [
   { cab: '#b8202a', box: '#f2f2ee', band: '#b8202a', word: 'DELTA FREIGHT' },
   { cab: '#1c3f7a', box: '#e8e8e4', band: '#1c3f7a', word: 'BLUFF CITY LINES' },
   { cab: '#f2f2ee', box: '#f2f2ee', band: '#2a8a4a', word: 'RIVERLINE' },
@@ -43,25 +44,30 @@ const LIVERIES = [
 ];
 const tireG = new THREE.CylinderGeometry(0.52, 0.52, 0.32, 14).rotateZ(Math.PI / 2), tireM = lam('#18181a', { roughness: 0.9 });
 const hubM = lam('#c8ccd0', { metalness: 0.7, roughness: 0.3 }), hubG = new THREE.CylinderGeometry(0.24, 0.24, 0.34, 10).rotateZ(Math.PI / 2);
+/** one of the rig's tires (for spinning them) */
+export const isTire = (o: THREE.Object3D) => (o as THREE.Mesh).geometry === tireG;
 function axle(g: THREE.Group, z: number, dual: boolean) {
   for (const sd of [-1, 1]) for (const k of dual ? [0, 1] : [0]) {
     const t = new THREE.Mesh(tireG, tireM); t.position.set(sd * (1.05 - k * 0.34), 0.52, z); g.add(t);
     if (k === 0) { const h = new THREE.Mesh(hubG, hubM); h.position.x = sd * 0.01; t.add(h); }
   }
 }
-function trailerTex(word: string, band: string, box: string) {
+const texCache = new Map<string, THREE.CanvasTexture>();
+function trailerTex(word: string, band: string, box: string, can = false) {
+  const key = `${word}|${band}|${box}|${can}`, hit = texCache.get(key); if (hit) return hit;
   const c = document.createElement('canvas'); c.width = 1024; c.height = 128; const g = c.getContext('2d')!;
   g.fillStyle = box; g.fillRect(0, 0, 1024, 128);
   g.fillStyle = band; g.fillRect(0, 98, 1024, 16);
   g.font = '900 64px Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(word, 512, 52, 960);
-  g.fillStyle = 'rgba(0,0,0,0.08)'; for (let x = 0; x < 1024; x += 20) g.fillRect(x, 0, 2, 128); // the box's ribs
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
+  if (can) for (let x = 0; x < 1024; x += 10) { g.fillStyle = x % 20 ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.16)'; g.fillRect(x, 0, 5, 128); } // a shipping container's corrugation
+  else { g.fillStyle = 'rgba(0,0,0,0.08)'; for (let x = 0; x < 1024; x += 20) g.fillRect(x, 0, 2, 128); } // the box's ribs
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; texCache.set(key, t); return t;
 }
 // the tractor: origin at the fifth wheel, nose toward +z. The cab sits CAB m ahead of the hitch, clear of the trailer's
 // nose (a trailer's front runs a meter past its kingpin): it used to sit right on the hitch, so every trailer's front end
 // was buried in its own tractor's sleeper, and swung through the cab in the turns
-const CAB = 2.0, NOSE = 5.75 + CAB;
-function makeTractor(cab: string, lit: THREE.MeshStandardMaterial[]) {
+export const CAB = 2.0, NOSE = 5.75 + CAB;
+export function makeTractor(cab: string, lit: THREE.MeshStandardMaterial[]) {
   const g = new THREE.Group(), cm = lam(cab, { metalness: 0.3, roughness: 0.35 }), dk = lam('#1a1a1e', { roughness: 0.8 }), chrome = lam('#e0e0e8', { metalness: 1, roughness: 0.2 });
   const box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z + CAB); b.castShadow = true; g.add(b); return b; };
   box(1.0, 0.25, 7.0 + CAB, 0, 0.95, 1.6 - CAB / 2, dk); // the frame, back to the drive axles
@@ -81,9 +87,11 @@ function makeTractor(cab: string, lit: THREE.MeshStandardMaterial[]) {
   return g;
 }
 // the trailer: origin at the kingpin, running back toward -z
-function makeTrailer(L: (typeof LIVERIES)[number], lit: THREE.MeshStandardMaterial[]) {
-  const g = new THREE.Group(), side = lam(L.box), word = new THREE.MeshStandardMaterial({ map: trailerTex(L.word, L.band, L.box), roughness: 0.55 });
+export function makeTrailer(L: Livery, lit: THREE.MeshStandardMaterial[]) {
+  const g = new THREE.Group(), side = lam(L.box), word = new THREE.MeshStandardMaterial({ map: trailerTex(L.word, L.band, L.box, L.can), roughness: L.can ? 0.75 : 0.55 });
   const b = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.0, 16.0), [word, word, side, side, side, side]); b.position.set(0, 2.75, -7.0); b.castShadow = true; g.add(b);
+  if (L.reefer) { const u = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.4, 0.55), lam('#d8dade', { roughness: 0.6 })); u.position.set(0, 3.2, 1.25); g.add(u); } // the reefer's cooling unit, up on the nose
+  if (L.can) { const r = new THREE.Mesh(new THREE.BoxGeometry(2.62, 0.14, 16.02), lam('#2a2a30')); r.position.set(0, 4.2, -7.0); g.add(r); } // the container's top rails
   const rail = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.3, 15.6), lam('#2a2a30')); rail.position.set(0, 1.1, -7.0); g.add(rail);
   axle(g, -12.6, true); axle(g, -13.9, true);
   const tl = lam('#ff2a20', { emissive: '#ff2a20', emissiveIntensity: 0.2 }); lit.push(tl);
@@ -94,10 +102,10 @@ function makeTrailer(L: (typeof LIVERIES)[number], lit: THREE.MeshStandardMateri
 // an 18-wheeler pulled off the bridge to drive: tractor and trailer bolted straight into one ride, centered (the nose
 // sits NOSE m ahead of the hitch, the trailer's tail 15 m behind it). Only the steer axle and the trailer's tires go
 // in the wheel list: the ride code steers every wheel ahead of the middle
-const TAIL = 15.05, RIG_MID = (TAIL - NOSE) / 2, RIG_L = NOSE + TAIL;
+export const TAIL = 15.05, RIG_MID = (TAIL - NOSE) / 2, RIG_L = NOSE + TAIL;
 /** where the cab door is on a semi taken off the bridge (from the middle of the rig) */
 export const SEMI_DOOR_Z = RIG_MID + 2.45 + CAB + 0.9;
-function rigModel(tr: THREE.Object3D, tl: THREE.Object3D, L: (typeof LIVERIES)[number]): CarModel {
+export function rigModel(tr: THREE.Object3D, tl: THREE.Object3D, L: Livery): CarModel {
   const root = new THREE.Group(), wheels: THREE.Object3D[] = [], front: THREE.Object3D[] = [];
   const brake = tl.userData.tail as THREE.MeshStandardMaterial;
   for (const g of [tr, tl]) for (const c of [...g.children]) {
