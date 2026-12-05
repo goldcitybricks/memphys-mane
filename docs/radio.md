@@ -77,12 +77,6 @@ Hosts are in `src/mound/radio/stations.ts`. Each has a `placeholder` (what the g
 Jack's notes. The game shows the real name only once `confirmed: true`, so set that only after the host has said yes.
 Matt Isbell (The Blue Note) and Gill Yum (River After Dark) are in as names but still unconfirmed.
 
-## "Feels right" suggestions
-
-Each station has `moods` (zones, hours, rain, Sunday, a chase) from the table's "Where it feels right" column. When
-another station fits where you are much better than the one you're on, a line on the radio card suggests it; tap it to
-tune in. Each suggestion shows at most once every 4 minutes. Turn it off with `RADIO.nudge = false`.
-
 ## WEVL 89.9 (live)
 
 Off and hidden from the dial until WEVL gives written permission to rebroadcast their stream inside the game. Then, in
@@ -98,5 +92,5 @@ Off and hidden from the dial until WEVL gives written permission to rebroadcast 
 ## Test
 
 `npm run build && npx vite preview --port 4173`, then `node tools/mound/check-radio.mjs [shot.png]` (steps the whole
-dial, checks no unconfirmed host name shows, WEVL stays off the dial, the Beale-at-midnight suggestion, pause and
+dial, checks no unconfirmed host name shows, WEVL stays off the dial, no FEELS LIKE line, pause and
 getting out).
