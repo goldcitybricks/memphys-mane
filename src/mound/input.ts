@@ -37,7 +37,7 @@ class InputImpl {
   knobEl!: HTMLElement;
 
   attach(surface: HTMLElement) {
-    const map: Record<string, Btn> = { KeyE: 'action', Enter: 'action', KeyF: 'fire', KeyQ: 'swap', KeyB: 'board', Space: 'jump', KeyR: 'radio', KeyT: 'radioPrev', BracketRight: 'radio', BracketLeft: 'radioPrev', KeyH: 'horn', ShiftLeft: 'sprint', ShiftRight: 'sprint', Escape: 'menu', KeyP: 'menu', KeyM: 'map', KeyZ: 'lookL', KeyC: 'lookR', KeyX: 'shoulder', Tab: 'lockTog', KeyV: 'clip' };
+    const map: Record<string, Btn> = { KeyE: 'action', Enter: 'action', KeyF: 'fire', KeyQ: 'swap', KeyB: 'board', Space: 'jump', KeyR: 'radio', KeyT: 'radioPrev', BracketRight: 'radio', BracketLeft: 'radioPrev', KeyH: 'horn', ShiftLeft: 'sprint', ShiftRight: 'sprint', Escape: 'menu', KeyP: 'menu', KeyM: 'map', KeyZ: 'lookL', KeyC: 'lookR', KeyX: 'shoulder', Tab: 'lockTog', KeyV: 'clip', KeyG: 'job' };
     window.addEventListener('keydown', (e) => {
       // typing a map note: the keys are letters, not controls
       if ((e.target as HTMLElement | null)?.tagName === 'INPUT') return;
