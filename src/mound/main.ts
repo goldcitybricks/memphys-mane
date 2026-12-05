@@ -4880,6 +4880,13 @@ async function boot() {
       if (a !== null) { const q = { x: x - Math.sin(a) * 2.2, z: z - Math.cos(a) * 2.2 }; C.resolve(q, 0.6); if (clear(q.x, q.z, 0.45)) { x = q.x; z = q.z; } }
     } else { const p = { x, z }; C.resolve(p, 0.8); x = p.x; z = p.z; }
     ({ x, z } = openNear(x, z, 0.45));
+    // never left standing in a street's lanes (openNear can push it off the curb): step out to the nearest open spot off the road
+    if (realData && inLanes(realData as RealData, x, z)) {
+      search: for (let r = 1; r <= 8; r++) for (let a = 0; a < 16; a++) {
+        const px = x + Math.sin(a * Math.PI / 8) * r, pz = z + Math.cos(a * Math.PI / 8) * r;
+        if (!inLanes(realData as RealData, px, pz) && clear(px, pz, 0.45)) { x = px; z = pz; break search; }
+      }
+    }
     C.addCircle(x, z, 0.42); // solid: he grabs it from beside it, he doesn't stand in it
     const g = makeStash(); g.position.set(x, heightAt(x, z), z); g.rotation.y = (x * 7.3 + z) % 6.28; scene.add(g);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.03, 4, 20), stashRing); ring.rotation.x = Math.PI / 2; ring.position.y = 0.08; g.add(ring);
