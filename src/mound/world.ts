@@ -195,7 +195,7 @@ export function buildWorld(lowSpec: boolean, A: Assets): World {
   // ---------- houses and shops along every street (the big streets first, so their corners get the shops)
   const roadsByWidth = [...ROADS].sort((a, b) => b.w - a.w);
   const nearRoad = (rc: Rect) => ROADS.some((o) => overlaps(rc, roadRect(o, SIDEWALK + 0.5)));
-  const SHOP_NAMES = ['WINGS', 'BEAUTY SUPPLY', 'CORNER STORE', 'TAX PREP', 'PHONE REPAIR', 'FISH & CHICKEN', 'BARBER', 'SNO-BALLS', 'TAMALES', 'RECORDS', 'COFFEE', 'TACOS', 'VINTAGE', 'BIKES', 'LAUNDRY', 'SOUL FOOD', 'HOT WINGS', 'BOOKS', 'PLANTS', 'GROCERY'];
+  const SHOP_NAMES = ['WINGS', 'BEAUTY SUPPLY', 'CORNER STORE', 'TAX PREP', 'PHONE REPAIR', 'FISH & CHICKEN', 'BARBER', 'FREEZE CUPS', 'TAMALES', 'RECORDS', 'COFFEE', 'TACOS', 'VINTAGE', 'BIKES', 'LAUNDRY', 'SOUL FOOD', 'HOT WINGS', 'BOOKS', 'PLANTS', 'GROCERY'];
   const HOUSE_COLORS = ['#f4f1ea', '#e8d7a0', '#a9c8e0', '#c9dcb0', '#e8b8a8', '#d8d0e8', '#f0e0c0', '#b8d8d0', '#e0c890', '#f4f1ea', '#cfd8e0'];
   const ROOF_COLORS = ['#4a4a52', '#5a3a2e', '#3e4a5a', '#6a5a4a', '#3a3a3a', '#7a3a2a', '#4a5a3a'];
   for (const r of roadsByWidth) {

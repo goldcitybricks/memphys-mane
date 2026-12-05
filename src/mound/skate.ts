@@ -84,7 +84,7 @@ const FLIPS: Record<Dir, { name: string; pts: number; dur: number; roll: number;
   up: { name: 'MUD ISLAND FLIP', pts: 200, dur: 0.45, roll: 0, turn: 0, pitch: Math.PI * 2 },
   down: { name: 'DOUBLE DRIP', pts: 300, dur: 0.6, roll: Math.PI * 4, turn: Math.PI, pitch: 0 },
 };
-const GRABS: Record<Dir, string> = { none: 'MANE GRAB', left: 'LEMON PEPPER GRAB', right: 'BEALE ST GRAB', up: 'SMOKER GRAB', down: 'SNO-BALL GRAB' };
+const GRABS: Record<Dir, string> = { none: 'MANE GRAB', left: 'LEMON PEPPER GRAB', right: 'BEALE ST GRAB', up: 'SMOKER GRAB', down: 'FREEZE CUP GRAB' };
 const GRIND_NAMES: Record<Rail['kind'], string> = { rail: 'RAIL RIDE', ledge: 'CURB SLIDE', coping: 'COPING SCRAPE' };
 
 export interface SkateInput { x: number; y: number; ollie: boolean; flip: boolean; grab: boolean; grabPressed: boolean }
