@@ -1,5 +1,5 @@
 // Memphis Radio: get in a car, step through the whole dial (R / T), check each station's card and what it plays,
-// the "feels right" suggestion on Beale at night in the rain, pause/resume, and getting out. Optional screenshot.
+// no "feels like" suggestion line (Jack removed it), pause/resume, and getting out. Optional screenshot.
 //   npm run build && npx vite preview --port 4173 &   then   node tools/mound/check-radio.mjs [shot.png]
 import { createRequire } from 'node:module';
 const { chromium } = createRequire('/home/user/memphys-mane/package.json')('playwright');
@@ -30,16 +30,15 @@ if (seen.includes('WEVL')) bad.push('WEVL on the dial with the flag off');
 if (seen.includes('AUX')) bad.push('AUX is back on the dial');
 for (const n of ['MANE STREET RADIO', 'BLUFF CITY', 'THE BLUE NOTE', 'RADIO OFF', 'CHATHAVEN']) if (!seen.includes(n)) bad.push(`missing ${n}`);
 await key('KeyT'); await page.waitForTimeout(600); const back = await card(); console.log('T ->', back.n);
-// the suggestion: Beale Street, 1 AM, raining, sitting on Crossroads
-const nudge = await page.evaluate(async () => {
+// no suggestion line anywhere on the card, even on Beale at 1 AM in the rain on another station
+const extra = await page.evaluate(() => {
   const R = window.__mound.radio;
   let i = 0; while (R.station.id !== 'crossroads' && i++ < 20) R.next();
-  R.nudgeT = 0; R.step(0.1, { zone: 'BEALE STREET', hour: 1, rain: true, heat: 0, afterHeat: false });
-  // main.ts steps it each frame with the real world, so check right away
-  const x = document.querySelector('#radio .rx'); return { shown: getComputedStyle(x).display !== 'none', text: x.textContent };
+  R.step(0.1, { zone: 'BEALE STREET', hour: 1, rain: true, heat: 0, afterHeat: false });
+  return { rx: !!document.querySelector('#radio .rx'), text: document.getElementById('radio').textContent };
 });
-console.log('nudge:', nudge);
-if (!nudge.shown || !/RIVER AFTER DARK/.test(nudge.text)) bad.push('no River After Dark suggestion on Beale at 1 AM');
+console.log('card:', extra.text);
+if (extra.rx || /FEELS LIKE/.test(extra.text)) bad.push('the FEELS LIKE suggestion is back on the radio card');
 if (shot) { await page.waitForTimeout(100); await page.screenshot({ path: shot }); }
 await page.evaluate(() => document.getElementById('mapwrap').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
 await page.waitForTimeout(300);

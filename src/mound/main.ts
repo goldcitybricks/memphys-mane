@@ -10,8 +10,8 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { buildWorld, MAP_SCALE, setMapScale } from './world';
 import { footprint, pushOutBox, RealTraffic } from './realtraffic';
 import { WetLook } from './wetlook';
-import { dropFrame, liftFrame, slopeAt, loadTerrain, surfaceY, groundY, railGround, railDug, decksAt, standY as terrainStand, curbY } from './terrain';
-import { bridgeKeep, bridgeOpen, nearBridge, onDeck, toSU, PW, deckY, DX, DZ, STOP } from './bridge';
+import { dropFrame, liftFrame, slopeAt, loadTerrain, surfaceY, groundY, railGround, railDug, decksAt, standY as terrainStand, curbY, roofed } from './terrain';
+import { bridgeKeep, bridgeOpen, bridgeStrike, nearBridge, onDeck, toSU, PW, deckY, DX, DZ, QX, QZ, STOP } from './bridge';
 import { LM_FOG, VIEW_FAR, viewK, viewReach } from './farview';
 import { SEMI_DOOR_Z, type BridgeRide } from './bridgetraffic';
 import { Trains } from './trains';
@@ -618,7 +618,7 @@ async function boot() {
     // run the world forward at 60 steps a second without drawing (each step calls back, for traces)
     ff: (sec: number, each?: (t: number) => void, dtOf: (i: number) => number = () => 1 / 60) => { const real = performance.now.bind(performance); let t0 = real(); performance.now = () => t0; try { for (let t = 0, i = 0; t < sec; i++) { const h = dtOf(i); t += h; t0 += h * 1000; Input.poll(); step(h, t0); each?.(t); } } finally { performance.now = real; } },
     // bridge tests (tools/mound/check-bridge.mjs): the input, the bridge's line, and streaming the chunks without the loop
-    input: Input, bridge: { toSU, PW, deckY, DX, DZ, STOP }, stream: (x: number, z: number) => realWorld?.stream(x, z),
+    input: Input, bridge: { toSU, PW, deckY, DX, DZ, STOP }, stream: (x: number, z: number) => realWorld?.stream(x, z, heliAlt() > 25),
     // what a draw does to the heights (everything that moves set on its deck or the ground), without the draw
     settle: () => { liftFrame(scene, camera, mode === 'car' ? cur.model.root : mane.root, liftSkip); dropFrame(camera); },
     knock: () => { const q = traffic.peds.filter((p) => p.rig.root.visible).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z))[0]; if (!q) return null; q.x = P.x + Math.sin(P.yaw) * 1.3; q.z = P.z + Math.cos(P.yaw) * 1.3; traffic.knock(q, P.x, P.z); return q; },
@@ -816,7 +816,7 @@ async function boot() {
     : 'WASD MOVE AND DRIVE · E GET IN ANY CAR, TALK · CLICK OR F FIRE (AT THE MOUSE) · HOLD RIGHT MOUSE TO AIM AND LOCK ON (WHEEL OR FLICK FOR THE NEXT TARGET, TAB LOCK OFF/ON, X SWAP SHOULDER) · Q SWAP BLASTER · B SKATEBOARD · SPACE JUMP/OLLIE/HANDBRAKE · ON THE BOARD: F FLIP, HOLD Q GRAB (Q ON THE GROUND = MANUAL), A/D IN THE AIR SPIN · CAR IN THE AIR: A/D SPIN, W/S FLIP, SPACE + A/D ROLL, LAND WHEELS DOWN · SHIFT RUN · R / T RADIO NEXT / PREVIOUS STATION · H HORN · RIGHT-DRAG TO LOOK (LEFT-DRAG IN A CAR) · M MAP · ESC PAUSE · SOAK TOO MANY PEOPLE AND THE PATROL COMES: LOSE THEM AT A CAR WASH OR A FRESH FIT RACK';
   $('menuHelp').textContent = help; // the controls live in the pause menu; the start screen is just the art + PLAY
   // phones and Bluetooth controllers (a TV has no keyboard: a remote's OK button is the tap browsers want before sound plays)
-  Pads.init(); Pads.note = (big, small = '') => toast(big, small, 2600); Pads.mode = () => mode;
+  Pads.init(); Pads.note = (big, small = '') => toast(big, small, 2600); Pads.mode = () => (mode === 'car' && isHeli(cur) ? 'heli' : mode);
   $('padHelp').textContent = PAD_HELP;
   window.addEventListener('keydown', () => Sound.unlock());
 
@@ -932,7 +932,7 @@ async function boot() {
     if (!paused) faceStep(devFreeze ? 0 : dt * timeScale);
     clipStep(now);
     peopleDt = paused ? 0 : dt * timeScale;
-    realWorld?.stream(camera.position.x, camera.position.z);
+    realWorld?.stream(camera.position.x, camera.position.z, heliAlt() > 25);
     // the clip review covers the screen: no need to draw the city behind it (and it frees the phone to make the video)
     if (!clipUI.open) render(now);
     // on a struggling phone, drop the resolution a notch once
@@ -1314,6 +1314,7 @@ async function boot() {
     bumperStep(dt); panelStep(dt); backStep(dt, performance.now());
     loopStep(dt);
     aircraftStep(dt, now);
+    heliPadStep(dt);
 
     const actor = actorPos();
     // Rib Run: step (or drive) into the red ring to start; you have to leave it before it'll start again
@@ -1427,10 +1428,11 @@ async function boot() {
     // in a ride the buttons say what they do there: the stick reads DRIVE / REVERSE, Action is EXIT, Jump the handbrake
     const boat = mode === 'car' && isBoat(cur.model.style.kind);
     document.body.classList.toggle('driving', mode === 'car');
-    if (mode === 'car' && $('stick').dataset.boat !== String(boat)) { $('stick').dataset.boat = String(boat); $('stick').querySelector('.up')!.textContent = boat ? '▲ AHEAD' : '▲ DRIVE'; $('stick').querySelector('.dn')!.textContent = boat ? 'ASTERN ▼' : 'REVERSE ▼'; }
+    const ride = boat ? 'boat' : mode === 'car' && isHeli(cur) ? 'heli' : 'car';
+    if (mode === 'car' && $('stick').dataset.boat !== ride) { $('stick').dataset.boat = ride; $('stick').querySelector('.up')!.textContent = ride === 'boat' ? '▲ AHEAD' : ride === 'heli' ? '▲ TILT AHEAD' : '▲ DRIVE'; $('stick').querySelector('.dn')!.textContent = ride === 'boat' ? 'ASTERN ▼' : ride === 'heli' ? 'BACK ▼' : 'REVERSE ▼'; }
     $('bAction').textContent = prompt ? (prompt.startsWith('ASK') ? 'RIDE' : prompt.startsWith('HAIL') ? 'HAIL' : prompt.split(' ').slice(0, 2).join(' ')) : mode === 'car' ? 'EXIT' : 'TALK';
-    $('bJump').textContent = mode === 'car' ? 'HAND BRAKE' : mode === 'board' ? 'OLLIE' : 'JUMP';
-    $('bSprint').textContent = mode === 'car' ? (cur.lights ? 'SIREN' : 'HORN') : 'RUN';
+    $('bJump').textContent = ride === 'heli' ? 'CLIMB' : mode === 'car' ? 'HAND BRAKE' : mode === 'board' ? 'OLLIE' : 'JUMP';
+    $('bSprint').textContent = ride === 'heli' ? 'DESCEND' : mode === 'car' ? (cur.lights ? 'SIREN' : 'HORN') : 'RUN';
     $('bRadio').style.display = $('bRadioPrev').style.display = mode === 'car' ? 'flex' : 'none';
     $('bLookL').style.display = $('bLookR').style.display = mode === 'car' && isTouch && !isTwo(cur.model.style.kind) ? 'flex' : 'none';
     const low = mode === 'car' && !!cur.hy;
@@ -1444,7 +1446,7 @@ async function boot() {
     $('bBoard').style.display = mode === 'car' ? 'none' : 'flex';
     $('bBoard').textContent = mode === 'board' ? 'WALK' : 'BOARD';
     $('wIcon').style.opacity = mode === 'foot' ? '1' : '0.5';
-    if (mode === 'car' && Input.isDown('sprint')) { Input.release('sprint'); Input.press('horn'); }
+    if (mode === 'car' && !isHeli(cur) && Input.isDown('sprint')) { Input.release('sprint'); Input.press('horn'); }
     runMarker.rotation.y += dt; dropBeam.rotation.y -= dt; jamMarker.rotation.y += dt;
 
     camera_(dt);
@@ -1571,7 +1573,7 @@ async function boot() {
   }
   // ---------- day, night and weather: one real second is one minute on the clock
   type Weather = 'clear' | 'cloudy' | 'rain';
-  let weather: Weather = 'clear', weatherT = 150 + Math.random() * 120, rainK = 0, cloudK = 0, wet = 0, nightK = 0, lookKey = '', vistaK = 0, farK = 0;
+  let weather: Weather = 'clear', weatherT = 150 + Math.random() * 120, rainK = 0, cloudK = 0, wet = 0, nightK = 0, lookKey = '', vistaK = 0, farK = 0, airK = 0;
   const smooth = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const C_SUN = new THREE.Color('#fff2dc'), C_DUSK = new THREE.Color('#ff8a48'), C_MOON = new THREE.Color('#7f98d8');
   const F_NIGHT2 = new THREE.Color('#2a2a36'); // the haze over a lit city: not black
@@ -1684,6 +1686,9 @@ async function boot() {
     tmpC.lerp(F_RAIN.clone().multiplyScalar(0.2 + 0.8 * day), rainK * 0.7);
     fog.color.copy(tmpC);
     fog.far = FOG * (1 - rainK * 0.45); fog.near = FOG * 0.3 * (1 - rainK * 0.6);
+    // up in the Skymane the haze pulls back some: as far as the city is built around you (real.ts streams that ring)
+    airK += (Math.max(0, Math.min(1, (heliAlt() - 20) / 40)) - airK) * Math.min(1, dt * 0.7);
+    if (airK > 0.01) { const AF = (lowSpec ? 330 : 640) * (1 - rainK * 0.45); fog.far += (AF - fog.far) * airK; fog.near += (AF * 0.35 - fog.near) * airK; }
     if (show) showStep(h);
     // up on the I-40 bridge the haze pulls back: the Pyramid, the skyline and Arkansas across the river
     if (REAL && world.setVista) {
@@ -2437,6 +2442,7 @@ async function boot() {
       hosed: (ux, uz, k) => {
         const dx = a.x - ux, dz = a.z - uz, d = Math.hypot(dx, dz) || 1;
         const nx = dx / d, nz = dz / d;
+        if (heliAlt() > 4) return; // the hose doesn't reach the Skymane
         hosed.k += k;
         if (mode === 'car') { cur.x += nx * k * 5; cur.z += nz * k * 5; cur.v *= 1 - Math.min(0.5, k * 0.9); }
         else if (mode === 'board') { sk.x += nx * k * 6; sk.z += nz * k * 6; sk.v *= 1 - Math.min(0.5, k); }
@@ -2445,7 +2451,7 @@ async function boot() {
       sfx: (n, vol, rate) => Sound.sfx(n, vol, rate),
     });
     if (hosed.k > 0 && now > hosed.said) { hosed.said = now + 6000; toast('HOSED DOWN!', 'THE HOSE PUSHES YOU AROUND. KEEP MOVING!', 1300); hyd = Math.min(100, hyd + 4); }
-    if (res === 'caught') startBust();
+    if (res === 'caught' && heliAlt() < 3) startBust(); // up in the Skymane they can only wait for you to land
     // siren: louder the closer the nearest moving unit is
     let near = Infinity;
     for (const u of heat.units) if (!u.parked && !u.leave) near = Math.min(near, Math.hypot(u.x - a.x, u.z - a.z));
@@ -3216,6 +3222,7 @@ async function boot() {
     'gate-shuttle': 'HONK TO PICK UP A GROUP FOR THE FAIRGROUNDS', 'freezer-bell': 'STOP AND HONK TO RING THE CHIME',
     'pocket-circuit-van': 'STOP AND HONK TO SEND OUT THE RC CAR', fieldhopper: 'FULL THROTTLE DOWN A LONG STRAIGHT STREET TO TAKE OFF',
     'main-line-trolley': 'SIT BACK. IT DRIVES ITSELF. GET OFF WHEN IT STOPS',
+    skymane: 'SPACE, X OR CLIMB GOES UP · SHIFT, SQUARE OR DESCEND COMES DOWN · THE STICK TILTS AND TURNS',
   };
   const FAIR = REAL ? { x: 1900, z: 850 } : { x: -40, z: 130 };
   // a car with a name tag over it while it sits where it was put
@@ -3229,6 +3236,174 @@ async function boot() {
   tagVeh(placeNear('pocket-circuit-van', HOME, 80, 360, 6), 'POCKET CIRCUIT VAN · RC CAR', '#d8b8ff', 3.2);
   tagVeh(placeNear('fieldhopper', FAIR, 10, 300, 7), 'FIELDHOPPER · TAKE OFF DOWN THE STREET', '#ffe9a0', 3.4);
   if (save.meterKing) tagVeh(placeNear('meter-king', HOME, 10, 200), 'METER KING · YOURS', '#f5c542');
+
+  // ---------- the Skymane: the MEMPHYS Water helicopter on its pad on Mud Island (Jack, 5 Dec 2026). Get in like any
+  // ride; it spools up for a couple of seconds, then Space / X / CLIMB lifts it, Shift / Square / DESCEND brings it
+  // down, the stick tilts it forward and back and turns it. Buildings, the bridge's steel and a hard landing hurt it;
+  // a wreck falls, the river swallows it. Whatever happens to it, a fresh one is back on the pad once you're away.
+  // Its height is its own (absolute, not riding the ground's lift each draw): `base` is the ground or deck it's over
+  const heli = { v: null as Veh | null, pad: null as { x: number; z: number; yaw: number } | null, rpm: 0, base: 0, gone: 0, sunk: false, said: 0 };
+  const isHeli = (v: Veh) => v === heli.v;
+  const heliAlt = () => (mode === 'car' && heli.v && cur === heli.v && cur.air ? cur.y : 0);
+  {
+    const want = REAL ? { x: -5210, z: -2490 } : { x: -40, z: 160 };
+    const wet = (x: number, z: number) => !!world.waterAt?.(x, z);
+    const ok = (x: number, z: number) => {
+      if (!C.free(x - 11, z - 11, x + 11, z + 11)) return false;
+      for (let a = 0; a < 8; a++) { const px = x + Math.sin(a * Math.PI / 4) * 14, pz = z + Math.cos(a * Math.PI / 4) * 14; if (wet(px, pz) || (REAL && realData && inLanes(realData as RealData, px, pz))) return false; }
+      return !wet(x, z) && !(REAL && (nearBridge(x, z) || roofed(x, z))) && !(REAL && realData && inLanes(realData as RealData, x, z));
+    };
+    let spot: { x: number; z: number } | null = null;
+    for (let r = 0; r <= 300 && !spot; r += 6) for (let a = 0, n = r ? Math.ceil(r / 3) : 1; a < n && !spot; a++) { const x = want.x + Math.sin(a / n * Math.PI * 2) * r, z = want.z + Math.cos(a / n * Math.PI * 2) * r; if (ok(x, z)) spot = { x, z }; }
+    if (spot) {
+      const yaw = REAL ? Math.PI * 0.5 : 0; // nose toward downtown across the harbor
+      heli.pad = { ...spot, yaw };
+      // the pad: a concrete disc, a yellow ring, the H, MEMPHYS WATER under it, green lights around the edge, a windsock
+      const cv = document.createElement('canvas'); cv.width = cv.height = 256; const g = cv.getContext('2d')!;
+      g.fillStyle = '#8e8c88'; g.fillRect(0, 0, 256, 256);
+      g.strokeStyle = '#f5c542'; g.lineWidth = 12; g.beginPath(); g.arc(128, 128, 104, 0, Math.PI * 2); g.stroke();
+      g.strokeStyle = '#f4f4f6'; g.lineWidth = 4; g.beginPath(); g.arc(128, 128, 118, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = '#f4f4f6'; g.fillRect(84, 66, 22, 112); g.fillRect(150, 66, 22, 112); g.fillRect(106, 112, 44, 20);
+      g.fillStyle = '#1f56c0'; g.font = '900 20px Arial Black, Arial, sans-serif'; g.textAlign = 'center'; g.fillText('MEMPHYS WATER', 128, 206);
+      const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 4;
+      const pad = new THREE.Group();
+      const slab = new THREE.Mesh(new THREE.CylinderGeometry(9.4, 9.6, 0.16, 40), new THREE.MeshStandardMaterial({ color: '#7e7c78', roughness: 0.9 })); slab.position.y = 0.06; slab.receiveShadow = true; pad.add(slab);
+      const top = new THREE.Mesh(new THREE.CircleGeometry(9.0, 40).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: tx, roughness: 0.85 })); top.position.y = 0.145; top.rotation.y = -yaw; top.receiveShadow = true; pad.add(top);
+      const lamp = new THREE.MeshBasicMaterial({ color: '#6aff8a', toneMapped: false }), lg = new THREE.BoxGeometry(0.22, 0.14, 0.22);
+      const lights = new THREE.InstancedMesh(lg, lamp, 12);
+      for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; lights.setMatrixAt(i, new THREE.Matrix4().makeTranslation(Math.sin(a) * 9.75, 0.1, Math.cos(a) * 9.75)); }
+      pad.add(lights);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 4.2, 6), new THREE.MeshStandardMaterial({ color: '#c8ccd4', metalness: 0.6 })); pole.position.set(12.5, 2.1, 6); pad.add(pole);
+      const sock = new THREE.Mesh(new THREE.ConeGeometry(0.4, 2.0, 10, 1, true).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#ff6a1a', roughness: 0.8, side: THREE.DoubleSide })); sock.position.set(13.5, 3.9, 6); sock.rotation.y = 0.6; pad.add(sock);
+      pad.position.set(spot.x, 0, spot.z); pad.rotation.y = yaw; scene.add(pad);
+      C.addCircle(spot.x + Math.cos(yaw) * 12.5 + Math.sin(yaw) * 6, spot.z - Math.sin(yaw) * 12.5 + Math.cos(yaw) * 6, 0.15);
+      heli.v = tagVeh(rosterVeh('skymane', spot.x, spot.z, yaw), 'SKYMANE · MEMPHYS WATER HELICOPTER', '#9fd4ff', 6.2);
+      if (heli.v) { const ud = heli.v.model.root.userData; delete ud.tilt; ud.abs = true; heli.base = surfaceY(spot.x, spot.z); }
+    }
+  }
+  // what it's over: the ground (with its raised floors and stunt ramps), or a bridge deck under it
+  function heliFloor(x: number, z: number, A: number) {
+    const sY = surfaceY(x, z);
+    let f = sY + groundAt(x, z);
+    for (const d of decksAt(x, z)) if (d <= A + 0.6 && d > f) f = d;
+    return { sY, f };
+  }
+  function heliStep(car: Veh, dt: number) {
+    const ud = car.model.root.userData, alive = !car.dead && !heli.sunk;
+    ud.hitCool = Math.max(0, (ud.hitCool ?? 0) - dt);
+    heli.rpm = Math.max(0, Math.min(1, heli.rpm + (alive ? dt / 2.2 : -dt / 3)));
+    const spun = heli.rpm > 0.92;
+    const up = alive && (Input.isDown('jump') || Input.isDown('brake') || Input.isDown('up'));
+    const dn = Input.isDown('sprint') || Input.isDown('down');
+    if (alive && !spun && (up || Math.abs(Input.y) > 0.3) && performance.now() - heli.said > 4000) { heli.said = performance.now(); toast('SPOOLING UP', 'GIVE THE ROTOR A SECOND', 1200); }
+    let A = heli.base + car.y;
+    const { sY, f: floor0 } = heliFloor(car.x, car.z, A);
+    const grounded = A <= floor0 + 0.02 && car.vy <= 0.01;
+    // the stick: forward tips the nose down and it picks up speed, back slows it and backs it up; left/right turns
+    const fwd = alive && spun && !grounded ? Input.y : 0, turn = alive && spun ? Input.x : 0;
+    const vWant = fwd >= 0 ? fwd * 36 : fwd * 11;
+    car.v += (vWant - car.v) * Math.min(1, dt * (grounded ? 5 : Math.abs(vWant) > Math.abs(car.v) ? 0.8 : 1.2));
+    car.lat *= Math.exp(-dt * 1.8);
+    if (!grounded || up) car.yaw -= turn * (1.5 - Math.min(0.65, Math.abs(car.v) / 50)) * dt;
+    // up and down: holds its height with neither; a wreck drops like a stone, spinning
+    // coming down it flares over the last few meters by itself, so DESCEND held all the way is a soft touchdown
+    if (alive) car.vy += ((!spun ? -3 : up ? 8.5 : dn ? Math.max(-7, -(1.2 + (A - floor0) * 1.2)) : 0) - car.vy) * Math.min(1, dt * (up || dn ? 2.4 : 3.6));
+    else { car.vy -= 14 * dt; car.yaw += dt * 3.2; }
+    if (A - sY > 120) car.vy = Math.min(car.vy, 0); // the ceiling: the city's haze closes in up there
+    // move
+    car.x += (Math.sin(car.yaw) * car.v + Math.cos(car.yaw) * car.lat) * dt;
+    car.z += (Math.cos(car.yaw) * car.v - Math.sin(car.yaw) * car.lat) * dt;
+    clampMap(car);
+    A += car.vy * dt;
+    const { f: floor } = heliFloor(car.x, car.z, A);
+    // hits: the rotor against walls (the disc is ~5 m across each way), the bridge's steel
+    if (A > floor + 0.4) {
+      const p = { x: car.x, z: car.z }, yRel = A - surfaceY(car.x, car.z);
+      const wall = C.resolve(p, 4.4, yRel + 0.3, true);
+      const u = REAL ? bridgeStrike(car.x, car.z, A + 1.6, 3.8) : 0;
+      if (wall.hit || u) {
+        if (u) { car.x += QX * u * 1.2; car.z += QZ * u * 1.2; car.vy = Math.min(car.vy, -1.5); }
+        else { car.x = p.x; car.z = p.z; }
+        const hard = Math.abs(car.v) + Math.abs(car.vy) * 0.5;
+        if (!(ud.hitCool > 0)) {
+          ud.hitCool = 0.4;
+          Sound.sfx('crash', Math.min(1, 0.35 + hard / 30)); shake = Math.min(1, 0.3 + hard / 20);
+          if (alive) {
+            damage(car, hard > 10 ? 30 + hard * 3 : 5 + hard * 2);
+            if (!car.dead) toast(hard > 10 ? 'ROTOR STRIKE!' : 'SCRAPED IT', hard > 10 ? 'ONE MORE LIKE THAT AND SHE\'S COMING DOWN' : 'GIVE THE BUILDINGS SOME ROOM', 1400);
+            else toast('GOING DOWN!', 'THE SKYMANE IS FINISHED. HOLD ON, MANE!', 2000);
+          }
+        }
+        car.v *= -0.35; car.lat = 0;
+      }
+    }
+    // down: the river swallows it; a wreck blows; too fast is a hard landing; easy is a touchdown
+    if (A <= floor) {
+      const water = REAL && !!world.waterAt?.(car.x, car.z) && floor <= sY + 0.3;
+      if (!grounded) {
+        const drop = -car.vy, slide = Math.abs(car.v);
+        if (water) { heliDitch(car); return; }
+        if (!alive) { car.y = 0; heli.base = floor; blow(car); return; }
+        if (drop > 9 || slide > 16) { Sound.sfx('crash', 0.9); shake = 1; damage(car, 20 + drop * 4 + slide * 1.6); if (!car.dead) toast('HARD LANDING', 'THE SKIDS ARE BENT. EASY ON THE WAY DOWN', 1800); }
+        else if (drop > 5 || slide > 9) { Sound.sfx('land', 0.7); shake = 0.4; damage(car, 8, true); toast('BUMPY LANDING', 'SLOWER NEXT TIME', 1400); }
+        else if (car.airT > 3) { Sound.sfx('land', 0.5); toast('TOUCHDOWN', `${Math.round(car.airT)} S IN THE AIR. SMOOTH.`, 1600); }
+      } else if (water) { heliDitch(car); return; }
+      A = floor; car.vy = Math.max(0, car.vy); car.air = false; car.airT = 0;
+      if (car.dead) { car.v = 0; }
+      flying.delete(car);
+    } else {
+      car.air = A > floor + 0.25;
+      if (car.air) { car.airT += dt; flying.add(car); }
+    }
+    // the body: nose down going forward, banked into a turn, a little wobble in a hover
+    const t = performance.now() / 1000;
+    car.pitch += ((car.air ? (car.v / 36) * 0.26 - Math.max(0, car.vy) * 0.008 + Math.sin(t * 1.3) * 0.012 : 0) - car.pitch) * Math.min(1, dt * 3);
+    car.roll += ((car.air ? turn * (0.1 + Math.min(0.25, Math.abs(car.v) / 36 * 0.25)) + Math.sin(t * 1.7) * 0.012 : 0) - car.roll) * Math.min(1, dt * 3);
+    heli.base = car.air ? sY : floor; car.y = A - heli.base;
+    Sound.engine(alive, 0.3 + heli.rpm * 0.35 + Math.min(1, Math.abs(car.v) / 36) * 0.3, up ? 1 : dn ? 0.15 : 0.45);
+    $('mph').textContent = String(Math.round(Math.abs(car.v) * 2.237));
+    const unit = $('speedo').querySelector('small'); if (unit) unit.textContent = `MPH · ${Math.round((A - sY) * 3.281)} FT`;
+  }
+  // into the river: Mane's out and swimming, the Skymane goes under
+  function heliDitch(car: Veh) {
+    heli.sunk = true; heli.gone = 0; flying.delete(car); car.air = false; car.v = 0; car.vy = 0;
+    car.y = 0; heli.base = surfaceY(car.x, car.z);
+    Sound.sfx('splash', 1, 0.6); Sound.sfx('crash', 0.5, 0.7); shake = 0.7;
+    water.splashAt(car.x, 0.4, car.z, 30);
+    exitCar();
+    toast('DITCHED IN THE RIVER!', 'SWIM FOR THE BANK, MANE. A FRESH SKYMANE WILL BE BACK ON THE PAD.', 2800);
+  }
+  // every frame: the rotor winds down when nobody's flying it, a wreck settles, it sinks, it comes back to the pad
+  function heliPadStep(dt: number) {
+    const v = heli.v, pd = heli.pad; if (!v || !pd) return;
+    const root = v.model.root, ud = root.userData, mine = mode === 'car' && cur === v;
+    if (!mine) {
+      heli.rpm = Math.max(0, heli.rpm - dt / 4);
+      flying.delete(v);
+      if (heli.sunk) { v.y -= dt * 1.2; v.pitch += dt * 0.15; if (v.y < -6) root.visible = false; }
+      else if (v.y > 0) { v.vy -= 14 * dt; v.y = Math.max(0, v.y + v.vy * dt); if (v.y === 0) { v.vy = 0; if (v.dead && !burnt.has(v)) blow(v); } } // left up there: it comes down
+      const $u = $('speedo').querySelector('small'); if ($u && $u.textContent !== 'MPH') $u.textContent = 'MPH';
+      // back to the pad, once Mane is well away from the wreck (or it's under the river) and the pad's out of sight
+      const away = Math.hypot(v.x - pd.x, v.z - pd.z) > 12 || v.dead || heli.sunk;
+      if (away) {
+        heli.gone += dt;
+        const a = actorPos(), dW = Math.hypot(a.x - v.x, a.z - v.z), dP = Math.hypot(a.x - pd.x, a.z - pd.z);
+        if (heli.gone > 6 && (dW > 60 || !root.visible) && (dP > 90 || heli.gone > 30) && dP > 14) {
+          repair(v); heli.sunk = false; heli.gone = 0; root.visible = true; ud.hopY = 0;
+          v.x = pd.x; v.z = pd.z; v.yaw = pd.yaw; v.y = 0; v.v = 0; v.vy = 0; v.lat = 0; v.air = false; v.pitch = 0; v.roll = 0;
+          heli.base = surfaceY(pd.x, pd.z);
+          if (!tagged.some((g) => g.v === v)) tagVeh(v, 'SKYMANE · MEMPHYS WATER HELICOPTER', '#9fd4ff', 6.2);
+        }
+      } else heli.gone = 0;
+    }
+    // the rotor, the tail fan, the blur, the beacon; and its height is its own (no lift from the ground's draw)
+    (ud.rotor as THREE.Object3D).rotation.y += dt * heli.rpm * 32;
+    (ud.tail as THREE.Object3D).rotation.x += dt * heli.rpm * 48;
+    const disc = ud.disc as THREE.Mesh; disc.visible = heli.rpm > 0.35; (disc.material as THREE.MeshBasicMaterial).opacity = Math.max(0, heli.rpm - 0.35) * 0.32;
+    (ud.beacon as THREE.MeshBasicMaterial).color.set(heli.rpm > 0.05 && Math.floor(performance.now() / 500) % 2 ? '#ff2a2a' : '#3a0808');
+    root.position.y = heli.base + v.y + ((ud.hopY as number | undefined) ?? 0);
+    ud.standY = heli.base;
+  }
 
   // people walking somewhere (to a cab door, to the ice-cream window), then gone
   const walkers: { rig: Rig; x: number; z: number; t: number; done: () => void }[] = [];
@@ -5161,7 +5336,7 @@ async function boot() {
   // ---------- cars: Big Blue, parked cars, or anybody's (they hand you the keys)
   function nearestCar(): { c: Veh | Car; d: number } | null {
     let best: { c: Veh | Car; d: number } | null = null;
-    for (const v of vehicles) { if (back?.st === 'flee' && back.v === v) continue; const d = Math.hypot(P.x - v.x, P.z - v.z); if (d < 3.8 && (!best || d < best.d)) best = { c: v, d }; }
+    for (const v of vehicles) { if (back?.st === 'flee' && back.v === v) continue; if (v === heli.v && (heli.sunk || v.y > 1)) continue; const d = Math.hypot(P.x - v.x, P.z - v.z); if (d < 3.8 && (!best || d < best.d)) best = { c: v, d }; }
     for (const c of traffic.cars) { const d = Math.hypot(P.x - c.x, P.z - c.z); if (d < 3.8 && (!best || d < best.d)) best = { c, d }; }
     return best;
   }
@@ -5769,6 +5944,7 @@ async function boot() {
     const brakeK = spec?.h.brake ?? 1, loose = spec?.h.loose ?? 0;
     if (car === trolley) { Sound.squeal(0); return; }
     if (spec?.id === 'fieldhopper' && flyPlane(car, dt)) { Sound.squeal(0); return; }
+    if (isHeli(car)) { heliStep(car, dt); Sound.squeal(0); return; }
     const tiny = spec?.id === 'pocket-runner';
     const two = isTwo(car.model.style.kind), boat = isBoat(car.model.style.kind);
     // damage: a smoking engine is slower, a flat pulls to one side, a dead engine doesn't go at all
@@ -6775,7 +6951,7 @@ async function boot() {
   requestAnimationFrame((t) => { last = t; frame(t); });
   // a hook for testing
   (window as unknown as { __mound: unknown }).__mound = {
-    P, get car() { return cur; }, run, jam, get explore() { return explore; }, sk, vehicles, traffic, ammo, picks, save, get carried() { return carried; }, get wpn() { return wpn; }, get hyd() { return hyd; }, set hyd(v: number) { hyd = v; }, get wheelOpen() { return wheelOpen; }, get mode() { return mode; },
+    P, get car() { return cur; }, heli, run, jam, get explore() { return explore; }, sk, vehicles, traffic, ammo, picks, save, get carried() { return carried; }, get wpn() { return wpn; }, get hyd() { return hyd; }, set hyd(v: number) { hyd = v; }, get wheelOpen() { return wheelOpen; }, get mode() { return mode; },
     give: (b: number) => { if (!carried.includes(b)) carried.push(b); ammo[b] = BLASTERS[b].max; equip(b, false); }, get thrown() { return thrown.length; }, get dropped() { return dropped.length; }, get scope() { return scope; }, get lock() { return lockOn; },
     enterCar: () => enterCar(blue), radio, enterVeh: (v: Veh) => enterCar(v), exitCar, startRun, startJam, boardOn, boardOff, takeRide, camera, renderer, scene,
     setCam: (y: number, p: number) => { camYaw = y; camPitch = p; },

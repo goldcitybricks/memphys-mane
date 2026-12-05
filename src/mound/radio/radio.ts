@@ -8,7 +8,7 @@
 // volume like the rest; if the host doesn't allow that, the song plays on a plain second element instead (`bare`).
 import { Sound } from '../sound';
 import { BIBLE } from '../brands';
-import { RADIO, dial, hostName, type Mood, type Station } from './stations';
+import { RADIO, dial, hostName, type Station } from './stations';
 
 declare const __BUILD__: string;
 
@@ -24,7 +24,7 @@ export interface Manifest { songs?: Item[]; ids?: Item[]; drops?: Item[]; ads?: 
 type Kind = 'song' | 'id' | 'drop' | 'ad' | 'talk';
 interface Seg { kind: Kind; item: Item; url: string; bare?: boolean }
 
-// what the world is doing, for tags and the "feels right" suggestion (main.ts fills it each frame)
+// what the world is doing, for tags (main.ts fills it each frame)
 export interface RadioWorld { zone: string; hour: number; rain: boolean; heat: number; afterHeat: boolean }
 
 const shuffle = <T>(a: T[]) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -43,10 +43,6 @@ function holds(tags: string[] | undefined, w: RadioWorld) {
     if (!ok) return false;
   }
   return true;
-}
-function moodHolds(m: Mood, w: RadioWorld) {
-  return (!m.zones || m.zones.includes(w.zone)) && (!m.hours || inHours(w.hour, m.hours)) && (m.rain === undefined || m.rain === w.rain)
-    && (!m.sunday || isSunday()) && (m.minHeat === undefined || w.heat >= m.minHeat) && (!m.afterHeat || w.afterHeat);
 }
 
 // the brand bible's radio spots, as placeholder ads until recorded ones come in
@@ -75,8 +71,7 @@ export class Radio {
   private on = false; // in a car with the radio playing
   private held = false; // paused by the menu
   private world: RadioWorld = { zone: '', hour: 12, rain: false, heat: 0, afterHeat: false };
-  private nudgeT = 0; private nudged = new Map<string, number>(); private suggest: Station | null = null;
-  private hideT = 0; private nudgeUntil = 0;
+  private hideT = 0;
   private card: HTMLElement;
   private q = (c: string) => this.card.querySelector(c) as HTMLElement;
 
@@ -90,9 +85,7 @@ export class Radio {
     this.bare.addEventListener('ended', () => this.advance());
     this.bare.addEventListener('error', () => this.failed(true));
     this.card = card;
-    card.innerHTML = '<div class="rf"></div><div class="rn"></div><div class="rh"></div><div class="rt"></div><div class="rx"></div>';
-    // tap the suggestion to tune to it
-    this.q('.rx').addEventListener('click', (e) => { e.stopPropagation(); if (this.suggest) this.tune(dial().indexOf(this.suggest)); });
+    card.innerHTML = '<div class="rf"></div><div class="rn"></div><div class="rh"></div><div class="rt"></div>';
     // iPhones only let the page speak after a tap: say nothing on the first one so the placeholder voice works later
     const wake = () => { try { if (window.speechSynthesis && RADIO.placeholderVoice) speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch { /* no voice */ } window.removeEventListener('pointerdown', wake); };
     window.addEventListener('pointerdown', wake);
@@ -113,7 +106,6 @@ export class Radio {
     const d = dial();
     this.idx = (i + d.length) % d.length;
     Sound.sfx('radio', 0.4);
-    this.suggest = null;
     if (this.on) this.startStation();
     this.show(4200);
   }
@@ -150,33 +142,6 @@ export class Radio {
     this.world = w;
     this.level();
     if (this.speaking && (Sound.muted || Sound.radioVol <= 0)) { speechSynthesis.cancel(); this.speaking = false; }
-    if (!this.on || this.held) return;
-    this.nudgeT -= dt;
-    if (RADIO.nudge && this.nudgeT <= 0) { this.nudgeT = 2; this.nudgeCheck(); }
-  }
-
-  // ---------- the "feels right" suggestion
-  private score(s: Station): [number, string] {
-    let best = 0, label = '';
-    for (const m of s.moods) if (m.weight > best && moodHolds(m, this.world)) { best = m.weight; label = m.label; }
-    return [best, label];
-  }
-  private nudgeCheck() {
-    const st = this.station;
-    if (st.kind === 'off') return; // you chose silence
-    const [mine] = this.score(st);
-    let top: Station | null = null, ts = 0, tl = '';
-    for (const s of dial()) { if (s === st) continue; const [v, l] = this.score(s); if (v > ts) { top = s; ts = v; tl = l; } }
-    if (!top || ts < 3 || ts <= mine) return;
-    const key = `${top.id}|${tl}`, now = performance.now();
-    if (now - (this.nudged.get(key) ?? -1e9) < 240000) return;
-    this.nudged.set(key, now);
-    this.suggest = top; this.nudgeUntil = now + 5200;
-    this.render();
-    const x = this.q('.rx');
-    x.innerHTML = `&#9835; ${tl} &middot; FEELS LIKE <b style="color:${top.color}">${top.name} ${top.freq}</b><small>TAP HERE, OR CHANGE STATION</small>`;
-    x.style.display = 'block';
-    this.reveal(5200);
   }
 
   // ---------- playing
@@ -341,7 +306,6 @@ export class Radio {
         : seg.kind === 'id' ? `${esc(st.freq)} ${esc(st.name)}` : `${esc(host)}`;
     }
     this.q('.rt').innerHTML = now;
-    if (performance.now() > this.nudgeUntil) this.q('.rx').style.display = 'none';
   }
   private show(ms: number) { this.render(); this.reveal(ms); }
   private reveal(ms: number) {

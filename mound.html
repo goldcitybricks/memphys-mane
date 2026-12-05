@@ -108,6 +108,12 @@
     #mapwrap canvas { width: 100%; height: 100%; }
     #timer { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); font-size: 28px; color: var(--goldHi); display: none; text-align: center; }
     #timer small { display: block; font-size: 12px; color: var(--cream); }
+    /* phones: MENU sits at top centre, so a run's timer goes just under it, the objective text stops short of it, and the
+       radio card drops below the timer while one is running */
+    body.touch #timer { top: 44px; }
+    body.touch #tl { max-width: calc(50vw - 84px); }
+    @media (max-height: 420px) { body.touch #timer { top: 42px; font-size: 18px !important; line-height: 1.1; } body.touch #timer small { font-size: 11px; } body.touch #fresh { margin-top: 2px; height: 6px; } }
+    body.touch #hud:has(#timer[style*="block"]) #radio { top: calc(44px + 66px); }
     #fresh { width: 120px; height: 8px; border: 2px solid #000; background: #333; margin: 4px auto 0; }
     #fresh i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #d43a3a, #f5c542); }
     #prompt { position: absolute; left: 50%; bottom: 26%; transform: translateX(-50%); background: rgba(7,10,28,0.8); border: 2px solid var(--gold); padding: 6px 12px; display: none; white-space: nowrap; color: var(--goldHi); }
@@ -167,9 +173,6 @@
     #radio .rh:empty, #radio .rt:empty { display: none; }
     #radio .rt { color: #fff; font-size: 12px; margin-top: 5px; }
     #radio .rt i { color: #8a93b8; font-style: normal; font-size: 10px; }
-    #radio .rx { display: none; margin-top: 6px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,0.2); font-size: 11px; color: #ffe9a8; cursor: pointer; }
-    #radio .rx small { display: block; color: #8a93b8; font-size: 9px; margin-top: 2px; }
-    #radio.on .rx { pointer-events: auto; }
     .bubble { position: absolute; transform: translate(-50%, -100%); background: #fff; color: #1a1020; text-shadow: none; padding: 5px 8px; border: 2px solid #1a1020; border-radius: 6px; font-size: 12px; max-width: 220px; text-align: center; white-space: normal; }
     .bubble b { color: #a8701a; display: block; font-size: 11px; }
     #controls { position: fixed; inset: 0; pointer-events: none; display: none; }
@@ -281,12 +284,17 @@
     @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
     @media (max-height: 420px) { #zone { font-size: 17px; } body:not(.touch) #mapwrap { width: 104px; height: 104px; } #timer { font-size: 22px; } #toast { font-size: 20px; } }
     /* CLIP IT (clips.ts, clipui.ts): the button by MENU, the "clip saved" note, the review screen */
-    #bClip { left: 50%; top: 6px; transform: translateX(-50%); width: auto; height: 30px; border-radius: 8px; padding: 0 10px; gap: 6px; font-size: 11px; bottom: auto; border-color: #ff6a5a; color: #ffd0c8; cursor: pointer; display: none; }
-    body.touch #bClip { transform: none; margin-left: 40px; }
+    /* bottom left, just above the minimap: the top of the screen is the clock, cash, the run timer / fare readout and MENU */
+    #bClip { left: max(14px, env(safe-area-inset-left)); bottom: 166px; top: auto; width: auto; height: 30px; border-radius: 8px; padding: 0 10px; gap: 6px; font-size: 11px; border-color: #ff6a5a; color: #ffd0c8; cursor: pointer; display: none; }
+    body.touch #bClip { left: calc(max(18px, env(safe-area-inset-left)) + 167px); bottom: calc(max(10px, env(safe-area-inset-bottom)) + 96px); width: 46px; height: 46px; padding: 0; border-radius: 50%; flex-direction: column; gap: 2px; font-size: 9px; }
+    body.touch #bClip b { display: none; }
     #bClip.on { display: flex; }
     #bClip i { width: 8px; height: 8px; border-radius: 50%; background: #ff3a2a; box-shadow: 0 0 6px #ff3a2a; animation: recDot 1.6s ease-in-out infinite; }
     @keyframes recDot { 50% { opacity: 0.25; } }
-    #clipNote { position: absolute; left: 50%; top: 44px; transform: translateX(-50%); display: none; align-items: center; gap: 8px; padding: 5px 6px 5px 12px; background: rgba(7,10,28,0.85); border: 2px solid #ff6a5a; border-radius: 10px; pointer-events: auto; white-space: nowrap; z-index: 5; }
+    #clipNote { position: absolute; left: max(14px, env(safe-area-inset-left)); bottom: 204px; display: none; align-items: center; gap: 8px; padding: 5px 6px 5px 12px; background: rgba(7,10,28,0.85); border: 2px solid #ff6a5a; border-radius: 10px; pointer-events: auto; white-space: nowrap; z-index: 5; }
+    /* phones: a small card over the stick's corner, clear of FIRE and the LOOK buttons */
+    body.touch #clipNote { left: max(18px, env(safe-area-inset-left)); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 134px); width: 140px; box-sizing: border-box; flex-wrap: wrap; justify-content: space-between; white-space: normal; padding: 6px 6px 6px 10px; gap: 4px; }
+    body.touch #clipNote span { width: 100%; font-size: 11px; }
     #clipNote span { color: #ffd0c8; font-size: 12px; }
     #clipNote button { font: 800 12px ui-monospace, Menlo, monospace; color: var(--ink); background: var(--gold); border: 0; border-radius: 6px; padding: 6px 10px; cursor: pointer; }
     #clipNote #clipX { background: transparent; color: #fff; padding: 6px 6px; }
@@ -328,7 +336,7 @@
     <div id="prompt"></div>
     <div id="respect">Respect +</div>
   <div id="toast"></div>
-    <div class="btn" id="bClip" role="button" aria-label="Clip it: keep the last few seconds"><i></i>CLIP IT</div>
+    <div class="btn" id="bClip" role="button" aria-label="Clip it: keep the last few seconds"><i></i>CLIP<b>IT · V</b></div>
     <div id="clipNote"><span id="clipNoteT">CLIP SAVED</span><button id="clipReview">REVIEW</button><button id="clipX" aria-label="Dismiss">&#10005;</button></div>
   <div id="mayhemHud"></div>
   <div id="exNote"></div>
