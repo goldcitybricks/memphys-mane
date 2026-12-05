@@ -25,8 +25,11 @@ export function installTrains(wld: World) {
     const now = performance.now();
     // nobody stands on the tracks with a train on them: pushed out of the way, and it hurts if it's rolling
     const ay = ((wld.mode === 'car' ? wld.cur.model.root : wld.mane.root).userData.standY as number | undefined) ?? 0;
+    // (by real height: a train car stands ~4.6 m tall from its rails, so a ride or Mane above that (the Skymane flying
+    // over, a jump clearing it) or under a rail bridge doesn't touch it; the Skymane's own height is `cur.y` over its base)
+    const my = ay + (wld.mode === 'car' ? wld.cur.y : wld.P.y), tall = wld.mode === 'car' ? 2 : 1.8;
     for (const T of trains.trains) for (const c of T.cars) {
-      if (Math.abs(c.y - ay - (wld.mode === 'car' ? 0 : wld.P.y)) > 3) continue;
+      if (my > c.y + 4.6 || my + tall < c.y) continue;
       const who = wld.mode === 'car' ? wld.cur : wld.mode === 'board' ? wld.sk : wld.P, r = wld.mode === 'car' ? Math.max(wld.cur.model.width, wld.cur.model.length) * 0.4 : 0.42;
       const dx = who.x - c.x, dz = who.z - c.z; if (dx * dx + dz * dz > (c.len / 2 + 6) ** 2) continue;
       const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), lf = dx * fx + dz * fz, ls = dx * fz - dz * fx;

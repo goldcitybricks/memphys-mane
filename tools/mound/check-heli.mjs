@@ -228,6 +228,29 @@ const ram = await page.evaluate(() => {
 ok(ram.hit && ram.dmg > 0, `mid-air hit: the Skymane took ${ram.dmg}, Channel Seven down to ${ram.newsHp}${ram.down ? ' and going down' : ''}`);
 ok(ram.dist > 3, `pushed apart after the hit (${ram.dist} m)`);
 
+// ---- a freight train passing under the Skymane (Jack, 5 Dec 2026): no damage up there; right down on it, it hits
+const overTrain = await page.evaluate(() => {
+  const d = window.__dev, m = window.__mound, H = m.heli, v = H.v, T = m.trains;
+  if (!T) return null;
+  const run = (over) => {
+    window.__fresh(); d.heat(-99);
+    T.trains.length = 0; for (let i = 0; i < 60 && !T.trains.length; i++) { const q = T.pts[Math.floor(Math.random() * T.pts.length)]; T.spawn(q.x, q.z, false); }
+    const tr = T.trains[0]; if (!tr) return null;
+    tr.v = Math.max(tr.v, 12); tr.top = Math.max(tr.top ?? 0, 12);
+    { const p = T.at(tr, tr.s - tr.len / 2); v.x = p.x; v.z = p.z; v.y = 40; v.air = true; d.ff(1 / 60); } // (its cars are placed on its first step)
+    const d0 = v.dmg; let t = 0;
+    const near = (c) => Math.abs(m.surfaceY(c.x, c.z) - c.y); // (a car on plain track, not under a bridge)
+    const hold = () => { const c = tr.cars.reduce((a, b) => (near(b) < near(a) ? b : a)); v.x = c.x; v.z = c.z; v.vy = 0; v.v = 0; v.air = true; v.y = c.y + over - H.base; };
+    for (; t < 3; t += 1 / 60) { hold(); d.ff(1 / 60); }
+    return Math.round(v.dmg - d0);
+  };
+  return { high: run(12), low: run(3) };
+});
+if (overTrain) {
+  ok(overTrain.high === 0, `a train passing 12 m under the Skymane does no damage (${overTrain.high})`);
+  ok(overTrain.low > 0, `down on the train's roof it still hits (${overTrain.low})`);
+} else ok(false, 'no train to fly over');
+
 // ---- a phone controller / gamepad reads it as the helicopter
 const pm = await page.evaluate(() => { window.__board(); return window.__mound.mode; });
 ok(pm === 'car', 'back in for the controller check');
