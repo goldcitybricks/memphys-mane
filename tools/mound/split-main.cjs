@@ -171,7 +171,7 @@ const typeText = (d) => {
   const t = ch.getTypeAtLocation(d.node);
   const node = ch.typeToTypeNode(t, boot.body, ts.NodeBuilderFlags.NoTruncation | ts.NodeBuilderFlags.UseFullyQualifiedType | ts.NodeBuilderFlags.InTypeAlias);
   if (!node) throw new Error('no type for ' + d.name);
-  return printer.printNode(ts.EmitHint.Unspecified, node, sf).replace(/\n\s*/g, ' ');
+  return printer.printNode(ts.EmitHint.Unspecified, node, sf).replace(/\n\s*/g, ' ').replace(/import\("([^"]+)"\)/g, (m, f) => { const r = path.relative(GAME, f).replace(/\\/g, '/'); return `import("${r.startsWith('.') ? r : './' + r}")`; });
 };
 const members = [...onW.values()].sort((a, b) => a.name.localeCompare(b.name));
 const dupe = members.find((m, i) => i && members[i - 1].name === m.name); if (dupe) throw new Error('two shared names ' + dupe.name);

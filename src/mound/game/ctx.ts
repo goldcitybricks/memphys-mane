@@ -153,7 +153,7 @@ export type Back = { rig: Rig; v: Veh; t: number; st: 'up' | 'run' | 'yank' | 'f
 
 // wld: everything main.ts and the game/ files share (live lets and published consts/functions)
 export interface World {
-  A: import("/home/user/memphys-mane/src/mound/assets").Assets;
+  A: import("../assets").Assets;
   ACT_HINT: { [x: string]: string; };
   actorPos: () => { x: number; z: number; y: number; vy: number; vx: number; vz: number; yaw: number; phase: number; grounded: boolean; } | Veh | Skater;
   addFloor: (p: number[], h: number) => void;
@@ -189,7 +189,7 @@ export interface World {
   bloom: UnrealBloomPass | null;
   blow: (v: Veh) => void;
   blue: Veh;
-  board: import("/home/user/memphys-mane/src/mound/skate").Board;
+  board: import("../skate").Board;
   boardOff: () => void;
   boardOn: () => void;
   bonk: (p: Ped, _bat?: boolean) => void;
@@ -330,14 +330,14 @@ export interface World {
   gearStep: (dt: number) => void;
   geysers: { x: number; z: number; t: number; e: number; snd: number; acc?: number; }[];
   geyserStep: (dt: number) => void;
-  giveCold: (call: NonNullable<ReturnType<(x: number, z: number) => import("/home/user/memphys-mane/src/mound/city").Call | null>>) => void;
+  giveCold: (call: NonNullable<ReturnType<(x: number, z: number) => import("../city").Call | null>>) => void;
   grade: ShaderPass | null;
   groundAt: (x: number, z: number) => number;
   groundAtCurb: (x: number, z: number) => number;
   guns: THREE.Object3D<THREE.Object3DEventMap>[];
   HAND_IMG: "assets/img/hands.png";
-  handL: import("/home/user/memphys-mane/src/mound/models").Hand;
-  handR: import("/home/user/memphys-mane/src/mound/models").Hand;
+  handL: import("../models").Hand;
+  handR: import("../models").Hand;
   harborSpots: () => { x: number; z: number; }[];
   headPos: (o: THREE.Object3D, h: number) => THREE.Vector3;
   heat: Heat;
@@ -475,7 +475,7 @@ export interface World {
   REAL: boolean;
   realData: RealData | null;
   realTraffic: RealTraffic | null;
-  realWorld: (import("/home/user/memphys-mane/src/mound/world").World & { stream(x: number, z: number, aloft?: boolean): void; credit: string; control: import("/home/user/memphys-mane/src/mound/signals").Control; inspect: import("/home/user/memphys-mane/src/mound/inspector").InspectSource; }) | null;
+  realWorld: (import("../world").World & { stream(x: number, z: number, aloft?: boolean): void; credit: string; control: import("../signals").Control; inspect: import("../inspector").InspectSource; }) | null;
   rec: number;
   recast: (p: Ped) => boolean;
   recastQ: Set<Ped>;
@@ -497,7 +497,7 @@ export interface World {
   riverExit: (x: number, z: number) => { x: number; z: number; } | null;
   roadNamed: (n: string) => Road;
   rosterVeh: (id: string, x: number, z: number, yaw: number, body?: string) => Veh;
-  run: { on: boolean; stops: import("/home/user/memphys-mane/src/mound/world").Spot[]; i: number; time: number; fresh: number; cash: number; customer: Rig | null; };
+  run: { on: boolean; stops: import("../world").Spot[]; i: number; time: number; fresh: number; cash: number; customer: Rig | null; };
   RUN_OVER: string[];
   runMarker: THREE.Group<THREE.Object3DEventMap>;
   runOver: (vx: number, vz: number, sp: number, now: number, quiet?: boolean) => void;
@@ -518,7 +518,7 @@ export interface World {
   showBigMap: () => void;
   showWeapon: () => void;
   showZone: (z: Zone) => void;
-  sip: { on: boolean; t: number; dur: number; done: (() => void) | null; give: { call: NonNullable<ReturnType<(x: number, z: number) => import("/home/user/memphys-mane/src/mound/city").Call | null>>; rig: Rig; ped: Ped | null; tilt: number; } | null; yaw: number; popped: boolean; cracked: boolean; };
+  sip: { on: boolean; t: number; dur: number; done: (() => void) | null; give: { call: NonNullable<ReturnType<(x: number, z: number) => import("../city").Call | null>>; rig: Rig; ped: Ped | null; tilt: number; } | null; yaw: number; popped: boolean; cracked: boolean; };
   sipStep: (dt: number) => void;
   sk: Skater;
   skateEvent: (e: { kind: string; text: string; pts?: number; }) => void;
@@ -637,7 +637,7 @@ export interface World {
   wheelSel: number;
   WHOA: string[];
   wipeout: boolean;
-  world: import("/home/user/memphys-mane/src/mound/world").World;
+  world: import("../world").World;
   wpn: number;
   wrA: THREE.Vector3;
   wrecks: { s: Soft; t: number; dx: number; dz: number; m0: THREE.Matrix4[]; }[];
