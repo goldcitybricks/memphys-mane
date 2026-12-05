@@ -152,14 +152,8 @@ export const BLOCKS: BlockSpec[] = [
       for (const p of ken) for (let i = 0; i < p.length; i += 2) { const d = nearestOn(pop, p[i], p[i + 1]).d; if (d > 14 && d < bd) { bd = d; best = [p[i], p[i + 1]]; } }
       const q = nearestOn(pop, best[0], best[1]), dir: P2 = [(best[0] - q.x) / (q.d || 1), (best[1] - q.z) / (q.d || 1)], side: P2 = [-dir[1], dir[0]];
       const gx = q.x + dir[0] * 16, gz = q.z + dir[1] * 16, half = 5.5;
-      c.note('gate@' + gx.toFixed(0) + ',' + gz.toFixed(0)), site.gate(c.T, c.signs, [gx - side[0] * half, gz - side[1] * half], [gx + side[0] * half, gz + side[1] * half], 2.6, col('#c8c0b0'));
-      for (const s of [-1, 1]) {
-        // low stone walls running off each pier, and a walk through a pedestrian gap beside the road
-        const a: P2 = [gx + side[0] * s * (half + 0.6), gz + side[1] * s * (half + 0.6)], b: P2 = [gx + side[0] * s * (half + 18), gz + side[1] * s * (half + 18)];
-        c.T.g('stone').box(frame((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, dir[0], dir[1]), 0, 0, 0, 17.4, 0.9, 0.5, col('#c8c0b0'), 2.5);
-        c.C.addCircle(gx + side[0] * s * half, gz + side[1] * s * half, 0.8);
-        for (let k = 2; k < 18; k += 1.5) c.C.addCircle(gx + side[0] * s * (half + k), gz + side[1] * s * (half + k), 0.4);
-      }
+      // the gate piers, balustrades and urns themselves are the hero build in overtonshell.ts
+      c.note('gate@' + gx.toFixed(0) + ',' + gz.toFixed(0));
       const pw: P2[] = [[gx + side[0] * (half + 2.2) - dir[0] * 14, gz + side[1] * (half + 2.2) - dir[1] * 14]];
       for (let k = 0; k < 6; k++) pw.push([gx + side[0] * (half + 2.2 + k * k * 0.9) + dir[0] * k * 12, gz + side[1] * (half + 2.2 + k * k * 0.9) + dir[1] * k * 12]);
       c.note('path'), site.path(c.T, pw, 2.2, 'walk');
