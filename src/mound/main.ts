@@ -2638,8 +2638,10 @@ async function boot() {
       for (const sx of [-1, 1]) { const sl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.1), m); sl.position.set(sx * 0.4, 1.33, 0); sl.rotation.z = sx * -0.5; g.add(sl); }
       return g;
     }
-    // your own MEMPHYS machine, in gold
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.8, 0.8), [new THREE.MeshStandardMaterial({ color: '#c8901e', roughness: 0.35, metalness: 0.4 }), new THREE.MeshStandardMaterial({ color: '#c8901e', roughness: 0.35, metalness: 0.4 }), new THREE.MeshStandardMaterial({ color: '#1c3f84' }), new THREE.MeshStandardMaterial({ color: '#c8901e' }), new THREE.MeshStandardMaterial({ map: A.label, emissive: '#ffffff', emissiveMap: A.label, emissiveIntensity: 0.25, roughness: 0.3 }), new THREE.MeshStandardMaterial({ color: '#c8901e' })]);
+    // your own MEMPHYS machine, in gold, with the same front as the street machines (Jack's art, 5 Dec 2026):
+    // 0.9 x 1.8 keeps the art's 473:952 face unstretched
+    const gold = new THREE.MeshStandardMaterial({ color: '#c8901e', roughness: 0.35, metalness: 0.4 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.8, 0.8), [gold, gold, vendBlackM, gold, vendFrontM, gold]);
     body.position.y = 0.9; body.castShadow = true; g.add(body);
     return g;
   }
