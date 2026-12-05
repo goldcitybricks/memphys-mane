@@ -718,7 +718,11 @@ export function setupDecks(D: DeckData, quick = false) {
         if (sample(G, X, Z) - need <= 0) continue;
         // level all the way under the deck (crossing at a slant, that's further along this line), then the ramps
         const sin = Math.abs(den) / (Math.hypot(dx, dz) || 1), flat = Math.min(45, (d.hw + c * Math.sqrt(Math.max(0, 1 - sin * sin))) / Math.max(0.25, sin) + 3);
-        ramp(cutOf(key, p, c, road, grade), L[i / 2] + t, need, flat);
+        const cq = cutOf(key, p, c, road, grade);
+        ramp(cq, L[i / 2] + t, need, flat);
+        // (the most a junction held up by a bigger street may lift it: the room under the deck stays)
+        const cap = (cq as Cut & { cap?: Float32Array }).cap ??= new Float32Array(cq.want.length).fill(Infinity), s0 = L[i / 2] + t;
+        for (let k = 0; k < cap.length; k++) cap[k] = Math.min(cap[k], need + grade * Math.max(0, Math.abs(k * FS - s0) - flat));
       }
     }
   };
@@ -759,14 +763,18 @@ export function setupDecks(D: DeckData, quick = false) {
   // (a kept street's ends hold up whatever meets it there, like a bridge's end does)
   for (const i of kept) for (const n of [D.roads[i].a, D.roads[i].b]) if (!pinned.has(n)) pinned.set(n, coarse(G, D.nodes[n * 2], D.nodes[n * 2 + 1]));
   const keptGrid = new Map<number, number[]>();
-  for (const i of kept) { const p = D.roads[i].p; for (let k = 0; k + 3 < p.length; k += 2) for (let a = Math.floor((Math.min(p[k], p[k + 2]) - 12) / 40); a <= Math.floor((Math.max(p[k], p[k + 2]) + 12) / 40); a++) for (let b = Math.floor((Math.min(p[k + 1], p[k + 3]) - 12) / 40); b <= Math.floor((Math.max(p[k + 1], p[k + 3]) + 12) / 40); b++) { const kk = dkey(a, b); (keptGrid.get(kk) ?? keptGrid.set(kk, []).get(kk)!).push(i * 100000 + k); } }
+  const heldKept = new Set<number>(); // kept by the junction rule in spread (below)
+  const addKept = (i: number) => { const p = D.roads[i].p; for (let k = 0; k + 3 < p.length; k += 2) for (let a = Math.floor((Math.min(p[k], p[k + 2]) - 12) / 40); a <= Math.floor((Math.max(p[k], p[k + 2]) + 12) / 40); a++) for (let b = Math.floor((Math.min(p[k + 1], p[k + 3]) - 12) / 40); b <= Math.floor((Math.max(p[k + 1], p[k + 3]) + 12) / 40); b++) { const kk = dkey(a, b); (keptGrid.get(kk) ?? keptGrid.set(kk, []).get(kk)!).push(i * 100000 + k); } };
+  for (const i of kept) addKept(i);
   const keep = (x: number, z: number, self: number) => {
     let lo = -Infinity;
     for (const code of keptGrid.get(dkey(Math.floor(x / 40), Math.floor(z / 40))) ?? []) {
       const i = Math.floor(code / 100000), k = code % 100000; if (i === self) continue;
       const r = D.roads[i], ax = r.p[k], az = r.p[k + 1], dx = r.p[k + 2] - ax, dz = r.p[k + 3] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
       const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
-      lo = Math.max(lo, coarse(G, ax + dx * t, az + dz * t) - 3 * Math.max(0, d - r.w / 2 - (r.k <= 4 ? SIDEWALK : 0) - 0.5));
+      // (a street kept because a smaller street's dip met it: the dig beside it eases down at 15%, not a sheer cut, since
+      // the smaller street climbing up to it may not make it all the way at the 10% the streets are smoothed to)
+      lo = Math.max(lo, sample(G0!, ax + dx * t, az + dz * t) - (heldKept.has(i) ? 0.15 : 3) * Math.max(0, d - r.w / 2 - (r.k <= 4 ? SIDEWALK : 0) - 0.5));
     }
     return lo;
   };
@@ -774,19 +782,45 @@ export function setupDecks(D: DeckData, quick = false) {
     const at = new Map<number, number[]>();
     D.roads.forEach((r, i) => { if (r.b2) return; for (const n of [r.a, r.b]) (at.get(n) ?? at.set(n, []).get(n)!).push(i); });
     const roadCut = (i: number) => { const r = D.roads[i]; return cutOf('s' + i, r.p, r.w / 2 + sw(r.k), i, GRADE); };
+    const held = new Set<number>(); // junctions held at a bigger street's level
     const spread = () => {
       for (let it = 0, ch = true; ch && it < 30; it++) {
         ch = false;
         for (const q of [...cuts.values()]) {
           if (q.road < 0) continue;
           const r = D.roads[q.road], T = q.L[q.L.length - 1];
-          // a street ends at a bridge's end: it climbs back to the deck by the time it gets there
-          for (const [n, s] of [[r.a, 0], [r.b, T]] as const) { const py = pinned.get(n); if (py !== undefined) for (let k = Math.max(0, Math.floor((s - 110) / FS)), k1 = Math.min(q.want.length - 1, Math.ceil((s + 110) / FS)); k <= k1; k++) { const v = Math.max(q.want[k], py - 0.12 * Math.max(0, Math.abs(k * FS - s) - 2)); if (v !== q.want[k]) q.want[k] = v; } }
+          // a street ends at a bridge's end: it climbs back to the deck by the time it gets there (to a junction held at a
+          // bigger street's level, under the 10% the last pass smooths streets to, or that pass pulls the climb down into a step)
+          for (const [n, s] of [[r.a, 0], [r.b, T]] as const) { const py = pinned.get(n); if (py !== undefined) for (let k = Math.max(0, Math.floor((s - 110) / FS)), k1 = Math.min(q.want.length - 1, Math.ceil((s + 110) / FS)); k <= k1; k++) { const v = Math.max(q.want[k], held.has(n) ? Math.min(py - 0.095 * Math.max(0, Math.abs(k * FS - s) - 2), (q as Cut & { cap?: Float32Array }).cap?.[k] ?? Infinity) : py - 0.12 * Math.max(0, Math.abs(k * FS - s) - 2)); if (v !== q.want[k]) q.want[k] = v; } }
+          // (a held junction's climb carries back past the dug street's far end, so the street before it climbs too and
+          // the two meet without a step)
+          for (const [n, f, fs] of [[r.a, r.b, T], [r.b, r.a, 0]] as const) if (held.has(n) && (held.has(f) || !pinned.has(f))) { const v = wantAt(q, fs); if (v > (pinned.get(f) ?? -Infinity) + 0.01) { pinned.set(f, v); held.add(f); ch = true; } }
           for (const [n, s] of [[r.a, 0], [r.b, T]] as const) {
             const y = wantAt(q, s); if (!isFinite(y) || y > sample(G, D.nodes[n * 2], D.nodes[n * 2 + 1]) - 0.05) continue;
-            for (const o of at.get(n)!) {
-              if (o === q.road || kept.has(o)) continue; const or = D.roads[o], oq = roadCut(o);
-              if (ramp(oq, or.a === n ? 0 : oq.L[oq.L.length - 1], y, 0)) ch = true;
+            // (bigger streets first: one of them may hold the junction up for the rest)
+            for (const o of [...at.get(n)!].sort((a, b) => D.roads[a].k - D.roads[b].k)) {
+              if (o === q.road || kept.has(o)) continue; const or = D.roads[o];
+              // a bigger street that isn't dug itself isn't pulled down into a smaller street's dip: it's kept at its level
+              // (its ends hold, a dig beside it stops at its edge), the junction holds with it and the smaller street
+              // climbs back up to it (Beale under the riverfront rail bridge used to drag South Front and Peabody Place
+              // five meters down with it)
+              // (not where this street must be down there anyway, to clear a deck right beside the junction)
+              // (and only where this street can climb all the way back up to it, gently, without losing its room under its deck,
+              // and not for a highway or trunk road (Danny Thomas): their ramps and service roads tangle into a step; anywhere
+              // else the junction digs down with it, as before)
+              const gy = sample(G0!, D.nodes[n * 2], D.nodes[n * 2 + 1]), cap = (q as Cut & { cap?: Float32Array }).cap;
+              let fits = gy - y > 1 && or.k >= 2;
+              if (fits && cap) for (let k = 0; k < cap.length; k++) if (cap[k] < gy - 0.095 * Math.max(0, Math.abs(k * FS - s) - 2) - 0.3) { fits = false; break; }
+              if (or.k < r.k && !cuts.has('s' + o) && fits) {
+                kept.add(o); heldKept.add(o); addKept(o);
+                for (const e of [or.a, or.b]) pinned.set(e, Math.max(pinned.get(e) ?? -Infinity, sample(G0!, D.nodes[e * 2], D.nodes[e * 2 + 1])));
+                if (pinned.has(n)) held.add(n);
+                ch = true; continue;
+              }
+              // (a held junction: the other streets here meet it at its held level)
+              const yy = held.has(n) ? Math.max(y, pinned.get(n)!) : y; if (yy > sample(G, D.nodes[n * 2], D.nodes[n * 2 + 1]) - 0.05) continue;
+              const oq = roadCut(o);
+              if (ramp(oq, or.a === n ? 0 : oq.L[oq.L.length - 1], yy, 0)) ch = true;
             }
           }
         }
