@@ -3,11 +3,11 @@
 // its real name.
 //
 //  the gate: two tall sand pylons with battered sides, a roll molding and a striped cornice, painted all over with
-//    hieroglyph columns and Egyptian figures; the lower gatehouse between them with its three openings, MEMPHIS ZOO AND
-//    AQUARIUM across the top between teal winged birds, the blue turnstile gates; four tall red flagpoles with red and
-//    green pennants
+//    hieroglyph columns and Egyptian figures; the lower gatehouse between them with its three openings, MEMPHYS ZOO AND
+//    AQUARIUM across the top (the game's spelling, Jack's call) between teal winged birds, the blue turnstile gates;
+//    four tall red flagpoles with red and green pennants
 //  the plaza in front: wide brick paving and the big white cut-out animals (elephants, rhinos, gorilla, hippo, croc,
-//    lions) on low stone plinths down both sides, two flower urns by the gate
+//    lions) on low stone plinths down both sides, each turned broadside, walking in toward the middle, two flower urns by the gate
 //  the courtyard inside: the two colonnaded buildings facing each other, lotus columns (cream, red stripes, teal leaf
 //    bases and capitals), the painted friezes with vultures and winged discs, the long reflecting pool, the red
 //    granite obelisk at its end, the stone hippo and the zoo map board
@@ -307,7 +307,7 @@ export function buildMemphisZoo(D: RealData, C: Colliders, lowSpec: boolean): Me
     for (const ctx of [g, lg]) {
       ctx.fillStyle = ctx === g ? '#2c6f8a' : '#ffffff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.font = `700 ${Math.round(1.05 * PX)}px Georgia, "Times New Roman", serif`;
-      ctx.fillText('MEMPHIS ZOO AND AQUARIUM', X(0), (by0 + by1) / 2 + 2, X(6.6) - X(-6.6));
+      ctx.fillText('MEMPHYS ZOO AND AQUARIUM', X(0), (by0 + by1) / 2 + 2, X(6.6) - X(-6.6));
     }
     // glyph columns down every pier and over the openings, a figure or two
     glyphColumns(g, X(-11.2), Y(6.1), X(-8.8) - X(-11.2), Y(0.3) - Y(6.1), 22, r);
@@ -512,15 +512,17 @@ export function buildMemphisZoo(D: RealData, C: Colliders, lowSpec: boolean): Me
     const am = new THREE.MeshStandardMaterial({ color: '#f2f2ee', roughness: 0.75 });
     for (const pl of PLINTHS) {
       const len = 8.4, wid = 2.6;
-      S.box(F, pl.a, pl.b, 0, wid + 0.5, 0.35, len + 0.5, stoneD); S.box(F, pl.a, pl.b, 0.35, wid, 0.6, len, stone);
-      solid(pl.a - wid / 2 - 0.25, pl.b - len / 2 - 0.25, pl.a + wid / 2 + 0.25, pl.b + len / 2 + 0.25, 0.95);
-      for (const [kind, sc0, off, face] of pl.set) {
+      // the plinths run across the plaza (along a), so the animals stand broadside to anyone walking up to the gate
+      S.box(F, pl.a, pl.b, 0, len + 0.5, 0.35, wid + 0.5, stoneD); S.box(F, pl.a, pl.b, 0.35, len, 0.6, wid, stone);
+      solid(pl.a - len / 2 - 0.25, pl.b - wid / 2 - 0.25, pl.a + len / 2 + 0.25, pl.b + wid / 2 + 0.25, 0.95);
+      for (const [k, [kind, sc0, off, face]] of pl.set.entries()) {
         const pts = ANIMALS[kind], sc = sc0 * 1.15, shp = new THREE.Shape(), lenA = Math.max(...pts.filter((_, i) => i % 2 === 0));
         for (let i = 0; i < pts.length; i += 2) { const x = (pts[i] - lenA / 2) * sc, y = pts[i + 1] * sc; if (i) shp.lineTo(x, y); else shp.moveTo(x, y); }
         const geo = new THREE.ExtrudeGeometry(shp, { depth: 0.32, bevelEnabled: false }); geo.translate(0, 0, -0.16);
         const m = new THREE.Mesh(geo, am); m.castShadow = shadow; m.receiveShadow = true;
-        // the outline runs along the plinth (its x along b), turned to face out the way it walks
-        const [x, z] = L(pl.a, pl.b + off), d = dirW(0, face);
+        // the outline runs along the plinth (across the plaza), walking in toward the middle; a calf stands a step
+        // behind its mother so the two don't cut through each other
+        const [x, z] = L(pl.a + off, pl.b + (k ? 0.75 : 0)), d = dirW(face, 0);
         m.position.set(x, 0.95, z); m.rotation.y = Math.atan2(d[0], d[1]) - Math.PI / 2; root.add(m);
       }
     }

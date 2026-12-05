@@ -61,8 +61,8 @@ if (DIR) {
   await place(0, -4, 0, 1, [Math.PI, 16, 3, 7]); await shot('zoo-gate');
   await place(0, 12, 0, 1, [Math.PI, 3, 2.2, 3]); await shot('zoo-courtyard');
   await place(1.5, 20, -1, 0.15, [Math.PI, 2, 1.8, 2.4]); await shot('zoo-colonnade');
-  await place(-17, -22, -1, 0, [Math.PI, 9, 2.5, 2]); await shot('zoo-animals-west');
-  await place(12, -10, 1, 0.2, [Math.PI, 10, 3, 2]); await shot('zoo-animals-east');
+  await place(-6, -22, -1, 0, [Math.PI, 6, 2.5, 2]); await shot('zoo-animals-west');
+  await place(6, -22, 1, 0, [Math.PI, 6, 2.5, 2]); await shot('zoo-animals-east');
   await place(0, 10, 0, 1, [Math.PI, 85, 70, 0]); await shot('zoo-aerial', 4000);
   await place(0, -12, 0, 1, [Math.PI, 34, 7, 8], 21.5); await shot('zoo-plaza-night', 4000);
   await ex(() => { window.__mound.mane.root.visible = true; window.__dev.cam(null); window.__mound.setTime(12); });
