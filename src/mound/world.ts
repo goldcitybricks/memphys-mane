@@ -6,6 +6,7 @@ import { Mesher, at, col, type V3 } from './geo';
 import { Colliders } from './collide';
 import { BOUNDS, LANDMARKS, RAIL_Z, ROADS, SIDEWALK, crossings, inside, overlaps, rect, roadRect, signalAt, styleAt, zoneAt, type Rect, type Road } from './layout';
 import { FEATURES, PLAZA, PLAZA_DOORS, RAILS, type Feature } from './skate';
+import { addEdges } from './skatespots';
 import * as T from './textures';
 import type { Assets, Surface } from './assets';
 
@@ -552,6 +553,7 @@ export function buildWorld(lowSpec: boolean, A: Assets): World {
     };
     side('w'); side('e'); side('n'); side('s');
     for (const f of FEATURES) skateFeature(f);
+    addEdges(RAILS); // the plaza's rails, ledges and coping are grindable (only on this map: on the real map that lawn is bare)
     const steel = col('#8a8e96');
     for (const r of RAILS) {
       const len = Math.hypot(r.bx - r.ax, r.bz - r.az), cx = (r.ax + r.bx) / 2, cz = (r.az + r.bz) / 2, yaw = Math.atan2(r.bz - r.az, r.bx - r.ax);

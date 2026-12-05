@@ -4,6 +4,7 @@
 // its trash spills (main.ts spillCan). Planters are not here: they stay solid, in the chunk's prop mesh (real.ts).
 // Where each district puts what: FURNITURE below; the placing is real.ts dressStreet.
 import * as THREE from 'three';
+import { addEdges } from './skatespots';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { District } from './kit';
 import type { Colliders, Soft } from './collide';
@@ -112,7 +113,9 @@ export class StreetBatch {
         parts.push([im, i]);
       }
       let s = placed.get(pl.key);
-      if (!s) { const ns: Soft = { x: pl.x, z: pl.z, parts, kind: pl.kind }; placed.set(pl.key, ns); this.C.addCircle(pl.x, pl.z, pl.r).soft = ns; if (pl.kind === 'hydrant') HYDRANTS.push(ns); }
+      if (!s) { const ns: Soft = { x: pl.x, z: pl.z, parts, kind: pl.kind }; placed.set(pl.key, ns); this.C.addCircle(pl.x, pl.z, pl.r).soft = ns; if (pl.kind === 'hydrant') HYDRANTS.push(ns);
+        // a bench's seat is a ledge for the board (skate.ts grinds), until a ride knocks it over
+        if (pl.kind === 'bench') { const ux = Math.sin(pl.yaw) * 0.8, uz = Math.cos(pl.yaw) * 0.8; addEdges([{ ax: pl.x - ux, az: pl.z - uz, bx: pl.x + ux, bz: pl.z + uz, h: 0.45, kind: 'bench', gone: () => !!ns.hit }]); } }
       else s.parts = parts;
     }
     for (const im of out) { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; im.computeBoundingSphere(); }
