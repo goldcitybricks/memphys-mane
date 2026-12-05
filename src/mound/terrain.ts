@@ -49,7 +49,69 @@ export async function loadTerrain() {
   }
 }
 
+// ---------- the fine tiles: where an underpass is dug, the ground there is kept on a 2 m grid (in 50 m tiles), so the
+// dig can be as narrow as the street and stop at the bridge's ends. Each tile starts as the survey's own surface (the
+// same flat triangles, folded the same way), so where nothing was dug the two grids agree exactly
+const FS = 2, TN = 25, TS = FS * TN;
+interface Tile { g: Float32Array; s: Float32Array; g0: Float32Array; sv: Float32Array }
+const tiles: Tile[] = [];
+let TW = 0, TH = 0, tileOf = new Int32Array(0);
+function tileAt(ti: number, tj: number, make: boolean): Tile | null {
+  if (ti < 0 || tj < 0 || ti >= TW || tj >= TH) return null;
+  let k = tileOf[tj * TW + ti];
+  if (k < 0) {
+    if (!make) return null;
+    const n = (TN + 1) * (TN + 1), t: Tile = { g: new Float32Array(n), s: new Float32Array(n), g0: new Float32Array(n), sv: new Float32Array(n) };
+    for (let j = 0; j <= TN; j++) for (let i = 0; i <= TN; i++) { const x = M!.x0 + ti * TS + i * FS, z = M!.z0 + tj * TS + j * FS, q = j * (TN + 1) + i; t.g[q] = t.g0[q] = t.sv[q] = coarse(G, x, z); t.s[q] = coarse(S, x, z); }
+    k = tiles.length; tiles.push(t); tileOf[tj * TW + ti] = k;
+  }
+  return tiles[k];
+}
+// the fine point (I, J) of the whole map: its ground, and setting it (in every tile it's a corner of)
+function fineG(I: number, J: number): number {
+  const ti = Math.min(TW - 1, Math.floor(I / TN)), tj = Math.min(TH - 1, Math.floor(J / TN)), t = tileAt(ti, tj, false);
+  return t ? t.g[(J - tj * TN) * (TN + 1) + (I - ti * TN)] : coarse(G, M!.x0 + I * FS, M!.z0 + J * FS);
+}
+// the survey's ground at a fine point (kept with the tile, so it isn't worked out again and again)
+function fineSv(I: number, J: number): number {
+  const ti = Math.min(TW - 1, Math.floor(I / TN)), tj = Math.min(TH - 1, Math.floor(J / TN)), t = ti >= 0 && tj >= 0 ? tileAt(ti, tj, false) : null;
+  return t ? t.sv[(J - tj * TN) * (TN + 1) + (I - ti * TN)] : coarse(G, M!.x0 + I * FS, M!.z0 + J * FS);
+}
+function setFine(I: number, J: number, y: number) {
+  for (const ti of I % TN === 0 ? [I / TN - 1, I / TN] : [Math.floor(I / TN)]) for (const tj of J % TN === 0 ? [J / TN - 1, J / TN] : [Math.floor(J / TN)]) {
+    const t = tileAt(ti, tj, true); if (!t) continue;
+    const q = (J - tj * TN) * (TN + 1) + (I - ti * TN);
+    if (t.g[q] <= y) continue;
+    const wet = t.s[q] - t.g[q] > 0.5; t.g[q] = y; t.s[q] = wet ? Math.min(t.s[q], y + BED) : y;
+  }
+}
+/** is this spot on a fine tile (bend cuts the ground finer there) */
+const onTile = (x: number, z: number) => tiles.length > 0 && tileOf.length > 0 && (() => { const ti = Math.floor((x - M!.x0) / TS), tj = Math.floor((z - M!.z0) / TS); return ti >= 0 && tj >= 0 && ti < TW && tj < TH && tileOf[tj * TW + ti] >= 0; })();
+// the retaining walls along the dug streets: [ax, az, bx, bz, foot at a, foot at b, top at a, top at b, nx, nz, under a deck]
+// (real.ts draws them, and makes the ones out in the open solid)
+export const dipWalls: number[][] = [];
+
 function sample(A: Float32Array, x: number, z: number) {
+  const m = M!;
+  if (tiles.length) {
+    const ti = Math.floor((x - m.x0) / TS), tj = Math.floor((z - m.z0) / TS);
+    if (ti >= 0 && tj >= 0 && ti < TW && tj < TH) {
+      const k = tileOf[tj * TW + ti];
+      if (k >= 0) {
+        const t = tiles[k], F = A === G ? t.g : A === S ? t.s : A === G0 ? t.g0 : null;
+        if (F) {
+          let fx = (x - m.x0 - ti * TS) / FS, fz = (z - m.z0 - tj * TS) / FS;
+          fx = fx < 0 ? 0 : fx > TN - 1e-6 ? TN - 1e-6 : fx; fz = fz < 0 ? 0 : fz > TN - 1e-6 ? TN - 1e-6 : fz;
+          const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, q = j * (TN + 1) + i;
+          const h00 = F[q], h10 = F[q + 1], h01 = F[q + TN + 1], h11 = F[q + TN + 2];
+          return u >= v ? h00 + u * (h10 - h00) + v * (h11 - h10) : h00 + v * (h01 - h00) + u * (h11 - h01);
+        }
+      }
+    }
+  }
+  return coarse(A, x, z);
+}
+function coarse(A: Float32Array, x: number, z: number) {
   const m = M!;
   let fx = (x - m.x0) / m.step, fz = (z - m.z0) / m.step;
   fx = fx < 0 ? 0 : fx > m.w - 1.000001 ? m.w - 1.000001 : fx;
@@ -76,6 +138,9 @@ type Vtx = number[];
 const famX = (v: Vtx) => (v[0] - M!.x0) / M!.step;
 const famZ = (v: Vtx) => (v[2] - M!.z0) / M!.step;
 const famD = (v: Vtx) => (v[0] - M!.x0 - (v[2] - M!.z0)) / M!.step;
+const fineX = (v: Vtx) => (v[0] - M!.x0) / FS;
+const fineZ = (v: Vtx) => (v[2] - M!.z0) / FS;
+const fineD = (v: Vtx) => (v[0] - M!.x0 - (v[2] - M!.z0)) / FS;
 function cutAt(poly: Vtx[], f: (v: Vtx) => number, k: number): [Vtx[], Vtx[]] {
   const lo: Vtx[] = [], hi: Vtx[] = [];
   const n = poly.length;
@@ -147,10 +212,25 @@ export function bend(src: THREE.BufferGeometry, fine = 2.5, rigid = false): THRE
   function tri(t: number) {
     const x0 = pa[t * 3], x1 = pa[t * 3 + 3], x2 = pa[t * 3 + 6], z0 = pa[t * 3 + 2], z1 = pa[t * 3 + 5], z2 = pa[t * 3 + 8];
     const ex = Math.max(x0, x1, x2) - Math.min(x0, x1, x2), ez = Math.max(z0, z1, z2) - Math.min(z0, z1, z2);
-    if (ex < fine && ez < fine) { copy(t); copy(t + 1); copy(t + 2); return; }
+    // (on a fine tile, where a street was dug, the ground folds every 2 m: cut finer there)
+    // (a rigid building goes up by its footing, not point by point: no need)
+    const tile = !rigid && tiles.length > 0 && (onTile(x0, z0) || onTile(x1, z1) || onTile(x2, z2) || onTile((x0 + x1 + x2) / 3, (z0 + z1 + z2) / 3));
+    const f = tile ? Math.min(fine, FS * 0.6) : fine;
+    if (ex < f && ez < f) { copy(t); copy(t + 1); copy(t + 2); return; }
     const A = vtx(t), B = vtx(t + 1), C = vtx(t + 2);
     let polys: Vtx[][] = [[A, B, C]];
     polys = cutAll(polys, famX); polys = cutAll(polys, famZ); polys = cutAll(polys, famD);
+    if (tiles.length && !rigid) {
+      // each piece of a coarse cell that lies on a tile is cut along the fine folds too
+      const out: Vtx[][] = [];
+      for (const pg of polys) {
+        let cx = 0, cz = 0; for (const v of pg) { cx += v[0]; cz += v[2]; }
+        if (!onTile(cx / pg.length, cz / pg.length)) { out.push(pg); continue; }
+        let q = [pg]; q = cutAll(q, fineX); q = cutAll(q, fineZ); q = cutAll(q, fineD);
+        out.push(...q);
+      }
+      polys = out;
+    }
     for (const p of polys) for (let k = 1; k + 1 < p.length; k++) { emit(p[0]); emit(p[k]); emit(p[k + 1]); }
   }
   void W;
@@ -263,10 +343,162 @@ export function addDeck(p: number[], ys: number[], hw: number) {
   }
 }
 
-interface DeckData { nodes: number[]; roads: { a: number; b: number; p: number[]; w: number; b2?: 1 }[]; rails: { p: number[]; b?: 1; t?: number }[] }
-export function setupDecks(D: DeckData) {
+const SIDEWALK = 2.6; // real.ts's sidewalk width
+// the point and heading at arc length s along a line (L: arc length at each point)
+function along2(p: number[], L: number[], s: number): [number, number, number, number] {
+  let i = 0; while (i + 2 < L.length && L[i + 1] < s) i++;
+  const ax = p[i * 2], az = p[i * 2 + 1], ex = p[i * 2 + 2], ez = p[i * 2 + 3], l = Math.hypot(ex - ax, ez - az) || 1, t = Math.max(0, Math.min(1, (s - L[i]) / l));
+  return [ax + (ex - ax) * t, az + (ez - az) * t, (ex - ax) / l, (ez - az) / l];
+}
+// dig one cut into the fine tiles: every fine point within its half width (and a bit) goes down to the height wanted
+// at that spot along it, but never below what a bridge's end there allows (guard)
+function digCut(q: { p: number[]; L: number[]; c: number; cw: number; road: number; want: Float32Array; lo?: number; hi?: number }, guard: (x: number, z: number) => number, held?: (by: number) => void, keep?: (x: number, z: number, self: number) => number) {
+  // (past the wall line the ground climbs back up steeply, along the cut: a clean bank behind the wall, not a stair
+  // step at every fine point the cut's edge happens to cross)
+  const m = M!, p = q.p, W = q.c + 0.7, R = W + 3;
+  const wantAt = (s: number) => { const f = Math.max(0, Math.min(q.want.length - 1.001, s / FS)), k = Math.floor(f); return q.want[k] + (q.want[k + 1] - q.want[k]) * (f - k); };
+  for (let i = 0; i + 3 < p.length; i += 2) {
+    const ax = p[i], az = p[i + 1], ex = p[i + 2], ez = p[i + 3], dx = ex - ax, dz = ez - az, l2 = dx * dx + dz * dz || 1, sl = Math.sqrt(l2);
+    // (in short pieces, and only where the cut is dug at all: a long track is dug for a few hundred meters of it)
+    const nP = Math.max(1, Math.ceil(sl / 8));
+    for (let pc = 0; pc < nP; pc++) {
+    const f0 = pc / nP, f1 = (pc + 1) / nP, s0 = q.L[i / 2] + f0 * sl, s1 = q.L[i / 2] + f1 * sl;
+    // (and only where it changed since it was last dug: the ramp's reach, a street pulled down further)
+    const r0 = Math.floor(s0 / FS) - 1, r1 = Math.ceil(s1 / FS) + 1;
+    if (q.lo !== undefined && (r1 < q.lo - 2 || r0 > (q.hi ?? 1e9) + 2)) continue;
+    let wmin = Infinity; for (let k = Math.max(0, r0); k <= Math.min(q.want.length - 1, r1); k++) wmin = Math.min(wmin, q.want[k]);
+    // (wanted no lower than the ground here: nothing to dig)
+    if (!isFinite(wmin) || wmin > coarse(G, ax + dx * (f0 + f1) / 2, az + dz * (f0 + f1) / 2) + 4) continue;
+    const px0 = ax + dx * f0, pz0 = az + dz * f0, px1 = ax + dx * f1, pz1 = az + dz * f1;
+    const J0 = Math.ceil((Math.min(pz0, pz1) - R - m.z0) / FS), J1 = Math.floor((Math.max(pz0, pz1) + R - m.z0) / FS);
+    for (let J = Math.max(0, J0); J <= J1; J++) {
+      // (this row's stretch across the piece's corridor)
+      const zr = m.z0 + J * FS; let xa = Infinity, xb = -Infinity;
+      for (let u = 0; u <= 4; u++) { const cx2 = px0 + ((px1 - px0) * u) / 4, cz2 = pz0 + ((pz1 - pz0) * u) / 4, h = R * R - (zr - cz2) * (zr - cz2); if (h < 0) continue; const r2 = Math.sqrt(h); xa = Math.min(xa, cx2 - r2); xb = Math.max(xb, cx2 + r2); }
+      if (xa > xb) continue;
+      const I0 = Math.ceil((xa - m.x0) / FS) - 1, I1 = Math.floor((xb - m.x0) / FS) + 1;
+      for (let I = Math.max(0, I0); I <= I1; I++) {
+      const x = m.x0 + I * FS, z = m.z0 + J * FS, tr = ((x - ax) * dx + (z - az) * dz) / l2, t = Math.max(0, Math.min(1, tr));
+      // (each fine point once: by the piece its foot on the line falls in)
+      if ((pc > 0 && tr < f0) || (pc < nP - 1 && tr >= f1)) continue;
+      const lat = Math.hypot(x - ax - dx * t, z - az - dz * t); if (lat > R) continue;
+      let w = wantAt(q.L[i / 2] + t * Math.sqrt(l2)); if (!isFinite(w)) continue;
+      w += 3 * Math.max(0, lat - W);
+      if (w >= fineG(I, J) - 0.01) continue; // (already that low: the floors below can only raise it)
+      // (past its own lanes, the dig stops short of a street kept up beside it)
+      if (keep && lat > q.cw + 0.5) w = Math.max(w, keep(x, z, q.road));
+      const gw = guard(x, z); if (gw > w + 1) held?.(gw - w); w = Math.max(w, gw);
+      if (w >= fineG(I, J) - 0.01) continue;
+      if (w < fineG(I, J) - 0.01) setFine(I, J, w);
+      }
+    }
+    }
+  }
+}
+// ---------- bridges too short for what runs under them. The map's bridge often stops right at the street it crosses
+// (or a ramp from it runs down beside the street below), so there's nowhere to dig under its end without leaving the
+// end in mid air. prepareDecks works the digs out once, finds every end that held a dig up, and fixes the map before
+// the city is built: a bridge that ends on the street it crosses is carried on along the road it lands on until it's
+// past that street; a short street from a bridge's end down into a dug one becomes a ramp, a deck down to the dip.
+// Then setupDecks runs on the fixed map.
+const heldEnds = new Map<number, number>(); // bridge end node -> how far it held a dig up
+const feet = new Map<number, number>(); // the foot of a ramp: down in the dip, at the dug ground's height
+let lastCuts: Map<string, { p: number[]; L: number[]; c: number; cw: number; want: Float32Array; road: number }> = new Map();
+export function prepareDecks(D: DeckData) {
+  feet.clear();
+  setupDecks(D, true);
+  if (!M || !heldEnds.size) return;
+  const lenOf = (p: number[]) => { const L = [0]; for (let i = 2; i < p.length; i += 2) L.push(L[L.length - 1] + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1])); return L; };
+  const at = new Map<number, number[]>(); D.roads.forEach((r, i) => { for (const n of [r.a, r.b]) (at.get(n) ?? at.set(n, []).get(n)!).push(i); });
+  // is a spot inside a dig (a street or track other than `skip`, dug more than half a meter there)
+  const inDig = (x: number, z: number, skip: number) => {
+    for (const q of lastCuts.values()) {
+      if (q.road === skip && skip >= 0) continue;
+      for (let i = 0; i + 3 < q.p.length; i += 2) {
+        const ax = q.p[i], az = q.p[i + 1], dx = q.p[i + 2] - ax, dz = q.p[i + 3] - az, l2 = dx * dx + dz * dz || 1;
+        if (Math.abs(x - ax) > 40 + Math.abs(dx) || Math.abs(z - az) > 40 + Math.abs(dz)) continue;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+        if (Math.hypot(x - ax - dx * t, z - az - dz * t) > q.c + 1) continue;
+        const sA = q.L[i / 2] + t * Math.sqrt(l2), f = Math.max(0, Math.min(q.want.length - 1.001, sA / FS)), k = Math.floor(f), w = q.want[k] + (q.want[k + 1] - q.want[k]) * (f - k);
+        if (isFinite(w) && w < coarse(G, x, z) - 0.5) return true;
+      }
+    }
+    return false;
+  };
+  const split: { ri: number; n: number; s: number }[] = [], ramps = new Set<number>();
+  for (const n of heldEnds.keys()) {
+    const ground = (at.get(n) ?? []).filter((i) => !D.roads[i].b2);
+    if (!ground.length) continue;
+    if (ground.length === 1) {
+      // carried on along the one road it lands on: to 5 m past the last of the dig there
+      const ri = ground[0], r = D.roads[ri], p = r.a === n ? r.p : rev(r.p), L = lenOf(p), T = L[L.length - 1];
+      let last = -1;
+      for (let s2 = 0; s2 <= Math.min(T, 90); s2 += 2) { const [x, z] = along2(p, L, s2); if (inDig(x, z, ri)) last = s2; }
+      if (last < 0) continue;
+      split.push({ ri, n, s: last + 6 });
+      continue;
+    }
+    // at a junction: each short street from it that goes down into a dig is a ramp
+    for (const ri of ground) {
+      const r = D.roads[ri], m = r.a === n ? r.b : r.a, p = r.a === n ? r.p : rev(r.p), L = lenOf(p), T = L[L.length - 1];
+      if (T > 160) continue;
+      const fx = D.nodes[m * 2], fz = D.nodes[m * 2 + 1], foot = sample(G, fx, fz);
+      if (coarse(G, fx, fz) - foot < 1 || !inDig(fx, fz, ri)) continue;
+      ramps.add(ri); feet.set(m, foot);
+    }
+  }
+  // a short street from a bridge's end that the dig still leaves steep or leaning (squeezed between the bridge's end
+  // and a dug street beside it): it's carried as a deck too, from the bridge's end to its other end (down in the dip
+  // if that's dug)
+  const pinnedNodes = new Set<number>(); D.roads.forEach((r, i) => { if (r.b2 && roadDeck.has(i)) for (const n of [r.a, r.b]) if (!nodeDeck.has(n)) pinnedNodes.add(n); });
+  for (const n of pinnedNodes) for (const ri of at.get(n) ?? []) {
+    const r = D.roads[ri]; if (r.b2 || ramps.has(ri)) continue;
+    const L = lenOf(r.p), T = L[L.length - 1]; if (T > 90) continue;
+    let bad = false;
+    for (let s2 = FS, py = sample(G, r.p[0], r.p[1]), p0 = coarse(G, r.p[0], r.p[1]); s2 <= T + 0.01 && !bad; s2 += FS) {
+      const [x, z, ux, uz] = along2(r.p, L, Math.min(s2, T)), y = sample(G, x, z), y0 = coarse(G, x, z), hw = r.w / 2;
+      const lean = Math.abs(sample(G, x - uz * hw, z + ux * hw) - sample(G, x + uz * hw, z - ux * hw)) / (2 * hw);
+      const lean0 = Math.abs(coarse(G, x - uz * hw, z + ux * hw) - coarse(G, x + uz * hw, z - ux * hw)) / (2 * hw);
+      bad = Math.abs(y - py) / FS > Math.max(0.2, Math.abs(y0 - p0) / FS + 0.05) || lean > Math.max(0.15, lean0 + 0.05);
+      py = y; p0 = y0;
+    }
+    if (!bad) continue;
+    ramps.add(ri);
+    const m = r.a === n ? r.b : r.a, fx = D.nodes[m * 2], fz = D.nodes[m * 2 + 1], foot = sample(G, fx, fz);
+    if (coarse(G, fx, fz) - foot > 0.3) feet.set(m, foot);
+  }
+  for (const ri of ramps) D.roads[ri].b2 = 1;
+  for (const { ri, n, s: s0 } of split) {
+    const r = D.roads[ri], fwd = r.a === n, p = fwd ? r.p : rev(r.p), L = lenOf(p), T = L[L.length - 1];
+    if (s0 >= T - 4) { r.b2 = 1; continue; }
+    // a new junction where the bridge comes down: the first piece is bridge, the rest the road as it was
+    const [x, z] = along2(p, L, s0); let k = 1; while (k < L.length - 1 && L[k] <= s0) k++;
+    const a = [...p.slice(0, k * 2), x, z], b = [x, z, ...p.slice(k * 2)], m = D.nodes.length / 2;
+    D.nodes.push(x, z);
+    const deckPart = { ...r, p: fwd ? a : rev(a), a: fwd ? n : m, b: fwd ? m : n, b2: 1 as const };
+    const rest = { ...r, p: fwd ? b : rev(b), a: fwd ? m : r.a, b: fwd ? r.b : m };
+    D.roads[ri] = rest; D.roads.push(deckPart);
+  }
+}
+const rev = (p: number[]) => { const o: number[] = []; for (let i = p.length - 2; i >= 0; i -= 2) o.push(p[i], p[i + 1]); return o; };
+interface DeckData { nodes: number[]; roads: { a: number; b: number; p: number[]; w: number; k: number; b2?: 1; n?: string }[]; rails: { p: number[]; b?: 1; t?: number }[] }
+export function setupDecks(D: DeckData, quick = false) {
   decks.clear(); roadDeck.clear(); railDeck.clear(); nodeDeck.clear();
+  tiles.length = 0; dipWalls.length = 0; G0 = null;
   if (!M) return;
+  TW = Math.ceil(((M.w - 1) * M.step) / TS); TH = Math.ceil(((M.h - 1) * M.step) / TS); tileOf = new Int32Array(TW * TH).fill(-1);
+  // every road by the tiles its line (and sidewalks) passes over, so the digs only look at the streets near them
+  const roadsIn = new Map<number, number[]>();
+  D.roads.forEach((r, i) => {
+    const R = r.w / 2 + SIDEWALK + 1;
+    for (let k = 0; k + 3 < r.p.length; k += 2) {
+      const i0 = Math.floor((Math.min(r.p[k], r.p[k + 2]) - R - M!.x0) / TS), i1 = Math.floor((Math.max(r.p[k], r.p[k + 2]) + R - M!.x0) / TS);
+      const j0 = Math.floor((Math.min(r.p[k + 1], r.p[k + 3]) - R - M!.z0) / TS), j1 = Math.floor((Math.max(r.p[k + 1], r.p[k + 3]) + R - M!.z0) / TS);
+      for (let a = i0; a <= i1; a++) for (let b = j0; b <= j1; b++) { const kk = b * 100003 + a, l = roadsIn.get(kk) ?? roadsIn.set(kk, []).get(kk)!; if (l[l.length - 1] !== i) l.push(i); }
+    }
+  });
+  // the roads over any of the tiles made so far
+  const nearTiles = () => { const out = new Set<number>(); for (let tj = 0; tj < TH; tj++) for (let ti = 0; ti < TW; ti++) if (tileOf[tj * TW + ti] >= 0) for (const i of roadsIn.get(tj * 100003 + ti) ?? []) out.add(i); return [...out].sort((a, b) => a - b); };
   const len = (p: number[]) => { const L = [0]; for (let i = 2; i < p.length; i += 2) L.push(L[L.length - 1] + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1])); return L; };
   // which junctions touch ground (a road that isn't a bridge): those hold the deck's ends at the ground
   const onGround = new Set<number>(), bridgeAt = new Map<number, number[]>();
@@ -275,7 +507,7 @@ export function setupDecks(D: DeckData) {
     for (const n of [r.a, r.b]) (bridgeAt.get(n) ?? bridgeAt.set(n, []).get(n)!).push(i);
   });
   const H = new Map<number, number>();
-  for (const n of bridgeAt.keys()) H.set(n, sample(G, D.nodes[n * 2], D.nodes[n * 2 + 1]));
+  for (const n of bridgeAt.keys()) H.set(n, feet.get(n) ?? sample(G, D.nodes[n * 2], D.nodes[n * 2 + 1]));
   // the junctions out on a bridge take the average of their neighbors along it, weighted by nearness: a straight run
   // between the two ends (and the top of a long ramp where pieces meet in the air)
   const free = [...bridgeAt.keys()].filter((n) => !onGround.has(n));
@@ -298,9 +530,20 @@ export function setupDecks(D: DeckData) {
     }
   }
   for (const n of free) if (!onGround.has(n)) nodeDeck.set(n, H.get(n)!);
-  // a straight run between the two ends, never under the ground it crosses
-  const along = (p: number[], ya: number, yb: number) => { const L = len(p), T = L[L.length - 1] || 1; return L.map((l, i) => Math.max(ya + ((yb - ya) * l) / T, sample(G, p[i * 2], p[i * 2 + 1]))); };
-  D.roads.forEach((r, i) => { if (!r.b2) return; const ys = along(r.p, H.get(r.a)!, H.get(r.b)!); roadDeck.set(i, ys); addDeck(r.p, ys, r.w / 2 + 0.6); });
+  // a straight run between the two ends, never under the ground it crosses: not at its points, and not between them
+  // either (a point out on the span is raised where the ground rises over the straight line from it to the next)
+  const along = (p: number[], ya: number, yb: number) => {
+    const L = len(p), T = L[L.length - 1] || 1, ys = L.map((l, i) => Math.max(ya + ((yb - ya) * l) / T, sample(G, p[i * 2], p[i * 2 + 1])));
+    for (let i = 0; i + 1 < ys.length; i++) {
+      const sl = L[i + 1] - L[i], n = Math.ceil(sl / 2); let over = 0;
+      for (let q = 1; q < n; q++) { const t = q / n; over = Math.max(over, sample(G, p[i * 2] + (p[i * 2 + 2] - p[i * 2]) * t, p[i * 2 + 1] + (p[i * 2 + 3] - p[i * 2 + 1]) * t) + 0.05 - (ys[i] + (ys[i + 1] - ys[i]) * t)); }
+      if (over <= 0) continue;
+      if (i > 0) ys[i] += over; if (i + 1 < ys.length - 1) ys[i + 1] += over;
+    }
+    return ys;
+  };
+  // (a city street's deck carries its sidewalks across too: real.ts draws them)
+  D.roads.forEach((r, i) => { if (!r.b2) return; const ys = along(r.p, H.get(r.a)!, H.get(r.b)!); roadDeck.set(i, ys); addDeck(r.p, ys, r.w / 2 + (r.k <= 4 ? SIDEWALK + 0.3 : 0.6)); });
   // the rail bridges: the same, with their ends joined where they meet. A long viaduct comes in the map as several
   // bridge pieces end to end; on its own each one ran from the ground at one end to the ground at the other, so the
   // track dipped to the street at every joint out in the air and the trains rode down onto the road and back up
@@ -339,12 +582,71 @@ export function setupDecks(D: DeckData) {
       const ys = along(r.p, RH.get(a)!, RH.get(b)!); railDeck.set(i, ys); addDeck(r.p, ys, 2.4);
     });
   }
-  // the ground as surveyed, before the underpasses are dug: the railroad keeps to it (below)
-  G0 = G.slice();
-  // underpasses: where a street or track runs under a bridge, its ground dips so there's a truck's height of room
-  // under the slab (the 10 m survey grid rounds off the real dips), easing back up at an 8% grade
-  const ROOM = 6.2, GRADE = 0.08, m = M;
-  const under = (p: number[], hw: number) => {
+  // ---------- underpasses: where a street or track runs under a bridge, it's dug down so there's room under the slab
+  // (the survey's 10 m grid rounds off the real cuts). The dig is kept on the fine 2 m tiles (below), only as wide as
+  // the street and its sidewalks, with a retaining wall each side, easing back up at an 8% grade along the street. A
+  // street that meets a dug one inside its dip goes down with it and climbs back out the same way, so a crossing in the
+  // dip is level and nothing leans. A bridge's end on the ground is never dug out from under it (that was the deck
+  // ending in mid air over a pit, and the trench's edge bleeding 10 m out across the streets beside it)
+  const GRADE = 0.08, m = M;
+  const sw = (k: number) => (k <= 4 ? SIDEWALK + 0.4 : 1.2);
+  // a deck's ends on the ground: the abutments. Behind one (on the street leading onto the bridge) nothing is dug; in
+  // front of it, under the deck, the ground drops away steeply (the abutment's face)
+  const pins: { x: number; z: number; ux: number; uz: number; y: number; hw: number; n: number }[] = [];
+  D.roads.forEach((r, i) => {
+    if (!r.b2) return; const ys = roadDeck.get(i)!, p = r.p, L = p.length;
+    for (const [n, e] of [[r.a, 0], [r.b, 1]] as const) {
+      if (nodeDeck.has(n)) continue;
+      const x = e ? p[L - 2] : p[0], z = e ? p[L - 1] : p[1], x2 = e ? p[L - 4] : p[2], z2 = e ? p[L - 3] : p[3], l = Math.hypot(x2 - x, z2 - z) || 1;
+      pins.push({ x, z, ux: (x2 - x) / l, uz: (z2 - z) / l, y: e ? ys[ys.length - 1] : ys[0], hw: r.w / 2 + sw(r.k) + 1.5, n });
+    }
+  });
+  const pinned = new Map<number, number>(); for (const q of pins) pinned.set(q.n, Math.max(pinned.get(q.n) ?? -Infinity, q.y));
+  // (a bridge's end that held a dig up by more than a meter: prepareDecks lengthens that bridge or makes a ramp of it)
+  heldEnds.clear();
+  const hold = (by: number) => { if (holder) heldEnds.set(holder.n, Math.max(heldEnds.get(holder.n) ?? 0, by)); };
+  let holder: (typeof pins)[number] | null = null;
+  const pinGrid = new Map<number, typeof pins>();
+  for (const q of pins) for (let a = Math.floor((q.x - 40) / 40); a <= Math.floor((q.x + 40) / 40); a++) for (let b = Math.floor((q.z - 40) / 40); b <= Math.floor((q.z + 40) / 40); b++) { const kk = dkey(a, b); (pinGrid.get(kk) ?? pinGrid.set(kk, []).get(kk)!).push(q); }
+  const guard = (x: number, z: number) => {
+    let lo = -Infinity; holder = null;
+    for (const q of pinGrid.get(dkey(Math.floor(x / 40), Math.floor(z / 40))) ?? []) {
+      const vx = x - q.x, vz = z - q.z; if (Math.abs(vx) > 40 || Math.abs(vz) > 40) continue;
+      const a = vx * q.ux + vz * q.uz, lat = Math.abs(vx * q.uz - vz * q.ux);
+      if (lat > q.hw + 2 || a > 8.5) continue;
+      const y = q.y - 3 * Math.max(0, a - 2.5) - 3 * Math.max(0, lat - q.hw); if (y > lo) { lo = y; holder = q; }
+    }
+    return lo;
+  };
+  // each line to dig: its points, its arc length at each, the half width of the cut, and the height wanted along it
+  // every 2 m (Infinity = not dug)
+  interface Cut { p: number[]; L: number[]; c: number; cw: number; want: Float32Array; road: number; grade: number; dirty: boolean; lo: number; hi: number; gnd: Float32Array }
+  const cuts = new Map<string, Cut>(); lastCuts = cuts;
+  const cutOf = (key: string, p: number[], c: number, road: number, grade: number) => {
+    const cw = road >= 0 ? D.roads[road].w / 2 : 2.2;
+    let q = cuts.get(key);
+    if (!q) { const L = len(p); const n = Math.max(2, Math.ceil(L[L.length - 1] / FS) + 1), gnd = new Float32Array(n);
+      // (the lowest of the ground along it, within its cut, at each 2 m: where a lower want can dig at all)
+      for (let k = 0, i = 0; k < n; k++) {
+        const s2 = Math.min(k * FS, L[L.length - 1]); while (i + 2 < L.length && L[i + 1] < s2) i++;
+        const ax = p[i * 2], az = p[i * 2 + 1], ex = p[i * 2 + 2], ez = p[i * 2 + 3], l = Math.hypot(ex - ax, ez - az) || 1, t = Math.max(0, Math.min(1, (s2 - L[i]) / l)), x = ax + (ex - ax) * t, z = az + (ez - az) * t, nx = -(ez - az) / l, nz = (ex - ax) / l;
+        gnd[k] = Math.min(sample(G, x, z), sample(G, x + nx * c, z + nz * c), sample(G, x - nx * c, z - nz * c));
+      }
+      q = { p, L, c, cw, road, grade, dirty: false, lo: 1e9, hi: -1, gnd, want: new Float32Array(n).fill(Infinity) }; cuts.set(key, q); }
+    return q;
+  };
+  // a ramp along a cut: at height y at s0 (level for `flat` each way), up at the cut's grade; true if it lowered anything
+  const ramp = (q: Cut, s0: number, y: number, flat: number) => {
+    let ch = false;
+    // (no dig is deeper than ~12 m, so nothing changes further out than the ramp back up from that)
+    const k0 = Math.max(0, Math.floor((s0 - flat - 12 / q.grade) / FS)), k1 = Math.min(q.want.length - 1, Math.ceil((s0 + flat + 12 / q.grade) / FS));
+    for (let k = k0; k <= k1; k++) { const w = y + q.grade * Math.max(0, Math.abs(k * FS - s0) - flat); if (w < q.want[k] - 0.01) { q.want[k] = w; ch = true; if (w < q.gnd[k] + 0.5) { q.lo = Math.min(q.lo, k); q.hi = Math.max(q.hi, k); } } }
+    if (ch) q.dirty = true;
+    return ch;
+  };
+  const wantAt = (q: Cut, s: number) => { const f = Math.max(0, Math.min(q.want.length - 1.001, s / FS)), k = Math.floor(f); return q.want[k] + (q.want[k + 1] - q.want[k]) * (f - k); };
+  const under = (key: string, p: number[], c: number, road: number, room: number, grade: number) => {
+    const L = len(p);
     for (let i = 0; i + 3 < p.length; i += 2) {
       const ax = p[i], az = p[i + 1], ex = p[i + 2], ez = p[i + 3], sl = Math.hypot(ex - ax, ez - az); if (sl < 0.1) continue;
       const ux = (ex - ax) / sl, uz = (ez - az) / sl;
@@ -356,44 +658,241 @@ export function setupDecks(D: DeckData) {
         const t = ((d.ax - ax) * dz - (d.az - az) * dx) / den, s2 = ((d.ax - ax) * uz - (d.az - az) * ux) / den;
         // (a street that starts or ends on the bridge's line is its approach, not a way under it)
         if (t < 0.3 || t > sl - 0.3 || s2 < 0 || s2 > 1) continue;
-        const X = ax + ux * t, Z = az + uz * t, need = d.ay + (d.by - d.ay) * s2 - ROOM;
-        const drop = sample(G, X, Z) - need; if (drop <= 0) continue;
-        const flat = d.hw + 6, reach = flat + drop / GRADE + m.step;
-        const i0 = Math.max(0, Math.floor((X - reach - m.x0) / m.step)), i1 = Math.min(m.w - 1, Math.ceil((X + reach - m.x0) / m.step));
-        const j0 = Math.max(0, Math.floor((Z - reach - m.z0) / m.step)), j1 = Math.min(m.h - 1, Math.ceil((Z + reach - m.z0) / m.step));
-        for (let jj = j0; jj <= j1; jj++) for (let ii = i0; ii <= i1; ii++) {
-          const vx = m.x0 + ii * m.step - X, vz = m.z0 + jj * m.step - Z, al = Math.abs(vx * ux + vz * uz), lat = Math.abs(vx * uz - vz * ux);
-          if (lat > hw + 4 || al > reach) continue;
-          const k = jj * m.w + ii, want = need + GRADE * Math.max(0, al - flat);
-          if (G[k] > want) { const wet = S[k] - G[k] > 0.5; G[k] = want; S[k] = wet ? Math.min(S[k], want + BED) : want; }
-        }
+        const X = ax + ux * t, Z = az + uz * t, need = d.ay + (d.by - d.ay) * s2 - room;
+        if (sample(G, X, Z) - need <= 0) continue;
+        // level all the way under the deck (crossing at a slant, that's further along this line), then the ramps
+        const sin = Math.abs(den) / (Math.hypot(dx, dz) || 1), flat = Math.min(45, (d.hw + c * Math.sqrt(Math.max(0, 1 - sin * sin))) / Math.max(0.25, sin) + 3);
+        ramp(cutOf(key, p, c, road, grade), L[i / 2] + t, need, flat);
       }
     }
   };
-  D.roads.forEach((r) => { if (!r.b2) under(r.p, r.w / 2); });
-  D.rails.forEach((r) => { if (!r.b) under(r.p, 2.5); });
-  // where a street's underpass was dug out across the railroad near a bridge (the map's bridge stops short of the dip),
-  // the track doesn't go down into it: it carries straight over at the surveyed height, on a short deck of its own
-  // (real.ts draws it raised, trains.ts runs on it). That was the trains rolling down off their bridge onto the street
-  const g0 = G0;
-  D.rails.forEach((r) => {
-    if (r.b || r.t) return;
-    let run: number[] = [], ys: number[] = [];
-    const flush = () => { if (run.length >= 4) addDeck(run, ys, 2.4); run = []; ys = []; };
-    for (let k = 0; k + 3 < r.p.length; k += 2) {
-      const ax = r.p[k], az = r.p[k + 1], ex = r.p[k + 2], ez = r.p[k + 3], n = Math.max(1, Math.ceil(Math.hypot(ex - ax, ez - az) / 4));
-      for (let q = k ? 1 : 0; q <= n; q++) {
-        const x = ax + ((ex - ax) * q) / n, z = az + ((ez - az) * q) / n;
-        if (railDug(x, z) > 0.3) { if (!run.length && (k || q)) { const px = ax + ((ex - ax) * (q - 1)) / n, pz = az + ((ez - az) * (q - 1)) / n; run.push(px, pz); ys.push(sample(g0, px, pz)); } run.push(x, z); ys.push(sample(g0, x, z)); }
-        else if (run.length) { run.push(x, z); ys.push(sample(g0, x, z)); flush(); }
+  // tracks first (the trains run on the track's own ground, dug or not), then the streets
+  D.rails.forEach((r, i) => { if (!r.b && !r.t) under('r' + i, r.p, 3.2, -1, 6.2, 0.06); });
+  // a dip near the end of one piece of track goes on into the next
+  {
+    const rk = (x: number, z: number) => `${Math.round(x / 3)},${Math.round(z / 3)}`;
+    const at = new Map<string, number[]>();
+    D.rails.forEach((r, i) => { if (r.b || r.t || r.p.length < 4) return; for (const k of [rk(r.p[0], r.p[1]), rk(r.p[r.p.length - 2], r.p[r.p.length - 1])]) (at.get(k) ?? at.set(k, []).get(k)!).push(i); });
+    for (let it = 0, ch = true; ch && it < 12; it++) {
+      ch = false;
+      for (const [key, q] of [...cuts]) {
+        if (q.road >= 0) continue;
+        const ri = +key.slice(1), p = D.rails[ri].p;
+        for (const e of [0, 1]) {
+          const y = e ? q.want[q.want.length - 1] : q.want[0]; if (!isFinite(y)) continue;
+          const x = e ? p[p.length - 2] : p[0], z = e ? p[p.length - 1] : p[1];
+          if (y > sample(G, x, z) - 0.05) continue;
+          for (const o of at.get(rk(x, z)) ?? []) {
+            if (o === ri) continue; const op = D.rails[o].p, oe = Math.hypot(op[0] - x, op[1] - z) < 4 ? 0 : 1, oq = cutOf('r' + o, op, 3.2, -1, 0.06), oL = oq.L[oq.L.length - 1];
+            if (ramp(oq, oe ? oL : 0, y, 0)) ch = true;
+          }
+        }
       }
     }
-    flush();
-  });
+  }
+  for (const q of cuts.values()) { digCut(q, guard, hold); q.dirty = false; q.lo = 1e9; q.hi = -1; }
+  // the ground the trains run on: dug for the tracks, not for the streets (below)
+  for (const t of tiles) t.g0.set(t.g);
+  G0 = G.slice();
+  // the streets: dug under the decks, then whatever meets them inside the dip, out along each street from the junction
+  D.roads.forEach((r, i) => { if (!r.b2) under('s' + i, r.p, r.w / 2 + sw(r.k), i, 5.6, GRADE); });
+  // a street from a bridge's end that doesn't itself pass under anything stays up at street level (a frontage road
+  // between two overpasses, beside the sunken street): nothing pulls it down, and a dig beside it stops at its edge
+  const kept = new Set<number>();
+  D.roads.forEach((r, i) => { if (!r.b2 && !cuts.has('s' + i) && (pinned.has(r.a) || pinned.has(r.b))) kept.add(i); });
+  // (a kept street's ends hold up whatever meets it there, like a bridge's end does)
+  for (const i of kept) for (const n of [D.roads[i].a, D.roads[i].b]) if (!pinned.has(n)) pinned.set(n, coarse(G, D.nodes[n * 2], D.nodes[n * 2 + 1]));
+  const keptGrid = new Map<number, number[]>();
+  for (const i of kept) { const p = D.roads[i].p; for (let k = 0; k + 3 < p.length; k += 2) for (let a = Math.floor((Math.min(p[k], p[k + 2]) - 12) / 40); a <= Math.floor((Math.max(p[k], p[k + 2]) + 12) / 40); a++) for (let b = Math.floor((Math.min(p[k + 1], p[k + 3]) - 12) / 40); b <= Math.floor((Math.max(p[k + 1], p[k + 3]) + 12) / 40); b++) { const kk = dkey(a, b); (keptGrid.get(kk) ?? keptGrid.set(kk, []).get(kk)!).push(i * 100000 + k); } }
+  const keep = (x: number, z: number, self: number) => {
+    let lo = -Infinity;
+    for (const code of keptGrid.get(dkey(Math.floor(x / 40), Math.floor(z / 40))) ?? []) {
+      const i = Math.floor(code / 100000), k = code % 100000; if (i === self) continue;
+      const r = D.roads[i], ax = r.p[k], az = r.p[k + 1], dx = r.p[k + 2] - ax, dz = r.p[k + 3] - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      const d = Math.hypot(x - ax - dx * t, z - az - dz * t);
+      lo = Math.max(lo, coarse(G, ax + dx * t, az + dz * t) - 3 * Math.max(0, d - r.w / 2 - (r.k <= 4 ? SIDEWALK : 0) - 0.5));
+    }
+    return lo;
+  };
+  {
+    const at = new Map<number, number[]>();
+    D.roads.forEach((r, i) => { if (r.b2) return; for (const n of [r.a, r.b]) (at.get(n) ?? at.set(n, []).get(n)!).push(i); });
+    const roadCut = (i: number) => { const r = D.roads[i]; return cutOf('s' + i, r.p, r.w / 2 + sw(r.k), i, GRADE); };
+    const spread = () => {
+      for (let it = 0, ch = true; ch && it < 30; it++) {
+        ch = false;
+        for (const q of [...cuts.values()]) {
+          if (q.road < 0) continue;
+          const r = D.roads[q.road], T = q.L[q.L.length - 1];
+          // a street ends at a bridge's end: it climbs back to the deck by the time it gets there
+          for (const [n, s] of [[r.a, 0], [r.b, T]] as const) { const py = pinned.get(n); if (py !== undefined) for (let k = Math.max(0, Math.floor((s - 110) / FS)), k1 = Math.min(q.want.length - 1, Math.ceil((s + 110) / FS)); k <= k1; k++) { const v = Math.max(q.want[k], py - 0.12 * Math.max(0, Math.abs(k * FS - s) - 2)); if (v !== q.want[k]) q.want[k] = v; } }
+          for (const [n, s] of [[r.a, 0], [r.b, T]] as const) {
+            const y = wantAt(q, s); if (!isFinite(y) || y > sample(G, D.nodes[n * 2], D.nodes[n * 2 + 1]) - 0.05) continue;
+            for (const o of at.get(n)!) {
+              if (o === q.road || kept.has(o)) continue; const or = D.roads[o], oq = roadCut(o);
+              if (ramp(oq, or.a === n ? 0 : oq.L[oq.L.length - 1], y, 0)) ch = true;
+            }
+          }
+        }
+      }
+    };
+    spread();
+    for (const q of cuts.values()) if (q.road >= 0 && q.dirty) { digCut(q, guard, hold, keep); q.dirty = false; q.lo = 1e9; q.hi = -1; }
+    // any other street that runs into a dug one (or a track's cut) without a junction there, or along its bank: it
+    // goes down to meet it too, so no street drops off the edge of a dig or leans across its bank
+    for (let round = 0; round < 8; round++) {
+      let more = false;      for (const i of nearTiles()) {
+        const r = D.roads[i];
+        if (r.b2 || kept.has(i)) continue;
+        const L = len(r.p), hw = r.w / 2;
+        for (let k = 0; k + 3 < r.p.length; k += 2) {
+          const ax = r.p[k], az = r.p[k + 1], ex = r.p[k + 2], ez = r.p[k + 3], sl = L[k / 2 + 1] - L[k / 2]; if (sl < 0.01) continue;
+          // (only the stretches over a tile)
+          let any = false;
+          for (let a = Math.floor((Math.min(ax, ex) - hw - m.x0) / TS); a <= Math.floor((Math.max(ax, ex) + hw - m.x0) / TS) && !any; a++) for (let b = Math.floor((Math.min(az, ez) - hw - m.z0) / TS); b <= Math.floor((Math.max(az, ez) + hw - m.z0) / TS) && !any; b++) any = a >= 0 && b >= 0 && a < TW && b < TH && tileOf[b * TW + a] >= 0;
+          if (!any) continue;
+          const ux = (ex - ax) / sl, uz = (ez - az) / sl;
+          for (let t = 0; t <= sl + 0.01; t += FS) {
+            const x = ax + ux * Math.min(t, sl), z = az + uz * Math.min(t, sl);
+            // the street's middle and both its edges: the lowest of them
+            let y = Infinity, dug = 0;
+            for (const o of [0, hw, -hw]) { const px = x - uz * o, pz = z + ux * o, g = sample(G, px, pz); if (g < y) y = g; dug = Math.max(dug, coarse(G, px, pz) - g); }
+            if (dug > 0.25 && ramp(roadCut(i), L[k / 2] + Math.min(t, sl), y, 0)) more = true;
+          }
+        }
+      }
+      if (!more) break;
+      spread();
+      for (const q of cuts.values()) if (q.road >= 0 && q.dirty) { digCut(q, guard, hold, keep); q.dirty = false; q.lo = 1e9; q.hi = -1; }
+    }
+  }
+  // (a quick pass, only to find what prepareDecks has to fix, stops here)
+  if (quick) return;
+  // last, the streets' own surfaces in and around the digs: no fine step between two neighbors steeper than 10% where
+  // the survey there isn't that steep (two dug carriageways side by side, a street running along a dig's edge). The
+  // higher side comes down; a kept street and a bridge's end stay where they are
+  {
+    const mask: number[] = [], seen = new Map<Tile, Uint8Array>(), FW = Math.round(((M.w - 1) * M.step) / FS) + 1;
+    // (a fine point's own tile, and its place in it: the one tile it's inside of, or the last one along an edge)
+    const own = (I: number, J: number): [Tile | null, number] => { const ti = Math.min(TW - 1, Math.floor(I / TN)), tj = Math.min(TH - 1, Math.floor(J / TN)), t = tileAt(ti, tj, false); return [t, (J - tj * TN) * (TN + 1) + (I - ti * TN)]; };
+    for (const i of nearTiles()) {
+      const r = D.roads[i];
+      if (r.b2 || kept.has(i)) continue;
+      const R = r.w / 2 + (r.k <= 4 ? SIDEWALK : 0);
+      for (let k = 0; k + 3 < r.p.length; k += 2) {
+        const ax = r.p[k], az = r.p[k + 1], dx = r.p[k + 2] - ax, dz = r.p[k + 3] - az, l2 = dx * dx + dz * dz || 1;
+        const J0 = Math.ceil((Math.min(az, az + dz) - R - m.z0) / FS), J1 = Math.floor((Math.max(az, az + dz) + R - m.z0) / FS);
+        for (let J = Math.max(0, J0); J <= J1; J++) {
+          const zr = m.z0 + J * FS; let xa = Infinity, xb = -Infinity;
+          const nU = Math.max(2, Math.ceil(Math.sqrt(l2) / 4));
+          for (let u = 0; u <= nU; u++) { const cx2 = ax + (dx * u) / nU, cz2 = az + (dz * u) / nU, h = R * R - (zr - cz2) * (zr - cz2); if (h < 0) continue; const r2 = Math.sqrt(h); xa = Math.min(xa, cx2 - r2); xb = Math.max(xb, cx2 + r2); }
+          if (xa > xb) continue;
+          for (let I = Math.max(0, Math.ceil((xa - m.x0) / FS) - 1); I <= Math.floor((xb - m.x0) / FS) + 1; I++) {
+          const x = m.x0 + I * FS, z = m.z0 + J * FS; if (!onTile(x, z)) continue;
+          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+          if (Math.hypot(x - ax - dx * t, z - az - dz * t) > R) continue;
+          const [tl, li] = own(I, J); if (!tl) continue;
+          const sn = seen.get(tl) ?? seen.set(tl, new Uint8Array((TN + 1) * (TN + 1))).get(tl)!; if (sn[li]) continue; sn[li] = 1; mask.push(J * FW + I);
+          }
+        }
+      }
+    }
+    const SL = 0.1, nb = [[1, 0, FS], [-1, 0, FS], [0, 1, FS], [0, -1, FS], [1, 1, FS * Math.SQRT2], [-1, -1, FS * Math.SQRT2], [1, -1, FS * Math.SQRT2], [-1, 1, FS * Math.SQRT2]];
+    const list = mask.sort((a, b) => a - b), N = list.length, cnA = new Float32Array(N * 8);
+    const where = new Map<Tile, Int32Array>();
+    list.forEach((id, q) => { const I = id % FW, J = (id - I) / FW, [tl, li] = own(I, J); (where.get(tl!) ?? where.set(tl!, new Int32Array((TN + 1) * (TN + 1)).fill(-1)).get(tl!)!)[li] = q; });
+    const at2 = { get: (id: number) => { const I = id % FW, J = (id - I) / FW, [tl, li] = own(I, J); if (!tl) return undefined; const w = where.get(tl); const v = w ? w[li] : -1; return v >= 0 ? v : undefined; } };
+    // each point's ground and survey, and its neighbors' (a neighbor off the streets never changes here)
+    const g = new Float32Array(N), c0 = new Float32Array(N), nbI = new Int32Array(N * 8), nbG = new Float32Array(N * 8), nbOk = new Uint8Array(N * 8);
+    for (let q = 0; q < N; q++) {
+      const id = list[q], I = id % FW, J = (id - I) / FW, x = m.x0 + I * FS, z = m.z0 + J * FS;
+      g[q] = fineG(I, J); c0[q] = fineSv(I, J);
+      nb.forEach(([a2, b2, d], e) => {
+        const o = at2.get((J + b2) * FW + I + a2), cn = fineSv(I + a2, J + b2);
+        nbI[q * 8 + e] = o ?? -1; nbG[q * 8 + e] = o === undefined ? fineG(I + a2, J + b2) : 0;
+        nbOk[q * 8 + e] = c0[q] - cn < SL * d ? 1 : 0; // (the survey itself isn't that steep there)
+        if (o === undefined && !(nbG[q * 8 + e] < cn - 0.05)) nbOk[q * 8 + e] = 0; // (only a dug neighbor pulls)
+        cnA[q * 8 + e] = cn;
+      });
+    }
+    const floor = new Float32Array(N).fill(NaN);
+    for (let pass = 0; pass < 8; pass++) {
+      let ch = 0;
+      for (let k = 0; k < N; k++) {
+        const q = pass % 2 ? N - 1 - k : k;
+        let lo = g[q];
+        for (let e = 0; e < 8; e++) {
+          if (!nbOk[q * 8 + e]) continue;
+          const o = nbI[q * 8 + e], gn = o >= 0 ? g[o] : nbG[q * 8 + e];
+          if (o >= 0 && !(gn < cnA[q * 8 + e] - 0.05)) continue;
+          const v = gn + SL * nb[e][2]; if (v < lo) lo = v;
+        }
+        if (lo < g[q] - 0.02) {
+          if (Number.isNaN(floor[q])) { const id = list[q], I = id % FW, J = (id - I) / FW, x = m.x0 + I * FS, z = m.z0 + J * FS; floor[q] = Math.max(guard(x, z), keep(x, z, -1)); }
+          lo = Math.max(lo, floor[q]); if (lo < g[q] - 0.02) { g[q] = lo; ch++; }
+        }
+      }
+      if (!ch) break;
+    }
+    for (let q = 0; q < N; q++) { const id = list[q], I = id % FW, J = (id - I) / FW; if (g[q] < fineG(I, J) - 0.01) setFine(I, J, g[q]); }
+  }
+  // the retaining walls along each side of a dug street or track, where the ground beside it stands well above it.
+  // The top follows the bank's top, evened out over a few meters (the fine points make it ragged), never below the
+  // ground just behind the wall
+  dipWalls.length = 0;
+  // (no wall across a street's lanes, where it joins or crosses the dig, or its own round a tight bend: open to it; a deck's
+  // only where the wall stops under its slab)
+  const inLanes = (x: number, z: number, own: number, under: boolean) => {
+    for (const i of roadsIn.get(Math.floor((z - M!.z0) / TS) * 100003 + Math.floor((x - M!.x0) / TS)) ?? []) {
+      if (under && i !== own && roadDeck.has(i)) continue;
+      const r = D.roads[i], p = r.p, hw = r.w / 2;
+      for (let k = 0; k + 3 < p.length; k += 2) {
+        const ax = p[k], az = p[k + 1], dx = p[k + 2] - ax, dz = p[k + 3] - az, l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+        if (Math.hypot(x - ax - dx * t, z - az - dz * t) < hw) return true;
+      }
+    }
+    return false;
+  };
+  for (const q of cuts.values()) {
+    const p = q.p, T = q.L[q.L.length - 1], n = Math.floor(T / FS) + 1;
+    for (const sd of [1, -1]) {
+      const pt: number[][] = [];
+      for (let k = 0; k < n; k++) {
+        const s2 = Math.min(k * FS, T), [x, z, ux, uz] = along2(p, q.L, s2), nx = -uz * sd, nz = ux * sd;
+        // the wall stands where the dig's bank starts: its own (just past its sidewalks), or nearer where it stopped
+        // short of a street kept up beside it (the same lines the dig followed, so the wall runs straight)
+        const w0 = wantAt(q, s2);
+        let ow = q.c + 0.7;
+        if (isFinite(w0) && q.road >= 0) for (let o = q.cw + 0.5; o < ow; o += 0.25) if (keep(x + nx * o, z + nz * o, q.road) > w0 + 0.3) { ow = o; break; }
+        const hi = Math.max(sample(G, x + nx * (ow + 1.5), z + nz * (ow + 1.5)), sample(G, x + nx * (ow + 3), z + nz * (ow + 3)), sample(G, x + nx * (ow + 4.5), z + nz * (ow + 4.5)));
+        pt.push([x, z, ow, hi, nx, nz, isFinite(w0) ? 1 : 0, w0]);
+      }
+      // (the nearer of the neighbors' wall lines, so it doesn't zigzag between two lines a fine point apart)
+      const ows = pt.map((_, k) => { let o = Infinity; for (let d = -2; d <= 2; d++) o = Math.min(o, pt[Math.max(0, Math.min(n - 1, k + d))][2]); return o; });
+      // (its foot down at the dig's floor, buried wherever the fine ground beside it is higher; under a bridge it stops
+      // under the slab instead of standing up through the deck)
+      pt.forEach((r, k) => {
+        const o = ows[k]; r[0] += r[4] * o; r[1] += r[5] * o; r[2] = Math.min(isFinite(r[7]) ? r[7] : Infinity, sample(G, r[0] - r[4] * 0.3, r[1] - r[5] * 0.3));
+        r[8] = Infinity; for (const d of decksAt(r[0], r[1])) if (d > r[2] + 1.5) r[8] = Math.min(r[8], d - 1.15);
+      });
+      const top0 = pt.map((_, k) => { let h = -Infinity; for (let o = -4; o <= 4; o++) { const r = pt[Math.max(0, Math.min(n - 1, k + o))]; h = Math.max(h, r[3]); } return h; });
+      const top = top0.map((_, k) => { let a = 0; for (let o = -2; o <= 2; o++) a += top0[Math.max(0, Math.min(n - 1, k + o))]; return Math.max(top0[k] - 0.3, a / 5); });
+      for (let k = 0; k + 1 < n; k++) {
+        const A = pt[k], B = pt[k + 1];
+        if (!A[6] || !B[6] || Math.max(A[3] - A[2], B[3] - B[2]) < 0.45 || Math.hypot(B[0] - A[0], B[1] - A[1]) < 0.2) continue;
+        let open = false; for (let t = 0; t <= 1 && !open; t += 0.25) open = inLanes(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, q.road, isFinite(A[8]) || isFinite(B[8]));
+        if (open) continue;
+        dipWalls.push([A[0], A[1], B[0], B[1], A[2] - 0.4, B[2] - 0.4, Math.min(top[k] + 0.9, A[8]), Math.min(top[k + 1] + 0.9, B[8]), -A[4], -A[5], isFinite(A[8]) || isFinite(B[8]) ? 1 : 0]);
+      }
+    }
+  }
 }
 let G0: Float32Array | null = null;
 /** the ground under the railroad: as surveyed, not dug out for a street's underpass */
 export const railGround = (x: number, z: number) => (M ? sample(G0 ?? G, x, z) : 0);
+/** the ground as surveyed, before any underpass was dug (check-decks.mjs measures the digs against it) */
+export const surveyY = (x: number, z: number) => (M ? coarse(G, x, z) : 0);
 /** how deep the street's underpass was dug at a spot (0 where nothing was) */
 export const railDug = (x: number, z: number) => (M && G0 ? sample(G0, x, z) - sample(G, x, z) : 0);
 // the decks over a spot: their heights. Each piece of a deck reaches its half width past its ends too (so a bend has

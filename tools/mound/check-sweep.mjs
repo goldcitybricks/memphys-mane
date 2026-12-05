@@ -12,7 +12,8 @@
 // Exit code 1 when anything is over its limit. Limits are per district and deliberately loose: this is a tripwire for
 // regressions, not a perfection score.
 //   npm run build && npx vite preview --port 4173 &   then
-//   node tools/mound/check-sweep.mjs [shots-dir] [--zones=DOWNTOWN,MIDTOWN] [--secs=40] [--low]
+//   node tools/mound/check-sweep.mjs [shots-dir] [--zones=DOWNTOWN,MIDTOWN] [--secs=40] [--low] [--decks]
+// --decks also runs check-decks.mjs (every bridge deck meets its street, underpasses dug clean) and counts its result.
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -79,7 +80,7 @@ await page.evaluate(() => {
         out.steps++;
         const tags = []; const root = c.model.root, sy = root.userData.standY ?? 0, y = sy + c.y;
         this.look(c, c.x, c.z, c.y, 0.6, 'car', tags);
-        if (py !== null && !c.air && Math.abs(y - py) > 0.45) tags.push('car:bump');
+        if (py !== null && !c.air && Math.abs(y - py) > 0.45) { tags.push('car:bump'); if ((out.bumpAt ??= []).length < 6) out.bumpAt.push([Math.round(c.x), Math.round(c.z), +(y - py).toFixed(2)]); }
         if (c.v - v0 < -2.5) tags.push('car:hard');
         py = y;
         for (const k of tags) { out.tags[k] = (out.tags[k] ?? 0) + 1; const s = k.split(':')[1]; if (s in out) out[s]++; else if (s === 'bump') out.bumps++; }
@@ -334,7 +335,7 @@ for (const [name, zx, zz] of zones) {
   console.log(`${name.padEnd(17)} ${r.sec}s  drive ${r.drive.dist}m wall ${r.drive.wall} under ${r.drive.under} float ${r.drive.float} bumps ${r.drive.bumps} hard ${r.drive.hard} stuck ${r.drive.stuck} | walk ${r.walk.dist}m wall ${r.walk.wall} under ${r.walk.under + r.walk.sunk} | cars ${r.others.cars.n} under ${r.others.cars.under} wall ${r.others.cars.wall} flips ${r.others.cars.flips} stuck ${r.others.cars.stuck} | peds ${r.others.peds.n} under ${r.others.peds.under} | siren ${r.others.siren.n} flips ${r.others.siren.flips} | frame black ${r.frame.black} mean ${r.frame.mean} | street ${r.street.furn.length + r.street.hyd.length + r.street.trees.length + r.street.hard.length}${f.length ? '  FAIL' : ''}`);
   if (r.warps.length) console.log(`   Mane warped: ${r.warps.slice(0, 2).join(' | ')}`);
   if (f.length && r.others.jit) console.log(`   jitter: ${JSON.stringify(r.others.jit)}`);
-  if (f.length) console.log(`   ${f.join('; ')}\n   first: ${JSON.stringify(r.drive.first)} ${JSON.stringify(r.walk.first)} where: ${r.others.where.slice(0, 6).join(' ')} street: ${[...r.street.furn, ...r.street.hyd, ...r.street.trees, ...r.street.hard].slice(0, 8).join(' ')}${r.drive.stuckAt ? `\n   stuck: ${JSON.stringify(r.drive.stuckAt)}` : ''}`);
+  if (f.length) console.log(`   ${f.join('; ')}\n   first: ${JSON.stringify(r.drive.first)} ${JSON.stringify(r.walk.first)} where: ${r.others.where.slice(0, 6).join(' ')} street: ${[...r.street.furn, ...r.street.hyd, ...r.street.trees, ...r.street.hard].slice(0, 8).join(' ')}${r.drive.stuckAt ? `\n   stuck: ${JSON.stringify(r.drive.stuckAt)}` : ''}${r.drive.bumpAt ? `\n   bumps: ${JSON.stringify(r.drive.bumpAt)}` : ''}`);
 }
 console.log(`trolley tracks checked from above: ${buriedTrack.tried} spots, ${buriedTrack.buried.length ? `buried under the street at ${buriedTrack.buried.join(' ')}` : 'all showing'}`);
 if (buriedTrack.buried.length) fails.push(['track', buriedTrack.buried]);
@@ -349,6 +350,12 @@ if (badSpots.length) { console.log(`exploration spots in the water or a wall: ${
 if (markersInRoad.length) { console.log(`historical markers standing in a road: ${markersInRoad.join(', ')}`); fails.push(['markers', markersInRoad]); }
 if (errors.length) { console.log('page errors:', errors.slice(0, 5)); fails.push(['page', errors.slice(0, 5)]); }
 if (shots) (await import('node:fs')).writeFileSync(`${shots}/sweep.json`, JSON.stringify(report, null, 1));
-console.log(fails.length ? `\nSWEEP: ${fails.length} problem area(s)` : '\nSWEEP: clean');
 await browser.close();
+if (process.argv.includes('--decks')) {
+  console.log('\nbridge decks (check-decks.mjs):');
+  const { spawnSync } = await import('node:child_process');
+  const r = spawnSync(process.execPath, [new URL('./check-decks.mjs', import.meta.url).pathname], { stdio: 'inherit' });
+  if (r.status !== 0) fails.push(['decks', ['check-decks.mjs failed']]);
+}
+console.log(fails.length ? `\nSWEEP: ${fails.length} problem area(s)` : '\nSWEEP: clean');
 process.exit(fails.length ? 1 : 0);

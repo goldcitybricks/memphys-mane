@@ -10,7 +10,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { buildWorld, MAP_SCALE, setMapScale } from './world';
 import { footprint, pushOutBox, RealTraffic } from './realtraffic';
 import { WetLook } from './wetlook';
-import { dropFrame, liftFrame, slopeAt, loadTerrain, surfaceY, groundY, railGround, railDug, decksAt, standY as terrainStand, curbY, roofed } from './terrain';
+import { dropFrame, liftFrame, slopeAt, loadTerrain, surfaceY, groundY, railGround, railDug, decksAt, standY as terrainStand, curbY, roofed, roadDeck, nodeDeck, railDeck, surveyY, dipWalls } from './terrain';
 import { bridgeKeep, bridgeOpen, bridgeStrike, nearBridge, onDeck, toSU, PW, deckY, DX, DZ, QX, QZ, STOP } from './bridge';
 import { LM_FOG, VIEW_FAR, viewK, viewReach } from './farview';
 import { SEMI_DOOR_Z, type BridgeRide } from './bridgetraffic';
@@ -621,6 +621,8 @@ async function boot() {
     // run the world forward at 60 steps a second without drawing (each step calls back, for traces)
     ff: (sec: number, each?: (t: number) => void, dtOf: (i: number) => number = () => 1 / 60) => { const real = performance.now.bind(performance); let t0 = real(); performance.now = () => t0; try { for (let t = 0, i = 0; t < sec; i++) { const h = dtOf(i); t += h; t0 += h * 1000; Input.poll(); step(h, t0); each?.(t); } } finally { performance.now = real; } },
     // bridge tests (tools/mound/check-bridge.mjs): the input, the bridge's line, and streaming the chunks without the loop
+    // the map's road bridges (tools/mound/check-decks.mjs): every bridge piece's deck heights, the ground, the map
+    decks: () => ({ roadDeck, nodeDeck, railDeck, groundY, survey: surveyY, walls: dipWalls, data: realData }),
     input: Input, bridge: { toSU, PW, deckY, DX, DZ, STOP }, stream: (x: number, z: number) => realWorld?.stream(x, z, heliAlt() > 25),
     // what a draw does to the heights (everything that moves set on its deck or the ground), without the draw
     settle: () => { liftFrame(scene, camera, mode === 'car' ? cur.model.root : mane.root, liftSkip); dropFrame(camera); },
