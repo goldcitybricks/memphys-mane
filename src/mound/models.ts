@@ -7,6 +7,7 @@ import { makeSkinned, walkSkinned, type PersonOpts, type SkinState } from './peo
 import { walkHuman, type HumanState } from './humans';
 import { makeCar2, setCars2Quality, type CarParts } from './cars';
 import { ManeFace } from './maneface';
+import { lean } from './lean';
 
 const lam = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ roughness: 0.8, metalness: 0, ...o });
 const shade = <T extends THREE.Object3D>(o: T) => { o.traverse((c) => { if ((c as THREE.Mesh).isMesh) { c.castShadow = true; c.receiveShadow = true; } }); return o; };
@@ -474,6 +475,7 @@ export function makeTag(text: string, color = '#f5c542') {
 // time the car is far, kept with the model.
 const LOD_MAT = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.35 });
 const TINT = new THREE.Color('#1c232c'), tc = new THREE.Color();
+const LOD_MIN = 0.22, sc = new THREE.Vector3();
 function buildLod(root: THREE.Object3D): THREE.Mesh | null {
   root.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), M = new THREE.Matrix4();
@@ -482,6 +484,10 @@ function buildLod(root: THREE.Object3D): THREE.Mesh | null {
     const me = o as THREE.Mesh;
     if (!me.isMesh || o.userData.isLod || (me as unknown as THREE.InstancedMesh).isInstancedMesh || !me.geometry?.attributes.position) return;
     for (let q: THREE.Object3D | null = o; q && q !== root; q = q.parent) if (!q.visible) return;
+    // too small to see from 30 m (lamps, handles, mirrors, plates, the inside): left out of the stand-in
+    if (!me.geometry.boundingSphere) me.geometry.computeBoundingSphere();
+    sc.setFromMatrixScale(me.matrixWorld);
+    if (me.geometry.boundingSphere!.radius * Math.max(sc.x, sc.y, sc.z) < LOD_MIN) return;
     const mats = Array.isArray(me.material) ? me.material : [me.material];
     let g = me.geometry.index ? me.geometry.toNonIndexed() : me.geometry.clone();
     M.multiplyMatrices(inv, me.matrixWorld); g.applyMatrix4(M);
@@ -507,8 +513,9 @@ function buildLod(root: THREE.Object3D): THREE.Mesh | null {
   if (!geos.length) return null;
   const merged = mergeGeometries(geos, false); if (!merged) return null;
   for (const g of geos) g.dispose();
-  merged.computeBoundingSphere();
+  merged.computeBoundingSphere(); lean(merged); // (phones: the JS copy goes once it's on the GPU)
   const mesh = new THREE.Mesh(merged, LOD_MAT); mesh.castShadow = true; mesh.receiveShadow = true; mesh.userData.isLod = true;
+  mesh.raycast = () => {}; // (nothing aims at the stand-in, and its points may be gone)
   return mesh;
 }
 // show the stand-in (far) or the real car (near); does nothing when it's already that way
