@@ -266,6 +266,32 @@ const drawnYaw = await page.evaluate(async () => {
   m.renderer.render = orig; d.freeze(false);
   return { units: us.length, frames, worst: +worst.toFixed(3), bad };
 });
+// freight trains never run through each other: up to 4 trains spawned again and again where the tracks are thickest,
+// and no car of one inside a car of another
+const trainClash = await page.evaluate(() => {
+  const d = window.__dev, m = window.__mound, Tr = m.trains; if (!Tr) return { spawned: 0, pairs: 0, overlap: 0, ex: [] };
+  if (m.mode === 'car') m.exitCar();
+  d.freeze(true);
+  // where the tracks are thickest
+  const P = Tr.pts; let best = null, bn = 0;
+  for (let i = 0; i < P.length; i += 25) { const q = P[i]; let n = 0; for (let j = 0; j < P.length; j += 3) if (Math.abs(P[j].x - q.x) < 400 && Math.abs(P[j].z - q.z) < 400) n++; if (n > bn) { bn = n; best = q; } }
+  d.tp(best.x + 30, best.z + 30);
+  Tr.max = 4; let pairs = 0, overlap = 0, spawned = 0; const ex = [];
+  const seen = new Set();
+  for (let k = 0; k < 400; k++) {
+    if (k % 10 === 0) { Tr.spawnT = 0; }
+    d.ff(0.5);
+    for (const T of Tr.trains) if (!seen.has(T)) { seen.add(T); spawned++; }
+    const ts = Tr.trains;
+    for (let a = 0; a < ts.length; a++) for (let b = a + 1; b < ts.length; b++) for (const ca of ts[a].cars) for (const cb of ts[b].cars) {
+      const dx = cb.x - ca.x, dz = cb.z - ca.z; if (dx * dx + dz * dz > 900) continue; pairs++;
+      const fx = Math.sin(ca.yaw), fz = Math.cos(ca.yaw), al = Math.abs(dx * fx + dz * fz), sd = Math.abs(dx * fz - dz * fx);
+      if (al < (ca.len + cb.len) / 2 - 0.5 && sd < 2.6) { overlap++; if (ex.length < 4) ex.push([Math.round(ca.x), Math.round(ca.z)]); }
+    }
+  }
+  Tr.max = 2; d.freeze(false);
+  return { at: [Math.round(best.x), Math.round(best.z)], spawned, pairs, overlap, ex };
+});
 const badSpots = await page.evaluate(() => window.__dev.ex?.validate?.((x, z) => window.__mound.C.inWall(x, z, 0.3)) ?? []);
 const report = [], fails = [];
 const LIM = { carWall: 30, carUnder: 0, carFloat: 0, bumps: 6, stuck: 2, nan: 0, maneWall: 20, maneUnder: 0, othersNan: 0, othersUnder: 3, sirenFlips: 40, carFlips: 200, black: 0.35, street: 0 };
@@ -316,6 +342,8 @@ console.log(`roofs on sloped blocks: ${bentRoofs.tried} checked, ${bentRoofs.ben
 if (!bentRoofs.tried || bentRoofs.bent.length > Math.max(2, bentRoofs.tried * 0.1)) fails.push(['roofs', bentRoofs.bent.length ? bentRoofs.bent : ['no building meshes marked rigid']]);
 console.log(`police units drawn facing their heading: ${drawnYaw.units} units x 8 headings over ${drawnYaw.frames} frames, worst ${drawnYaw.worst} rad off${drawnYaw.bad.length ? ` (${drawnYaw.bad.join(', ')})` : ''}`);
 if (!drawnYaw.units || drawnYaw.frames < 2 || drawnYaw.worst > 0.05) fails.push(['drawn', drawnYaw.bad.length ? drawnYaw.bad : [`units ${drawnYaw.units} frames ${drawnYaw.frames}`]]);
+console.log(`freight trains: ${trainClash.spawned} spawned, ${trainClash.pairs} close car pairs, ${trainClash.overlap} running through each other${trainClash.ex.length ? ` at ${trainClash.ex.map((e) => e.join(',')).join(' ')}` : ''}`);
+if (trainClash.spawned < 4 || trainClash.overlap) fails.push(['trains', trainClash.ex.length ? trainClash.ex : [`only ${trainClash.spawned} trains`]]);
 if (wetRoads.length) { console.log(`streets counted as river: ${wetRoads.length} (${wetRoads.slice(0, 8).join(', ')})`); fails.push(['water', wetRoads]); }
 if (badSpots.length) { console.log(`exploration spots in the water or a wall: ${badSpots.join(', ')}`); fails.push(['spots', badSpots]); }
 if (markersInRoad.length) { console.log(`historical markers standing in a road: ${markersInRoad.join(', ')}`); fails.push(['markers', markersInRoad]); }
