@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { lean } from './lean';
 import { Mesher } from './geo';
 import { inLanes } from './lanes';
+import { makeTreeKit } from './trees';
 import type { Colliders } from './collide';
 import type { RealData } from './real';
 import type { Assets } from './assets';
@@ -207,7 +208,7 @@ function hedgeTex() {
   for (let i = 0; i < 900; i++) { const v = R(); g.fillStyle = v < 0.4 ? '#2c5420' : v < 0.8 ? '#5a8a36' : '#7aa848'; g.beginPath(); g.ellipse(R() * 128, R() * 128, 2 + R() * 3, 1.5 + R() * 2, R() * 3, 0, Math.PI * 2); g.fill(); }
   return tex(c, true);
 }
-function chainTex() {
+export function chainTex() {
   const [c, g] = canvas(64, 64);
   g.strokeStyle = 'rgba(190,196,200,1)'; g.lineWidth = 2.2;
   for (let k = -64; k < 128; k += 16) { g.beginPath(); g.moveTo(k, 0); g.lineTo(k + 64, 64); g.stroke(); g.beginPath(); g.moveTo(k + 64, 0); g.lineTo(k, 64); g.stroke(); }
@@ -425,6 +426,65 @@ function signTreeTex() {
   return tex(c);
 }
 
+// ---------- Historic Melrose (843 Dallas St): its own painted pieces
+// the Tennessee marker "Melrose School 1914-1979" stands in the lawn a bay right of the entry tower, between the front
+// walk and Dallas, facing the street (Jack's street views); the map's point is 40 m south, on the walk
+export const MELROSE_MARKER = { x: 2232.4, z: 2260.8, yaw: Math.PI / 2 };
+// black steel factory sash: one section is four lights across and six up, a heavier bar at the section's edge.
+// `lit` paints the rooms behind warm (the night emissive map); the day map is the glass with the sky in it
+function melroseGlass(lit: boolean) {
+  const [c, g] = canvas(128, 256);
+  if (lit) { const gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#ffe2a8'); gr.addColorStop(1, '#f0b860'); g.fillStyle = gr; }
+  else { const gr = g.createLinearGradient(0, 0, 128, 256); gr.addColorStop(0, '#7d8e9c'); gr.addColorStop(0.45, '#3c4852'); gr.addColorStop(1, '#1c242c'); g.fillStyle = gr; }
+  g.fillRect(0, 0, 128, 256);
+  g.fillStyle = lit ? '#000000' : '#16181a';
+  for (let k = 0; k <= 4; k++) g.fillRect(k === 0 ? 0 : (128 * k) / 4 - 2, 0, k === 0 ? 7 : 4, 256);
+  for (let k = 0; k <= 6; k++) g.fillRect(0, k === 0 ? 0 : k === 6 ? 249 : (256 * k) / 6 - 2, 128, k === 0 || k === 6 ? 7 : 4);
+  // the opening vent in the middle of the section: a heavier frame round two lights
+  g.fillRect(30, 84, 68, 6); g.fillRect(30, 166, 68, 6);
+  return tex(c, true);
+}
+// the entrance: three wood doors with nine lights each, the dark transom over them, the street number
+function melroseEntry() {
+  const [c, g] = canvas(384, 320), [l, lg] = canvas(384, 320);
+  lg.fillStyle = '#000'; lg.fillRect(0, 0, 384, 320);
+  g.fillStyle = '#2a2c2e'; g.fillRect(0, 0, 384, 320); // the steel frame round it all
+  // the transom: dark glass in a black frame, the number over the middle door
+  g.fillStyle = '#20282e'; g.fillRect(8, 8, 368, 62);
+  g.fillStyle = '#d8d4c8'; g.font = 'bold 22px Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('843', 192, 40);
+  lg.fillStyle = '#806040'; lg.fillRect(8, 8, 368, 62);
+  for (let d = 0; d < 3; d++) {
+    const x = 10 + d * 122, w = 118, y = 78, h = 238;
+    const gr = g.createLinearGradient(x, 0, x + w, 0); gr.addColorStop(0, '#c77b3c'); gr.addColorStop(0.5, '#d68a48'); gr.addColorStop(1, '#b86c32'); g.fillStyle = gr; g.fillRect(x, y, w, h);
+    g.fillStyle = '#8a4e22'; g.fillRect(x + w - 3, y, 3, h); // the meeting stile
+    // nine lights in a three by three grid over a solid kick panel
+    const gx = x + 16, gy = y + 16, gw = w - 32, gh = h - 82;
+    g.fillStyle = '#2c3640'; g.fillRect(gx, gy, gw, gh); lg.fillStyle = '#ffd890'; lg.fillRect(gx, gy, gw, gh);
+    g.fillStyle = '#c47a3c'; for (let k = 1; k < 3; k++) { g.fillRect(gx + (gw * k) / 3 - 3, gy, 6, gh); g.fillRect(gx, gy + (gh * k) / 3 - 3, gw, 6); }
+    g.strokeStyle = '#9a5a2a'; g.lineWidth = 3; g.strokeRect(x + 16, y + h - 54, w - 32, 38);
+    g.fillStyle = '#c8c8c8'; g.fillRect(d === 1 ? x + 8 : x + w - 18, y + 110, 10, 30); // pull handles
+  }
+  return { map: tex(c), lit: tex(l) };
+}
+// the top of the tower: limestone blocks with MELROSE carved across them
+function melroseStone(wm: number, hm: number) {
+  const pxm = 48, W = Math.round(wm * pxm), H = Math.round(hm * pxm), [c, g] = canvas(W, H);
+  g.fillStyle = '#d9d2c2'; g.fillRect(0, 0, W, H);
+  const R = rng(843);
+  for (let i = 0; i < 900; i++) { g.fillStyle = `rgba(${R() < 0.5 ? '120,110,95' : '255,250,240'},${0.04 + R() * 0.06})`; g.fillRect(R() * W, R() * H, 2 + R() * 6, 2 + R() * 6); }
+  // the joints: courses 0.6 m high, blocks 1.4 m long, staggered
+  g.fillStyle = 'rgba(110,100,88,0.55)';
+  for (let y = 0, r = 0; y < H; y += 0.6 * pxm, r++) { g.fillRect(0, y, W, 2); for (let x = (r % 2) * 0.7 * pxm; x < W; x += 1.4 * pxm) g.fillRect(x, y, 2, 0.6 * pxm); }
+  // the carved name: dark in the cut, a light edge under it
+  const ty = H - 1.75 * pxm;
+  g.fillStyle = '#d9d2c2'; g.fillRect(0.5 * pxm, ty - 0.45 * pxm, W - pxm, 0.9 * pxm);
+  g.font = `bold ${Math.round(0.72 * pxm)}px Georgia, 'Times New Roman', serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const word = 'M E L R O S E';
+  g.fillStyle = 'rgba(255,252,244,0.9)'; g.fillText(word, W / 2 + 1, ty + 2, W - 1.2 * pxm);
+  g.fillStyle = '#5e564a'; g.fillText(word, W / 2, ty, W - 1.2 * pxm);
+  return tex(c);
+}
+
 // ---------- the build
 export interface OrangeMound { root: THREE.Group; skip: Set<number>; solid: Set<number>; setNight(n: number): void; update(x: number, z: number): void; spots: Record<string, { x: number; z: number; yaw: number }>; keepClear: number[][] }
 
@@ -436,6 +496,7 @@ export function buildOrangeMound(D: RealData, C: Colliders, lowSpec: boolean, A:
   const nightMats: [THREE.MeshStandardMaterial, number, number][] = [];
   const glow = <T extends THREE.MeshStandardMaterial>(m: T, day: number, night: number) => { nightMats.push([m, day, night]); m.emissiveIntensity = day; return m; };
   const shadow = !lowSpec;
+  const parts: THREE.Mesh[] = []; // every mesh, for the distance cull in update()
 
   // ---- materials
   const img = (s: 'brick' | 'siding' | 'roof') => A?.surf[s]?.color ?? null;
@@ -932,6 +993,211 @@ export function buildOrangeMound(D: RealData, C: Colliders, lowSpec: boolean, A:
     }
   }
 
+  // =====================================================================
+  // 5. Historic Melrose School, now the Orange Mound library: 843 Dallas St (1938 building, from Jack's photos of
+  // 5 Dec 2026). Three stories of red brick with big black steel sash, a limestone entry tower in the middle of the
+  // Dallas front with MELROSE carved at the top and stepped corners, a limestone portico over three wood doors,
+  // end pavilions, and the lawn: a walk along the front, the round planter in a ring of walk, the shade trees
+  {
+    const bi = D.buildings.findIndex((b) => b.n && /^Memphis Public Libraries Orange Mound Branch$/.test(b.n));
+    const DALLAS = roadsNamed(/^Dallas Street$/);
+    if (bi >= 0 && DALLAS.length) {
+      skip.add(bi);
+      const p = D.buildings[bi].p, n = p.length / 2, ccw = signedArea(p) > 0;
+      const [cx, cz] = centroid(p);
+      // the front faces Dallas: the side of the outline's rectangle that looks most toward the street
+      const o = orientedRect(p), q = nearestOn(DALLAS.map((r) => r.p), cx, cz);
+      let nx = q.x - cx, nz = q.z - cz; { const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l; }
+      { const ax = Math.cos(o.yaw), az = Math.sin(o.yaw), d1 = nx * ax + nz * az, d2 = -nx * az + nz * ax;
+        if (Math.abs(d1) > Math.abs(d2)) { nx = Math.sign(d1) * ax; nz = Math.sign(d1) * az; } else { nx = -Math.sign(d2) * az; nz = Math.sign(d2) * ax; } }
+      const F0 = frame(cx, cz, nx, nz);
+      const la = (x: number, z: number) => (x - cx) * F0.ux + (z - cz) * F0.uz, lb = (x: number, z: number) => (x - cx) * nx + (z - cz) * nz;
+      const V = (k: number): P2 => [p[((k % n) + n) % n * 2], p[((k % n) + n) % n * 2 + 1]];
+      // the edges, each with its outward normal; the ones facing Dallas sorted into wings, pavilions and the tower
+      type Ed = { p0: P2; p1: P2; L: number; on: P2; front: boolean; a0: number; a1: number; b: number };
+      const eds: Ed[] = [];
+      let amin = Infinity, amax = -Infinity;
+      for (let e = 0; e < n; e++) {
+        const p0 = V(e), p1 = V(e + 1), L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]); if (L < 0.05) continue;
+        let ox = (p1[1] - p0[1]) / L, oz = -(p1[0] - p0[0]) / L; if (!ccw) { ox = -ox; oz = -oz; }
+        const front = ox * nx + oz * nz > 0.9, a0 = la(p0[0], p0[1]), a1 = la(p1[0], p1[1]);
+        eds.push({ p0, p1, L, on: [ox, oz], front, a0: Math.min(a0, a1), a1: Math.max(a0, a1), b: lb((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2) });
+        amin = Math.min(amin, a0); amax = Math.max(amax, a0);
+      }
+      const fronts = eds.filter((e) => e.front);
+      const amid = (amin + amax) / 2;
+      const towerE = fronts.find((e) => e.a0 < amid && e.a1 > amid && e.L < 14) ?? null;
+      const tc = towerE ? (towerE.a0 + towerE.a1) / 2 : amid, ta0 = towerE?.a0 ?? tc - 4.4, ta1 = towerE?.a1 ?? tc + 4.4, Bt = towerE?.b ?? 2.3;
+      const wings = fronts.filter((e) => e !== towerE && e.a0 > amin + 1 && e.a1 < amax - 1);
+      const Bw = wings.length ? Math.max(...wings.map((e) => e.b)) : Bt - 2.3;
+      // heights (the map gives 9 m; it's three tall school stories and a parapet, 14 m, from the photos)
+      const TOP = 14.2, ROOF = 13.6, BASE = 0.45, COPE = 0.35, TOWER = 13.0;
+      const FLOORS: [number, number][] = [[0.6, 3.3], [4.8, 7.85], [9.05, 12.25]];
+      const STONE = col('#d9d2c2'), DARK = col('#2a2420');
+
+      // materials (the building's own; walls stand level on their footing, the lawn drapes on the ground)
+      const glassDay = melroseGlass(false), glassLit = melroseGlass(true);
+      const win = (k: number) => glow(new THREE.MeshStandardMaterial({ map: glassDay, emissive: '#ffffff', emissiveMap: glassLit, roughness: 0.22, metalness: 0.35 }), 0, k);
+      const ent = melroseEntry();
+      const MM = {
+        brick: M.brick, paint: M.paint, metal: M.metal, lamp: M.lamp,
+        winLit: win(0.95), winDark: win(0.06),
+        entry: glow(new THREE.MeshStandardMaterial({ map: ent.map, emissive: '#ffffff', emissiveMap: ent.lit, roughness: 0.6 }), 0, 0.9),
+        stone: new THREE.MeshStandardMaterial({ map: melroseStone(ta1 - ta0 + 0.12, 16.4 - TOWER), roughness: 0.85 }),
+        roof: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }),
+      };
+      const gs: Record<string, G> = {};
+      const mg = (k: keyof typeof MM) => (gs[k] ??= new G());
+      const R = rng(1914);
+
+      // one wall with its window openings: brick round them, a reveal into each, the steel sash set back in it, a
+      // limestone sill under it, a little vent in the spandrel under the big ones; limestone base and coping
+      type Op = { d0: number; d1: number; y0: number; y1: number; big: boolean };
+      const wallWith = (e: Ed, top: number, ops: Op[], cope = true) => {
+        const { p0, p1, L, on } = e, tx = (p1[0] - p0[0]) / L, tz = (p1[1] - p0[1]) / L;
+        const at2 = (d: number, b = 0): P2 => [p0[0] + tx * d + on[0] * b, p0[1] + tz * d + on[1] * b];
+        const bt = cope ? top - COPE : top;
+        const brickQ = (d0: number, d1: number, y0: number, y1: number) => { if (d1 - d0 > 0.01 && y1 - y0 > 0.01) mg('brick').wall(at2(d0), at2(d1), y0, y1, on, d0 / 1.4, d1 / 1.4, y0 / 1.4, y1 / 1.4); };
+        mg('paint').wall(at2(0), at2(L), 0, BASE, on, 0, 1, 0, 1, STONE);
+        if (cope) mg('paint').wall(at2(0), at2(L), bt, top, on, 0, 1, 0, 1, STONE);
+        // columns of openings, left to right
+        const cols = new Map<string, Op[]>();
+        for (const op of ops) { const k = `${op.d0.toFixed(2)}:${op.d1.toFixed(2)}`; (cols.get(k) ?? cols.set(k, []).get(k)!).push(op); }
+        const cl = [...cols.values()].sort((a, b) => a[0].d0 - b[0].d0);
+        let d = 0;
+        for (const c of cl) {
+          const d0 = c[0].d0, d1 = c[0].d1; brickQ(d, d0, BASE, bt);
+          c.sort((a, b) => a.y0 - b.y0);
+          let y = BASE;
+          for (const op of c) {
+            brickQ(d0, d1, y, op.y0); y = op.y1;
+            const RV = 0.22, a = at2(d0), b = at2(d1), ai = at2(d0, -RV), bi2 = at2(d1, -RV), rk = col('#b89a90');
+            // the reveal: head, jambs, and the stone sill's slope at the bottom
+            mg('brick').quad([a[0], op.y1, a[1]], [b[0], op.y1, b[1]], [bi2[0], op.y1, bi2[1]], [ai[0], op.y1, ai[1]], [0, 0], [(d1 - d0) / 1.4, 0], [(d1 - d0) / 1.4, 0.15], [0, 0.15], [0, -1, 0], rk);
+            mg('brick').wall(a, ai, op.y0, op.y1, [tx, tz], 0, 0.15, op.y0 / 1.4, op.y1 / 1.4, rk);
+            mg('brick').wall(b, bi2, op.y0, op.y1, [-tx, -tz], 0, 0.15, op.y0 / 1.4, op.y1 / 1.4, rk);
+            mg('paint').quad([a[0], op.y0, a[1]], [b[0], op.y0, b[1]], [bi2[0], op.y0, bi2[1]], [ai[0], op.y0, ai[1]], [0, 0], [1, 0], [1, 1], [0, 1], [0, 1, 0], STONE);
+            const secs = op.big ? Math.max(1, Math.round((d1 - d0) / 1.9)) : 0.5;
+            mg(R() < 0.55 ? 'winLit' : 'winDark').wall(ai, bi2, op.y0, op.y1, on, 0, secs, 0, 1);
+            // the sill
+            const sa = at2(d0 - 0.1, 0.08), sb = at2(d1 + 0.1, 0.08), s0 = at2(d0 - 0.1), s1 = at2(d1 + 0.1), sy = op.y0 - 0.12;
+            mg('paint').wall(sa, sb, sy, op.y0, on, 0, 1, 0, 1, STONE);
+            mg('paint').quad([s0[0], op.y0, s0[1]], [s1[0], op.y0, s1[1]], [sb[0], op.y0, sb[1]], [sa[0], op.y0, sa[1]], [0, 0], [1, 0], [1, 1], [0, 1], [0, 1, 0], STONE);
+            for (const [u0, u1] of [[d0 - 0.1, d0 - 0.1], [d1 + 0.1, d1 + 0.1]]) { const i0 = at2(u0), o0 = at2(u1, 0.08); mg('paint').wall(i0, o0, sy, op.y0, [tx * (u0 < d0 ? -1 : 1), tz * (u0 < d0 ? -1 : 1)], 0, 1, 0, 1, STONE); }
+            // a vent slot in the brick under the upper windows
+            if (op.big && op.y0 > 2) { const m = (d0 + d1) / 2; mg('paint').wall(at2(m - 0.3, 0.01), at2(m + 0.3, 0.01), op.y0 - 0.7, op.y0 - 0.5, on, 0, 1, 0, 1, DARK); }
+          }
+          brickQ(d0, d1, y, bt); d = d1;
+        }
+        brickQ(d, L, BASE, bt);
+        // the parapet's inside face, above the roof
+        if (top > ROOF + 0.05) mg('brick').wall(at2(L), at2(0), ROOF, top, [-on[0], -on[1]], 0, L / 1.4, ROOF / 1.4, top / 1.4, col('#c8b0a8'));
+      };
+      const opsAt = (cols: [number, number, boolean][], floors = FLOORS) => cols.flatMap(([d0, d1, big]) => floors.map(([y0, y1]) => ({ d0, d1, y0, y1, big })));
+
+      for (const e of eds) {
+        if (e === towerE) {
+          // floors two and three: one wide window; the ground floor is the portico
+          const L = e.L, w2 = Math.min(5.6, L - 2.4);
+          wallWith(e, TOWER, opsAt([[(L - w2) / 2, (L + w2) / 2, true]], FLOORS.slice(1)), false);
+          continue;
+        }
+        if (wings.includes(e)) {
+          // from the tower out: a pair of narrow stair windows, two wide banks of sash, one narrow window, the pavilion
+          const L = e.L, nearP0 = Math.abs((e.a0 + e.a1) / 2 - tc) > 0 && Math.abs(la(e.p0[0], e.p0[1]) - tc) < Math.abs(la(e.p1[0], e.p1[1]) - tc);
+          const big = Math.max(2, (L - 9.9) / 2);
+          const s: [number, number, boolean][] = L < 14 ? [[(L - 2.5) / 2, (L - 1.5) / 2 + 0.5, false], [(L + 0.5) / 2, (L + 2.5) / 2, false]] : [
+            [1.0, 2.0, false], [2.5, 3.5, false], [4.9, 4.9 + big, true], [6.5 + big, 6.5 + 2 * big, true], [7.9 + 2 * big, 8.9 + 2 * big, false]];
+          wallWith(e, TOP, opsAt(s.map(([a, b, k]) => (nearP0 ? [a, b, k] : [L - b, L - a, k]) as [number, number, boolean])));
+          continue;
+        }
+        if (e.front && e.L > 4) { wallWith(e, TOP, opsAt([[e.L / 2 - 0.55, e.L / 2 + 0.55, false]])); continue; } // a pavilion: one narrow window a floor
+        if (e.L < 4) { wallWith(e, TOP, []); continue; }
+        // the sides and the back: banks of sash in a steady rhythm
+        const bays = Math.max(1, Math.floor(e.L / 4.4)), m0 = (e.L - bays * 4.4) / 2;
+        wallWith(e, TOP, opsAt(Array.from({ length: bays }, (_, k) => [m0 + k * 4.4 + 0.8, m0 + k * 4.4 + 3.6, true] as [number, number, boolean])));
+      }
+      // the flat roof, light grey membrane, a few units on it
+      {
+        const pts: THREE.Vector2[] = []; for (let k = 0; k < n; k++) pts.push(new THREE.Vector2(p[k * 2], p[k * 2 + 1]));
+        try { for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(pts, [])) mg('roof').tri([pts[a].x, ROOF, pts[a].y], [pts[b].x, ROOF, pts[b].y], [pts[c].x, ROOF, pts[c].y], [0, 0], [1, 0], [0, 1], [0, 1, 0], col('#c9c8c2')); } catch { /* open top */ }
+        for (const [a, b, w, d] of [[tc - 14, Bw - 6, 3.2, 2.2], [tc + 12, Bw - 5, 2.4, 2.4], [tc - 2, Bw - 9, 4.0, 1.8]]) mg('roof').box(F0, a, b, ROOF, w, 1.3, d, col('#b0b4b4'));
+      }
+      // the tower above the brick: limestone round three sides (MELROSE carved on the front), the corners stepped up
+      {
+        const w = ta1 - ta0 + 0.12, b0 = Bw - 5, b1 = Bt + 0.06, ac = (ta0 + ta1) / 2;
+        mg('paint').box(F0, ac, (b0 + b1) / 2, TOWER, w, 16.4 - TOWER, b1 - b0, STONE);
+        const f0 = W(F0, ac - w / 2, b1 + 0.01), f1 = W(F0, ac + w / 2, b1 + 0.01);
+        mg('stone').wall(f0, f1, TOWER, 16.4, [nx, nz], 1, 0, 0, 1);
+        for (const sd of [-1, 1]) mg('paint').box(F0, ac + sd * (w / 2 - 0.7), (b0 + b1) / 2, 16.4, 1.4, 0.85, b1 - b0 - 0.1, STONE);
+        mg('paint').box(F0, ac, (b0 + b1) / 2 - 0.1, 16.4, w - 2.8, 0.4, b1 - b0 - 0.3, STONE);
+        mg('paint').box(F0, ac, (b0 + b1) / 2, 16.4, w + 0.1, 0.12, b1 - b0 + 0.1, col('#cfc8b8'));
+        // brick pilasters up the tower's front corners
+        for (const sd of [-1, 1]) mg('brick').box(F0, ac + sd * (w / 2 - 0.5), Bt + 0.09, BASE, 0.9, TOWER - BASE, 0.2, col('#d8b8ae'), 1.4);
+      }
+      // the portico: limestone piers and a deep canopy over the triple doors; trash cans out front
+      {
+        const B = Bt + 0.02, pierA = 2.85;
+        mg('paint').box(F0, tc, B + 0.01, 0, 4.3, 3.6, 0.04, STONE); // the stone round the doors
+        const d0 = W(F0, tc - 1.85, B + 0.06), d1 = W(F0, tc + 1.85, B + 0.06);
+        mg('entry').wall(d0, d1, 0.12, 3.3, [nx, nz], 1, 0, 0, 1); // u runs right to left as you face it
+        for (const sd of [-1, 1]) {
+          mg('paint').box(F0, tc + sd * pierA, B + 0.6, 0, 1.4, 3.6, 1.2, STONE);
+          const [px, pz] = W(F0, tc + sd * pierA, B + 0.6); C.addCircle(px, pz, 0.75);
+          // a black slatted can beside each pier
+          const [kx, kz] = W(F0, tc + sd * 1.55, B + 1.5); mg('metal').cyl(kx, 0, kz, 0.3, 0.32, 0.95, 10, col('#1c1c1e')); C.addCircle(kx, kz, 0.35);
+        }
+        mg('paint').box(F0, tc, B + 0.65, 3.6, 7.2, 1.25, 1.3, STONE, 1, true);
+        mg('paint').box(F0, tc, B + 0.65, 4.85, 7.4, 0.1, 1.4, col('#cfc8b8'));
+        mg('lamp').box(F0, tc, B + 0.7, 3.56, 1.2, 0.04, 0.3, WHITE);
+        // the landing
+        mg('paint').box(F0, tc, B + 1.4, 0, 7.6, 0.14, 2.8, col('#d2cfc8'));
+      }
+      for (const [k, g] of Object.entries(gs)) {
+        const me = g.build(MM[k as keyof typeof MM], shadow && !k.startsWith('win') && k !== 'entry');
+        me.userData.rigid = true; root.add(me); parts.push(me);
+      }
+
+      // ---- the lawn and its walks, draped on the ground
+      const dd = lb(q.x, q.z), halfW = (DALLAS.find((r) => nearestOn([r.p], q.x, q.z).d < 1)?.w ?? 9) / 2;
+      const lawnEnd = dd - halfW - 2.3;
+      const lawnImg = A?.surf.grass?.color ?? null;
+      const lawnMap = lawnImg ? (() => { const t = new THREE.Texture(lawnImg); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true; return t; })() : null;
+      const lawnM = new THREE.MeshStandardMaterial({ map: lawnMap, color: lawnMap ? '#a8d080' : '#5e8a3a', roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+      const lawn = new G(), walk = new G();
+      const flat = (g: G, pts: P2[], y: number, s = 4) => { const v = pts.map((pp) => [pp[0], y, pp[1]]); g.quad(v[0], v[1], v[2], v[3], [pts[0][0] / s, pts[0][1] / s], [pts[1][0] / s, pts[1][1] / s], [pts[2][0] / s, pts[2][1] / s], [pts[3][0] / s, pts[3][1] / s], [0, 1, 0]); };
+      const rect = (g: G, a0: number, a1: number, b0: number, b1: number, y: number) => flat(g, [W(F0, a0, b0), W(F0, a1, b0), W(F0, a1, b1), W(F0, a0, b1)], y);
+      if (lawnEnd > Bw + 8) {
+        rect(lawn, amin - 1, amax + 1, Bw, lawnEnd, 0.02);
+        // along the front, out past the pavilions
+        rect(walk, amin + 0.5, amax - 0.5, Bw + 4.2, Bw + 5.6, 0.04);
+        // from the doors out to the ring round the planter, and on from the ring to the street, bending a little south
+        const rc = Bw + 10.2, Ro = 3.7, Ri = 2.4;
+        rect(walk, tc - 1.7, tc + 1.7, Bt + 0.5, rc - Ro + 0.4, 0.04);
+        flat(walk, [W(F0, tc - 1.3, rc + Ro - 0.4), W(F0, tc + 1.3, rc + Ro - 0.4), W(F0, tc - 1.6, lawnEnd + 0.6), W(F0, tc - 4.2, lawnEnd + 0.6)], 0.04);
+        const [rx, rz] = W(F0, tc, rc), segs = 36;
+        for (let k = 0; k < segs; k++) {
+          const a0 = (k / segs) * Math.PI * 2, a1 = ((k + 1) / segs) * Math.PI * 2;
+          const P = (r: number, a: number): P2 => [rx + Math.cos(a) * r, rz + Math.sin(a) * r];
+          flat(walk, [P(Ri, a0), P(Ri, a1), P(Ro, a1), P(Ro, a0)], 0.05);
+        }
+        // the round concrete planter in the middle
+        const pl = new G(), PK = col('#c4c0b8');
+        pl.cyl(rx, 0, rz, 1.65, 1.65, 0.5, 28, PK);
+        for (let k = 0; k < 28; k++) { const a0 = (k / 28) * Math.PI * 2, a1 = ((k + 1) / 28) * Math.PI * 2; pl.tri([rx, 0.5, rz], [rx + Math.cos(a0) * 1.65, 0.5, rz + Math.sin(a0) * 1.65], [rx + Math.cos(a1) * 1.65, 0.5, rz + Math.sin(a1) * 1.65], [0, 0], [1, 0], [0, 1], [0, 1, 0], col('#b0aca4')); }
+        C.addCircle(rx, rz, 1.75);
+        const plm = pl.build(M.paint, shadow); root.add(plm); parts.push(plm);
+        const lm = lawn.build(lawnM, false), wm = walk.build(M.walk, false); root.add(lm, wm); parts.push(lm, wm);
+        // the shade trees in the lawn, clear of the walks and the marker
+        const kit = makeTreeKit(lowSpec);
+        const trees = [[tc + 8.5, Bw + 11.5], [tc - 7, Bw + 12.5], [tc - 21, Bw + 11], [tc + 21, Bw + 10.5]]
+          .filter(([, b]) => b < lawnEnd - 1).map(([a, b], i) => { const [x, z] = W(F0, a, b); C.addCircle(x, z, 0.45); return { x, z, kind: 'oak' as const, scale: 0.95 + (i % 2) * 0.15, yaw: i * 1.7, tint: (i * 0.29) % 1 }; });
+        for (const t of kit.bake(trees, shadow)) root.add(t);
+        spots.melrose = { x: W(F0, tc, lawnEnd - 1)[0], z: W(F0, tc, lawnEnd - 1)[1], yaw: Math.atan2(-nx, -nz) };
+      }
+    }
+  }
+
   // ---------- roof rectangles: cover a rectilinear outline with a few overlapping rectangles (greedy, on a 1 m grid
   // in the outline's own axes). Little jogs under 3 m are left to the overhang.
   function roofRects(p: number[], portico: P2[]): [number, number, number, number, number][] {
@@ -975,7 +1241,6 @@ export function buildOrangeMound(D: RealData, C: Colliders, lowSpec: boolean, A:
     return out;
   }
   // ---------- put the tiles together
-  const parts: THREE.Mesh[] = [];
   for (const tl of tiles.values()) for (const [k, g] of Object.entries(tl)) {
     if (g.empty) continue;
     const m = (M as Record<string, THREE.Material>)[k];
