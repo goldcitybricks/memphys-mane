@@ -883,6 +883,7 @@ async function boot() {
     if (stuntSlow()) timeScale *= 0.45;
     if (paused || mode !== 'car') Sound.squeal(0);
     if (!paused) step(devFreeze ? 0 : dt * timeScale, now);
+    if (!paused) faceStep(devFreeze ? 0 : dt * timeScale);
     peopleDt = paused ? 0 : dt * timeScale;
     realWorld?.stream(camera.position.x, camera.position.z);
     render(now);
@@ -890,6 +891,16 @@ async function boot() {
     // a desktop that can't keep up on High steps down to Normal first
     if (gfx.high && !keepHigh && now > 12000 && fps < 30 && !paused) { gfx.set(false, false); gfxLabel(); fps = 45; toast('GRAPHICS: NORMAL', 'HIGH WAS TOO HEAVY HERE. YOU CAN TURN IT BACK ON IN THE MENU', 2600); }
     else if (quality === 1 && now > 8000 && fps < 28 && !paused) { quality = 0; renderer.setPixelRatio(Math.min(window.devicePixelRatio, lowSpec ? 1 : 1.1)); resize(); }
+  }
+
+  // ---------- Mane's face (maneface.ts): what he's going through, read off the game each frame
+  function faceStep(dt: number) {
+    mane.face!.step(dt, {
+      down: downT > 0 || dry.on, busted: bust.on, hyd, heat: heat.level, sip: sip.on, glow: maneMode > 0,
+      aim: mode === 'foot' && (aimT > 0 || aimMode), fight: fistL || fistR,
+      fall: mode !== 'car' && !P.grounded && !swimming && P.vy < -9, air: mode === 'car' && cur.air && cur.airT > 0.5,
+      cash: save.cash, shake,
+    });
   }
 
   // ---------- Unique Stunt Jumps: slow motion for the flight
