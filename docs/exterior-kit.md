@@ -53,6 +53,9 @@ The first three blocks were the quality bar (approved). The other 12 districts e
 | Cooper & Young | `cooper-young` | The storefronts on the four corners and along both streets, with a corner entrance on the corner vertex and real local names |
 | South Main, Butler to G.E. Patterson | `south-main-ge-patterson` | The warehouse and storefront block: tall stories, deep loft openings, mixed ground floors, service doors on the alleys |
 | South Main, Beale down to G.E. Patterson | `south-main-beale-patterson` | The rest of the South Main strip that the downtown dressing and the landmarks leave plain (about 40 buildings) in the same warehouse and storefront kit; civic names only, so chains and shops get trade words |
+| South Main, G.E. Patterson to past Crump | `south-main-central-station` | The plain warehouses and shops south of the G.E. Patterson corner, same kit; Central Station itself stays plain for a landmark pass |
+| South Main in French Fort | `south-main-french-fort` | The house-scale stretch (about 20 buildings) on the French Fort preset |
+| South Main in Soulsville | `south-main-soulsville` | The house-scale stretch (about 15 buildings) on the Soulsville preset |
 | Fairgrounds, East Parkway approach | `east-parkway-approach` | The houses facing the park, light poles down the park side, a LIBERTY PARK gate with ticket kiosks, a path in and light towers, and a separate fenced service edge with a guard booth and striped parking |
 | Midtown, Union Ave | `union-midtown` | Freestanding shops with curb cuts |
 | Midtown, McLean turnoff (Central Gardens side) | `mclean-central-gardens`, `mclean-apartments` | Houses with deeper setbacks, deep porches and shade, and a row of apartments with stoops |

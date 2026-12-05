@@ -66,6 +66,23 @@ export const BLOCKS: BlockSpec[] = [
     path: [[-5005, -1110], [-5362, -500]], depth: 45, maxGap: 9, names: 'civic',
     ref: 'Jack, Phase 1 roadmap; OSM footprints and heights; downtown-reference.md (South Main walk north from G.E. Patterson)', observed: ['footprint', 'height'], estimated: ['bay rhythm', 'ground floor conversions', 'infill', 'loading doors', 'materials'],
   },
+  // ---- South Main south of G.E. Patterson (Central Station, the old warehouses past Crump), then the house-scale
+  // stretches further south in French Fort and Soulsville (Jack, Phase 1: roll the Main Street kit out to the plain strips)
+  {
+    code: 'south-main-central-station', district: 'southMain', use: 'commercial', streets: [/^South Main Street$/],
+    path: [[-5379, -310], [-5385, 600]], depth: 45, maxGap: 9, names: 'civic',
+    ref: 'Jack, Phase 1 roadmap; OSM footprints and heights; downtown-reference.md (South Main)', observed: ['footprint', 'height'], estimated: ['bay rhythm', 'ground floor conversions', 'loading doors', 'materials'],
+  },
+  {
+    code: 'south-main-french-fort', district: 'southMemphis', preset: 'frenchFort', use: 'mixed', streets: [/^South Main Street$/],
+    path: [[-5428, 1530], [-5466, 2460]], depth: 80, maxGap: 22, names: 'civic',
+    ref: 'Jack, Phase 1 roadmap; OSM footprints', observed: ['footprint', 'setback'], estimated: ['stories', 'roof type', 'porch', 'materials'],
+  },
+  {
+    code: 'south-main-soulsville', district: 'southMemphis', preset: 'soulsville', use: 'mixed', streets: [/^South Main Street$/],
+    path: [[-5300, 2850], [-5310, 3140]], depth: 45, maxGap: 22, names: 'civic',
+    ref: 'Jack, Phase 1 roadmap; OSM footprints', observed: ['footprint', 'setback'], estimated: ['stories', 'roof type', 'porch', 'materials'],
+  },
   // ---- Fairgrounds / Liberty Park: East Parkway from Central to Tiger Lane. The houses face the park; on the park
   // side, a public entrance with a named gate, ticket booths and a path in, and a separate fenced service edge
   {
