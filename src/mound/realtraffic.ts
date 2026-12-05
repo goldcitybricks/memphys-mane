@@ -340,6 +340,42 @@ export class RealTraffic extends Traffic implements StreetNav {
     }
     return null;
   }
+  blockAhead(x: number, z: number, yaw: number, ahead: number) {
+    const hx = Math.sin(yaw), hz = Math.cos(yaw);
+    const near = this.nearestRoad(x, z, hx, hz);
+    if (!near || near.d > 12 || !this.drivable[near.ri]) return null;
+    let ri = near.ri;
+    const p0 = this.D.roads[ri].p, L0 = this.len[ri];
+    const sx = p0[near.k * 2 + 2] - p0[near.k * 2], sz = p0[near.k * 2 + 3] - p0[near.k * 2 + 1];
+    let dr: 1 | -1 = sx * hx + sz * hz >= 0 ? 1 : -1;
+    const at = L0[near.k] + (L0[near.k + 1] - L0[near.k]) * near.t;
+    let s = dr > 0 ? at : L0[L0.length - 1] - at, left = ahead;
+    for (let hop = 0; hop < 10; hop++) {
+      const r = this.D.roads[ri], total = this.len[ri][this.len[ri].length - 1];
+      // on the city streets (not up on a bridge deck, not down an alley or a drive), clear of the junctions
+      if (r.b2 || r.k > 4) return null;
+      if (total - s >= left) {
+        const u = Math.max(Math.min(s + left, total - 12), Math.min(12, total / 2));
+        const q = this.at(ri, dr, u);
+        return { x: q.x, z: q.z, dx: q.dx, dz: q.dz, w: r.w };
+      }
+      left -= total - s;
+      // through the junction: the street that carries on straightest
+      const node = dr > 0 ? r.b : r.a, end = this.at(ri, dr, total);
+      let best = -1, bdr: 1 | -1 = 1, bdot = 0.55;
+      for (const n of this.drive[node]) {
+        if (n === ri) continue;
+        const ndr: 1 | -1 = this.D.roads[n].a === node ? 1 : -1;
+        const q = this.at(n, ndr, Math.min(6, this.len[n][this.len[n].length - 1]));
+        const dx = q.x - end.x, dz = q.z - end.z, l = Math.hypot(dx, dz) || 1;
+        const dot = (dx * end.dx + dz * end.dz) / l;
+        if (dot > bdot) { bdot = dot; best = n; bdr = ndr; }
+      }
+      if (best < 0) return null; // a T or a dead end: nowhere straight on to block
+      ri = best; dr = bdr; s = 0;
+    }
+    return null;
+  }
   curbSpot(cx: number, cz: number, r0: number, r1: number, setback: number) {
     for (let k = 0; k < 30; k++) {
       const l = this.pick(this.pgrid, cx, cz, r0, r1); if (!l) continue;
