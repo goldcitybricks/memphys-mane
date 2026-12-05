@@ -25,7 +25,7 @@ const CAR: Table = [
   ...SHARED, [B.O, ['fire']], [B.R1, ['brake']],
   [B.L2, ['lookL']], [B.R2, ['lookR']], [B.L3, ['horn']], [B.R3, ['job']],
 ];
-export const PAD_HELP = 'ON FOOT: STICK OR D-PAD MOVE · X SPRINT · SQUARE JUMP · CIRCLE FIRE · TRIANGLE GET IN, TALK · R1 SKATEBOARD · L1 HOLD TO AIM AND LOCK ON (TAP TO CENTER CAMERA, FLICK RIGHT STICK FOR NEXT TARGET, R3 SWAPS SHOULDER) · L2/R2 PREVIOUS/NEXT BLASTER (GRAB ON THE BOARD) · R3 LOOK BEHIND. IN A CAR: X GAS · SQUARE BRAKE/REVERSE · TRIANGLE GET OUT · CIRCLE DRIVE-BY · R1 HANDBRAKE · L1 NEXT STATION (HOLD L1 + D-PAD LEFT/RIGHT FOR PREVIOUS/NEXT) · L2/R2 LOOK LEFT/RIGHT · L3 HORN · R3 START THE RIDE\'S JOB. SELECT CAMERA (HOLD SELECT: CLIP IT) · START PAUSE AND MAP · RIGHT STICK LOOKS AROUND';
+export const PAD_HELP = 'ON FOOT: STICK OR D-PAD MOVE · X SPRINT · SQUARE JUMP · CIRCLE FIRE · TRIANGLE GET IN, TALK · R1 SKATEBOARD · L1 HOLD TO AIM AND LOCK ON (TAP TO CENTER CAMERA, FLICK RIGHT STICK FOR NEXT TARGET, R3 SWAPS SHOULDER) · L2/R2 PREVIOUS/NEXT BLASTER (GRAB ON THE BOARD) · R3 LOOK BEHIND. IN A CAR: X GAS · SQUARE BRAKE/REVERSE · TRIANGLE GET OUT · CIRCLE DRIVE-BY · R1 HANDBRAKE · L1 NEXT STATION (HOLD L1 + D-PAD LEFT/RIGHT FOR PREVIOUS/NEXT) · L2/R2 LOOK LEFT/RIGHT · L3 HORN · R3 START THE RIDE\'S JOB. IN THE SKYMANE: X CLIMB · SQUARE DESCEND · STICK TILTS AND TURNS. SELECT CAMERA (HOLD SELECT: CLIP IT) · START PAUSE AND MAP · RIGHT STICK LOOKS AROUND';
 
 const DEAD = 0.18;
 const dz = (v: number) => (Math.abs(v) < DEAD ? 0 : (v - Math.sign(v) * DEAD) / (1 - DEAD));
@@ -84,7 +84,7 @@ class PadsImpl {
     } else {
       this.clearFocus();
       this.mask &= b;
-      const m = this.mode(), car = m === 'car', live = b & ~this.mask;
+      const m = this.mode(), heli = m === 'heli', car = m === 'car' || heli, live = b & ~this.mask;
       for (const [n, btns] of car ? CAR : m === 'board' ? BOARD : FOOT) if (live & (1 << n)) for (const x of btns) want.add(x);
       // the radio: with L1 held the D-pad tunes instead of steering; a plain tap of L1 is the next station
       let rdx = dx, rdy = dy;
@@ -102,7 +102,9 @@ class PadsImpl {
       let my = Math.max(-1, Math.min(1, ly + rdy));
       // in a car, X is the gas and Square the brake/reverse; the stick's up/down still works if neither is held
       const gas = (live & (1 << B.X) ? 1 : 0) - (live & (1 << B.SQ) ? 1 : 0);
-      if (car && (live & ((1 << B.X) | (1 << B.SQ)))) my = -gas;
+      // in the Skymane they climb and descend instead, and the stick tilts it forward and back
+      if (heli) { if (live & (1 << B.X)) want.add('up'); if (live & (1 << B.SQ)) want.add('down'); }
+      else if (car && (live & ((1 << B.X) | (1 << B.SQ)))) my = -gas;
       Input.setPad(mx, -my);
       if (rx || ry) { Input.camDX += rx * 430 * dt; Input.camDY += ry * 260 * dt; Input.lastDrag = performance.now(); }
     }

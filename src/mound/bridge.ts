@@ -114,6 +114,28 @@ export function bridgeClearRoads(D: { nodes: number[]; roads: { a: number; b: nu
 
 /** near enough to the bridge that its traffic counts (the turnaround at the ramp's foot swings out past the deck) */
 export function nearBridge(x: number, z: number) { const [s, u] = toSU(x, z); return s > -40 && s < END + 5 && Math.abs(u) < HW + 20; }
+/** something flying (the Skymane, main.ts heliStep) at absolute height y, r meters around: does it touch the bridge's
+ *  steel? The arches (a truss plane each side, the bracing across between their chords overhead), the deck's slab from
+ *  underneath, the river piers. The deck's top is a deck (terrain.ts) to land on, not a hit. Returns the push away
+ *  across the bridge (u) when it hits, 0 when clear */
+export function bridgeStrike(x: number, z: number, y: number, r: number): number {
+  const [s, u] = toSU(x, z);
+  if (s < -r || s > END + r || Math.abs(u) > TRUSS + 3 + r) return 0;
+  const away = Math.sign(u) || 1, dy = deckY(Math.max(0, s));
+  // the slab and its girders, from below (2.5 m deep)
+  if (Math.abs(u) < HW + r * 0.5 && y < dy - 0.2 && y + r * 0.4 > dy - 2.5) return away;
+  // the piers in the river: the block pier, the middle pair, the west pair
+  for (const sp of [SE, SC, SW]) if (Math.abs(s - sp) < 6 + r && Math.abs(u) < HW + r && y < dy - 1) return away;
+  // the arches: the truss planes from the deck to the top chord, and the bracing between the chords overhead
+  for (const [s0, s1] of [[SE, SC], [SC, SW]]) {
+    if (s < s0 - r || s > s1 + r) continue;
+    const sm = (s0 + s1) / 2, t = Math.max(-1, Math.min(1, (s - sm) / ((s1 - s0) / 2)));
+    const yl = deckY(s) + RISE * (1 - t * t), yu = yl + 7 + 9 * t * t;
+    if (Math.abs(Math.abs(u) - TRUSS) < 1.2 + r && y > dy - r && y < yu + 1 + r * 0.3) return away;
+    if (Math.abs(u) < TRUSS && y + r * 0.4 > yl - 1 && y < yu + 1) return away;
+  }
+  return 0;
+}
 /** a spot between the parapets, where someone getting out of a car up on the deck can stand */
 export function onDeck(x: number, z: number) { const [s, u] = toSU(x, z); return s > 0 && s < STOP && Math.abs(u) < PAR - 0.5; }
 
