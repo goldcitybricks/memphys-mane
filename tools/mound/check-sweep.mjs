@@ -21,7 +21,8 @@ const shots = process.argv.slice(2).find((a) => !a.startsWith('--'));
 const secs = Number(arg('secs', 40)), only = arg('zones', '').split(',').filter(Boolean), low = process.argv.includes('--low');
 if (shots) mkdirSync(shots, { recursive: true });
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
+// a desktop-sized screen (a small one is the phone path, ?low: pass --low for that)
+const page = await browser.newPage({ viewport: { width: 480, height: 270 }, screen: { width: 1440, height: 900 } });
 const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
 await page.goto(`http://localhost:${process.env.PORT || 4173}/mound.html?dev${low ? '&low' : ''}`);
 await page.waitForFunction(() => window.__mound && window.__dev, null, { timeout: 240000 });
@@ -178,6 +179,93 @@ const markersInRoad = await page.evaluate(() => window.__dev.ex?.inRoad?.() ?? [
 // streets the game counts as river (the car stalls there and Mane swims on dry land), and exploration spots left in
 // the water or inside a wall
 const wetRoads = await page.evaluate(() => { const m = window.__mound, D = m.traffic.D, W = m.world.waterAt, out = []; for (const r of D.roads) { if (r.k > 5 || r.b2) continue; for (let i = 0; i < r.p.length; i += 2) if (W(r.p[i], r.p[i + 1])) { out.push(`${r.n ?? 'street'}@${Math.round(r.p[i])},${Math.round(r.p[i + 1])}`); break; } } return out; });
+// trolley tracks showing: along every trolley track near a few spots on the lines, look straight down: the first
+// thing hit has to be the track, not the street over it (long track pieces cut through rises and were buried)
+const buriedTrack = await page.evaluate(() => {
+  const d = window.__dev, m = window.__mound, T = m.THREE, D = m.traffic.D, ray = new T.Raycaster(), out = [];
+  let tried = 0;
+  for (const [x, z] of [[-2021, -1043], [-5376, -1041], [-5271, -1216], [-1380, -972], [-4960, -1400]]) {
+    d.tp(x, z); for (let i = 0; i < 40; i++) d.stream(x, z);
+    const meshes = []; m.scene.traverse((o) => { if (o.isMesh && o.geometry.attributes.position?.array && !o.isSkinnedMesh && o.visible && Math.abs(o.position.x) < 1 && Math.abs(o.position.z) < 1) meshes.push(o); });
+    for (const r of D.rails) {
+      if (!r.t) continue;
+      for (let k = 0; k + 3 < r.p.length; k += 2) {
+        const ax = r.p[k], az = r.p[k + 1], bx = r.p[k + 2], bz = r.p[k + 3], L = Math.hypot(bx - ax, bz - az);
+        for (let t = 5; t < L; t += 10) {
+          const px = ax + ((bx - ax) * t) / L, pz = az + ((bz - az) * t) / L;
+          if (Math.hypot(px - x, pz - z) > 150) continue;
+          ray.set(new T.Vector3(px, 200, pz), new T.Vector3(0, -1, 0)); ray.far = 400;
+          // the track (offset -2, textured) against the street's asphalt (offset -1): whichever is on top. Trees, awnings
+          // and stop roofs overhead, and the ground under a raised street, don't count
+          const isRail = (mt) => mt.map && mt.polygonOffset && mt.polygonOffsetFactor === -2, isRoad = (mt) => mt.polygonOffset && mt.polygonOffsetFactor === -1;
+          const hit = ray.intersectObjects(meshes, false).find((h) => isRail(h.object.material) || isRoad(h.object.material));
+          if (!hit) continue;
+          tried++;
+          if (!isRail(hit.object.material) && out.length < 10) out.push(`${Math.round(px)},${Math.round(pz)}`);
+        }
+      }
+    }
+  }
+  return { tried, buried: out };
+});
+// buildings on a slope go up rigid (one level roof line), not bent over the ground: on flat-roofed buildings near a few
+// sloped blocks, the roof seen from above is as high at the uphill corner as at the downhill one
+const bentRoofs = await page.evaluate(() => {
+  const d = window.__dev, m = window.__mound, T = m.THREE, D = m.traffic.D, G = m.terrain.groundY, ray = new T.Raycaster(), out = [];
+  let tried = 0;
+  for (const [x, z] of [[-3575, -1280], [-4852, -983], [-3808, -1234], [-2920, 1478]]) {
+    d.tp(x, z); for (let i = 0; i < 40; i++) d.stream(x, z);
+    const meshes = []; m.scene.traverse((o) => { if (o.isMesh && o.userData.rigid && o.geometry.attributes.position?.array) meshes.push(o); });
+    for (const b of D.buildings) {
+      if (b.h < 7 || b.p.length < 8) continue;
+      const n = b.p.length / 2; let cx = 0, cz = 0; for (let k = 0; k < b.p.length; k += 2) { cx += b.p[k] / n; cz += b.p[k + 1] / n; }
+      if (Math.hypot(cx - x, cz - z) > 120) continue;
+      // two corners pulled a third of the way in (on the roof, clear of the parapet), the uphill and the downhill one
+      const pts = []; for (let k = 0; k < b.p.length; k += 2) pts.push([b.p[k] + (cx - b.p[k]) * 0.35, b.p[k + 1] + (cz - b.p[k + 1]) * 0.35]);
+      pts.sort((a, c) => G(a[0], a[1]) - G(c[0], c[1]));
+      const lo = pts[0], hi = pts[pts.length - 1];
+      if (G(hi[0], hi[1]) - G(lo[0], lo[1]) < 1.2) continue;
+      const top = ([px, pz]) => { ray.set(new T.Vector3(px, 300, pz), new T.Vector3(0, -1, 0)); ray.far = 600; return ray.intersectObjects(meshes, false)[0]?.point.y; };
+      const a = top(lo), c = top(hi);
+      if (a === undefined || c === undefined) continue;
+      tried++;
+      if (Math.abs(a - c) > 0.35 && out.length < 8) out.push(`${Math.round(cx)},${Math.round(cz)} (${(c - a).toFixed(1)} m)`);
+    }
+  }
+  return { tried, bent: out };
+});
+// what's drawn faces the way it's going: police units (set by `rotation.y` alone) at headings all the way round, held
+// still, and the angle each one is drawn at, read at the draw itself, every frame for a few frames. The ground tilt
+// handed their rotation back flipped and every other frame drew a unit facing 180 - yaw (the cruisers flicking around
+// you in a chase)
+const drawnYaw = await page.evaluate(async () => {
+  const d = window.__dev, m = window.__mound, T = m.THREE, tr = m.traffic;
+  if (m.mode === 'car') m.exitCar();
+  const s = tr.navSpawn(-4750, -1750, 0, 100) ?? { x: -4750, z: -1750 };
+  d.tp(s.x, s.z); d.stream(s.x, s.z); d.freeze(true); d.heat(3); d.ff(0.1);
+  const us = d.heatU.units.filter((u) => !u.parked);
+  const yaws = [0.4, 2.0, 2.9, -2.4, 4.66, 7.5, -4.0, 1.6];
+  us.forEach((u, i) => { const a = i * 1.3; u.x = s.x + Math.sin(a) * 14; u.z = s.z + Math.cos(a) * 14; u.yaw = yaws[i % yaws.length]; u.v = 0; });
+  const Q = new T.Quaternion(), V = new T.Vector3(), S = new T.Vector3(), E = new T.Euler();
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  let frames = 0, worst = 0; const bad = [];
+  const orig = m.renderer.render.bind(m.renderer);
+  m.renderer.render = (sc, cam) => {
+    if (sc === m.scene) {
+      frames++;
+      for (const u of us) {
+        const r = u.model.root; r.updateMatrixWorld(); r.matrixWorld.decompose(V, Q, S); E.setFromQuaternion(Q, 'YXZ');
+        const off = Math.abs(wrap(E.y - u.yaw)); worst = Math.max(worst, off);
+        if (off > 0.05 && bad.length < 6) bad.push(`yaw ${u.yaw} drawn ${E.y.toFixed(2)}`);
+      }
+    }
+    return orig(sc, cam);
+  };
+  // a few frames at each heading in turn (one or two units come out at first)
+  for (let k = 0; k < yaws.length; k++) { us.forEach((u, i) => { u.yaw = yaws[(i + k) % yaws.length]; }); await new Promise((r) => setTimeout(r, 700)); }
+  m.renderer.render = orig; d.freeze(false);
+  return { units: us.length, frames, worst: +worst.toFixed(3), bad };
+});
 const badSpots = await page.evaluate(() => window.__dev.ex?.validate?.((x, z) => window.__mound.C.inWall(x, z, 0.3)) ?? []);
 const report = [], fails = [];
 const LIM = { carWall: 30, carUnder: 0, carFloat: 0, bumps: 6, stuck: 2, nan: 0, maneWall: 20, maneUnder: 0, othersNan: 0, othersUnder: 3, sirenFlips: 40, carFlips: 200, black: 0.35, street: 0 };
@@ -222,6 +310,12 @@ for (const [name, zx, zz] of zones) {
   if (f.length && r.others.jit) console.log(`   jitter: ${JSON.stringify(r.others.jit)}`);
   if (f.length) console.log(`   ${f.join('; ')}\n   first: ${JSON.stringify(r.drive.first)} ${JSON.stringify(r.walk.first)} where: ${r.others.where.slice(0, 6).join(' ')} street: ${[...r.street.furn, ...r.street.hyd, ...r.street.trees, ...r.street.hard].slice(0, 8).join(' ')}${r.drive.stuckAt ? `\n   stuck: ${JSON.stringify(r.drive.stuckAt)}` : ''}`);
 }
+console.log(`trolley tracks checked from above: ${buriedTrack.tried} spots, ${buriedTrack.buried.length ? `buried under the street at ${buriedTrack.buried.join(' ')}` : 'all showing'}`);
+if (buriedTrack.buried.length) fails.push(['track', buriedTrack.buried]);
+console.log(`roofs on sloped blocks: ${bentRoofs.tried} checked, ${bentRoofs.bent.length ? `bent with the ground at ${bentRoofs.bent.join(' ')}` : 'all level'}`);
+if (!bentRoofs.tried || bentRoofs.bent.length > Math.max(2, bentRoofs.tried * 0.1)) fails.push(['roofs', bentRoofs.bent.length ? bentRoofs.bent : ['no building meshes marked rigid']]);
+console.log(`police units drawn facing their heading: ${drawnYaw.units} units x 8 headings over ${drawnYaw.frames} frames, worst ${drawnYaw.worst} rad off${drawnYaw.bad.length ? ` (${drawnYaw.bad.join(', ')})` : ''}`);
+if (!drawnYaw.units || drawnYaw.frames < 2 || drawnYaw.worst > 0.05) fails.push(['drawn', drawnYaw.bad.length ? drawnYaw.bad : [`units ${drawnYaw.units} frames ${drawnYaw.frames}`]]);
 if (wetRoads.length) { console.log(`streets counted as river: ${wetRoads.length} (${wetRoads.slice(0, 8).join(', ')})`); fails.push(['water', wetRoads]); }
 if (badSpots.length) { console.log(`exploration spots in the water or a wall: ${badSpots.join(', ')}`); fails.push(['spots', badSpots]); }
 if (markersInRoad.length) { console.log(`historical markers standing in a road: ${markersInRoad.join(', ')}`); fails.push(['markers', markersInRoad]); }

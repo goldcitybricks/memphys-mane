@@ -37,7 +37,7 @@ import { Tiles, kitMats } from './kit';
 import { buildKitBlocks } from './kitblocks';
 import { BOUNDS } from './layout';
 import { waterShow } from './sunset';
-import { roofed, setCurb, groundY, nodeDeck, railDeck, railDug, railGround, roadDeck, settle, setupDecks, surfaceY } from './terrain';
+import { roofed, setCurb, setFooting, groundY, nodeDeck, railDeck, railDug, railGround, roadDeck, settle, setupDecks, surfaceY } from './terrain';
 import * as T from './textures';
 import type { Assets, Surface } from './assets';
 import { OLD_LOOK } from './assets';
@@ -407,6 +407,40 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   const C = new Colliders();
   const [bx0, bz0, bx1, bz1] = D.box;
   Object.assign(BOUNDS, { x0: bx0, z0: bz0, x1: bx1, z1: bz1 });
+  // each building's footing: the high side of its footprint (corners and middle), so the front on the uphill street is
+  // at street level; terrain.ts drops the foot of the walls to the ground on the low side (the bluff's buildings show a
+  // tall base toward the river). For a point on it or within 2 m of its walls (awnings, signs, stoops go up with it)
+  {
+    const FC = 20, fgrid = new Map<number, number[]>(), foot = new Map<number, number>(), REACH = 2;
+    D.buildings.forEach((bd, bi) => {
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (let k = 0; k < bd.p.length; k += 2) { x0 = Math.min(x0, bd.p[k]); x1 = Math.max(x1, bd.p[k]); z0 = Math.min(z0, bd.p[k + 1]); z1 = Math.max(z1, bd.p[k + 1]); }
+      for (let a = Math.floor((x0 - REACH) / FC); a <= Math.floor((x1 + REACH) / FC); a++) for (let b = Math.floor((z0 - REACH) / FC); b <= Math.floor((z1 + REACH) / FC); b++) { const k = a * 100003 + b; (fgrid.get(k) ?? fgrid.set(k, []).get(k)!).push(bi); }
+    });
+    const footOf = (bi: number) => {
+      let f = foot.get(bi); if (f !== undefined) return f;
+      const p = D.buildings[bi].p; let cx = 0, cz = 0; f = -Infinity;
+      for (let k = 0; k < p.length; k += 2) { f = Math.max(f, groundY(p[k], p[k + 1])); cx += p[k]; cz += p[k + 1]; }
+      f = Math.max(f, groundY(cx / (p.length / 2), cz / (p.length / 2)));
+      foot.set(bi, f); return f;
+    };
+    // how far (x, z) is outside the footprint (0 inside)
+    const outside = (p: number[], x: number, z: number) => {
+      let inside = false, d = Infinity; const n = p.length / 2;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const xi = p[i * 2], zi = p[i * 2 + 1], xj = p[j * 2], zj = p[j * 2 + 1];
+        if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+        const ex = xj - xi, ez = zj - zi, t = Math.max(0, Math.min(1, ((x - xi) * ex + (z - zi) * ez) / (ex * ex + ez * ez || 1)));
+        d = Math.min(d, Math.hypot(xi + ex * t - x, zi + ez * t - z));
+      }
+      return inside ? 0 : d;
+    };
+    setFooting((x, z) => {
+      let best = -1, bd = REACH;
+      for (const bi of fgrid.get(Math.floor(x / FC) * 100003 + Math.floor(z / FC)) ?? []) { const o = outside(D.buildings[bi].p, x, z); if (o < bd || (o === 0 && bd === 0)) { bd = o; best = bi; if (o === 0) break; } }
+      return best < 0 ? undefined : footOf(best);
+    });
+  }
 
   // ---------- materials (photo textures, world-scaled)
   const photoMaps: { s: Surface; tex: THREE.Texture }[] = [];
@@ -434,7 +468,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     // pulled toward the camera like the paint: the trolley tracks lie a couple of centimeters over the asphalt, and with
     // the asphalt pulled forward and the rails not, the road won the depth test past a block or so and the tracks only
     // showed up as you drove up to them
-    rail: new THREE.MeshStandardMaterial({ map: T.railTex(), roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+    rail: new THREE.MeshStandardMaterial({ map: T.railTex(), roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }),
     trunk: new THREE.MeshStandardMaterial({ color: '#5a4030', roughness: 1 }),
     leaf: new THREE.MeshStandardMaterial({ color: '#5a8a3a', roughness: 0.9, flatShading: true }),
     leaf2: new THREE.MeshStandardMaterial({ color: '#4a7a34', roughness: 0.9, flatShading: true }),
@@ -954,7 +988,9 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
         const seg = r.p.slice(k, k + 4);
         const len = Math.hypot(seg[2] - seg[0], seg[3] - seg[1]);
         const l = offsetLine(seg, 1.0), rr = offsetLine(seg, -1.0);
-        const y = r.t ? 0.055 : 0.07, dy = railDeck.get(ri);
+        // (trolley track a little proud of the street: the street's own corners are 7 m apart, so over a crest or a dip its
+        // surface and the track's can't both hug the ground; 9 cm keeps the track on top)
+        const y = r.t ? 0.09 : 0.07, dy = railDeck.get(ri);
         if (dy) {
           // a rail bridge (the trestles over the streets): ties and rails up on a deck, no ballast
           const ya = dy[k / 2] + y, yb = dy[k / 2 + 1] + y;
@@ -984,7 +1020,15 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
             continue;
           }
         }
-        G.rail.quad([l[0], y, l[1]], [rr[0], y, rr[1]], [rr[2], y, rr[3]], [l[2], y, l[3]], [0, 0], [1, 0], [1, len / 2.5], [0, len / 2.5], UP);
+        // in short pieces, so the track bends over the ground with the street (settle lifts each corner to the ground
+        // under it): one long quad cut straight through a rise, and the asphalt covered the track there, so it seemed to
+        // pop in only as you drove up to it (Jack, 4 Dec 2026)
+        const np = Math.max(1, Math.ceil(len / 3.5));
+        for (let q = 0; q < np; q++) {
+          const a = q / np, e = (q + 1) / np, L = (t: number, o: number[]) => [o[0] + (o[2] - o[0]) * t, o[1] + (o[3] - o[1]) * t];
+          const [lax, laz] = L(a, l), [lex, lez] = L(e, l), [rax, raz] = L(a, rr), [rex, rez] = L(e, rr);
+          G.rail.quad([lax, y, laz], [rax, y, raz], [rex, y, rez], [lex, y, lez], [0, (a * len) / 2.5], [1, (a * len) / 2.5], [1, (e * len) / 2.5], [0, (e * len) / 2.5], UP);
+        }
         if (!r.t) ribbon(G.gravel, offsetLine(seg, 2.2), offsetLine(seg, -2.2), 0.05, 3);
       }
       // buildings
@@ -1217,11 +1261,15 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     const add = (geo: Geo, m: THREE.Material, cast = false) => { if (!geo.empty) g.add(geo.build(m, cast && shadow)); };
     add(G.park, M.park); add(G.pitch, M.park); add(G.lot, M.lot); add(G.paved2, M.paved);
     add(G.grass, M.grass); add(G.paved, M.paved); add(G.asphalt, M.asphalt); add(G.walk, M.walk); add(G.curb, M.walk); add(G.paintW, M.paintW); add(G.paintY, M.paintY);
-    add(G.gravel, M.gravel); add(G.rail, M.rail); add(G.roof, M.roof, true); add(G.flatRoof, M.flatRoof); add(G.parapet, M.parapet); add(G.clutter, M.clutter, true); add(G.store, storeMat); add(G.decal, decalMat);
+    add(G.gravel, M.gravel); add(G.rail, M.rail); add(G.decal, decalMat);
+    // the buildings go up rigid, each by its own footing (terrain.ts setFooting), not bent over the ground
+    const b0 = g.children.length;
+    add(G.roof, M.roof, true); add(G.flatRoof, M.flatRoof); add(G.parapet, M.parapet); add(G.clutter, M.clutter, true); add(G.store, storeMat);
     for (const k of Object.keys(W) as (keyof typeof FAC)[]) add(W[k], wallMat[k], true);
+    for (let q = b0; q < g.children.length; q++) g.children[q].userData.rigid = true;
     for (const [geo, m, cast] of [[GA.deck, M.asphalt, false], [GA.rail, M.rail, false], [GA.side, M.walk, true]] as const) if (!geo.empty) { const me = geo.build(m, cast && shadow); me.userData.abs = true; g.add(me); }
     if (KT) sites.lots(KT, i, j);
-    if (KT) parts = kitCity.finish(KT, g);
+    if (KT) { const k0 = g.children.length; parts = kitCity.finish(KT, g); for (let q = k0; q < g.children.length; q++) g.children[q].userData.rigid = true; }
     // trees: along the neighborhood streets and in the parks
     if (b) addTrees(g, b, i, j);
     // everything lies on the real ground (terrain.ts); the bridges were built at their own height

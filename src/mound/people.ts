@@ -243,7 +243,7 @@ export function updatePeople(dt: number, cam: THREE.Vector3, far = 85) {
   updateHumans(dt, cam, far);
   const wp = new THREE.Vector3();
   for (const s of live) {
-    if (!inScene(s.rig.root)) { s.gone += dt; if (s.gone > 20) live.delete(s); continue; }
+    if (!inScene(s.rig.root)) { s.gone += dt; if (s.gone > 3) live.delete(s); continue; }
     s.gone = 0;
     s.rig.root.getWorldPosition(wp);
     if (wp.distanceToSquared(cam) > far * far) continue;
