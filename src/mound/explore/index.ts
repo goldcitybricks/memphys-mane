@@ -16,7 +16,8 @@ import { CARDS, CARD_ECON, CARD_ENTRIES, CardField, KNOW_TIERS, MERCHANTS, RARIT
 import { RARITY } from './cardfacts';
 import { CardUI } from './ui';
 import { HERO_MARKERS, JournalUI, MARKERS, MARKER_CASH, MarkerField } from './markers';
-import { MURALS, MURAL_ALL, MURAL_CASH, MuralField, MuralUI } from './murals';
+import { MURALS, MURALS_ON, MURAL_ALL, MURAL_CASH, MuralField, MuralUI } from './murals';
+export { MURALS_ON } from './murals';
 import { BoltField, LIVE, MAYHEM, MAYHEM_ALL, MAYHEM_ENTRIES, MAYHEM_STEP, emptyMayhemStats, type MayhemStats } from './mayhem';
 import { MayhemRun } from './mayhemrun';
 import { GATE_SITES, gateMenu } from './splashgates';
@@ -56,7 +57,7 @@ export interface ExHost {
 type Spot = Entry & { i: number; y: number };
 
 export type MapCat = 'PLACES' | 'VINYL' | 'CARDS' | 'MARKERS' | 'MURALS' | 'JUMPS' | 'MAYHEM' | 'GATES';
-export const MAP_CATS: [MapCat, string][] = [['PLACES', 'PLACES'], ['MAYHEM', 'MAYHEM'], ['JUMPS', 'STUNT JUMPS'], ['GATES', 'SPLASHGATES'], ['MARKERS', 'MARKERS'], ['MURALS', 'MURALS'], ['CARDS', 'CARDS'], ['VINYL', 'VINYL FOUND']];
+export const MAP_CATS: [MapCat, string][] = [['PLACES', 'PLACES'], ['MAYHEM', 'MAYHEM'], ['JUMPS', 'STUNT JUMPS'], ['GATES', 'SPLASHGATES'], ['MARKERS', 'MARKERS'], ...(MURALS_ON ? [['MURALS', 'MURALS'] as [MapCat, string]] : []), ['CARDS', 'CARDS'], ['VINYL', 'VINYL FOUND']];
 
 export class Explore {
   readonly ex: ExSave;
@@ -66,7 +67,7 @@ export class Explore {
   private mGrid: Grid<Spot>; private journal: JournalUI | null = null;
   readonly curbed = new Set<string>(); // markers whose map point was in a street, moved to the sidewalk
   readonly murals: (Spot & { yaw: number })[];
-  private muGrid: Grid<Spot & { yaw: number }>; private muField: MuralField; private muUI: MuralUI | null = null; private muT = 0;
+  private muGrid: Grid<Spot & { yaw: number }>; private muField: MuralField | null = null; private muUI: MuralUI | null = null; private muT = 0;
   readonly mayhemSpots: { a: { x: number; z: number }; b: { x: number; z: number } }[];
   private bolts: BoltField; run: MayhemRun | null = null; private mayCool = 0; private maySaid = 0; private mayHere = -1;
   readonly merchants: (Merchant & { mx: number; mz: number })[];
@@ -170,8 +171,7 @@ export class Explore {
       }
     }
     this.muGrid = new Grid(this.murals);
-    this.muField = new MuralField(this.murals.map((m) => ({ e: m, x: m.x, z: m.z, yaw: m.yaw })));
-    host.scene.add(this.muField.root);
+    if (this.murals.length) { this.muField = new MuralField(this.murals.map((m) => ({ e: m, x: m.x, z: m.z, yaw: m.yaw }))); host.scene.add(this.muField.root); }
     // solid: a wall is a row of posts Mane can't walk through, a box or a sign one
     for (const m of this.murals) {
       const ax = Math.cos(m.yaw), az = -Math.sin(m.yaw);
@@ -383,7 +383,7 @@ export class Explore {
     near = this.cGrid.near(a.x, a.z, 160, this.near);
     this.cField.update(this.t, near.map((s) => s.i), (i) => this.cGot.has(this.cards[i].id));
     for (const s of near) if (!this.cGot.has(s.id) && Math.abs(a.h - s.y) < 2.6 && (s.x - a.x) ** 2 + (s.z - a.z) ** 2 < r * r) this.addCard(s.i, 'found');
-    if ((this.muT -= dt) <= 0) { this.muT = 0.5; this.muField.update(a.x, a.z); } // real mural photos near Mane
+    if ((this.muT -= dt) <= 0) { this.muT = 0.5; this.muField?.update(a.x, a.z); } // real mural photos near Mane
     this.mayhemStep(dt, a);
     this.noteStep(dt);
     if ((this.roamT -= dt) <= 0) { this.roamT = 2; this.roamCheck(); }
@@ -393,7 +393,7 @@ export class Explore {
   private roamT = 2;
   roamParts(): [string, number, number][] {
     const live = new Set(LIVE.map((m) => m.id));
-    return [['VINYL RECORDS', this.ex.found.V.length, VINYL.length], ['AQUIFER CARDS', this.ex.found.C.length, CARDS.length], ['HISTORICAL MARKERS', this.ex.found.H.length, this.markers.length], ['MURALS', this.muralCount, this.murals.length],
+    return [['VINYL RECORDS', this.ex.found.V.length, VINYL.length], ['AQUIFER CARDS', this.ex.found.C.length, CARDS.length], ['HISTORICAL MARKERS', this.ex.found.H.length, this.markers.length], ...(MURALS_ON ? [['MURALS', this.muralCount, this.murals.length] as [string, number, number]] : []),
       ['UNIQUE STUNT JUMPS', this.ex.found.J.length, JUMPS.length], ['MAYHEM', this.ex.found.MY.filter((id) => live.has(id)).length, LIVE.length], ['SPLASHGATES', this.ex.found.G.length, GATE_SITES.length]];
   }
   get freeRoam() { const p = this.roamParts(); return Math.floor((p.reduce((a, [, n, of]) => a + Math.min(1, n / of), 0) / p.length) * 1000) / 10; }
@@ -554,7 +554,7 @@ export class Explore {
     return this.muUI ??= new MuralUI(box, {
       seen: () => new Set(this.ex.found.MU),
       open: (id) => { const m = this.murals.find((q) => q.id === id); if (m) this.muUI!.mural(m, false); },
-      tile: (id) => this.muField.tile(this.murals.findIndex((q) => q.id === id)),
+      tile: (id) => this.muField!.tile(this.murals.findIndex((q) => q.id === id)),
     });
   }
   openMurals() { this.muralUI().album(this.murals); }
