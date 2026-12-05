@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import type { StreetNav } from './nav';
 import { BOUNDS, ROADS, crossings, type Road } from './layout';
 import { animateWalk, makeCar, makeOfficer, optimizeCar, type CarModel, type Rig } from './models';
+import { clearReaction, poseFling, startFling, type Fling } from './reactions';
 import type { Colliders } from './collide';
 import { makeBastion, makeReserveHauler, makeSlateInterceptor } from './roster';
 
@@ -18,7 +19,7 @@ export const HEAT_TITLES = ['', 'BLOCK PATROL IS CURIOUS', 'BLOCK PATROL WANTS A
 // Hydro Guard's tanker, bastion = the Bastion (the MEMPHYS roster names, roster.ts)
 type Kind = 'patrol' | 'squad' | 'guard' | 'interceptor' | 'hauler' | 'bastion';
 // down: seconds left lying on the ground (knocked over: a slap, a big splash, a car, enough of the stream)
-export interface Officer { rig: Rig; x: number; z: number; yaw: number; phase: number; back: boolean; said: number; down: number; fall: number }
+export interface Officer { rig: Rig; x: number; z: number; yaw: number; phase: number; back: boolean; said: number; down: number; fall: number; fl?: Fling }
 export interface Unit {
   kind: Kind; model: CarModel; x: number; z: number; yaw: number; v: number;
   road: Road; stuck: number; reverse: number;
@@ -392,6 +393,12 @@ export class Heat {
     o.down = Math.max(o.down, secs);
     this.caught = 0;
   }
+  // run down by Mane's ride (velocity vx, vz): thrown for real (reactions.ts startFling), down until they're back up
+  fling(o: Officer, cx: number, cz: number, vx: number, vz: number) {
+    clearReaction(o.rig);
+    o.fl = startFling(o.x, o.z, cx, cz, vx, vz, 2.2);
+    o.down = o.fl.dur; this.caught = 0;
+  }
   // every officer out on foot, with or without a car
   get officers(): Officer[] { const out: Officer[] = []; for (const u of this.units) if (u.officer) out.push(u.officer); return out.concat(this.strays); }
   // you took a unit: it's yours now (heat.ts stops driving it). Whoever was in it is out on foot and mad about it
@@ -413,6 +420,12 @@ export class Heat {
     const r = o.rig.root;
     if (o.down > 0) {
       o.down -= dt;
+      if (o.fl) {
+        o.fl.t += dt; o.fl.dur = Math.max(o.fl.dur, o.fl.t + o.down); // (knocked again on the ground: stays down longer)
+        r.rotation.set(0, poseFling(o.rig, o.fl, o, dt), 0); r.position.x = o.x; r.position.z = o.z;
+        if (o.down <= 0) { o.fl = undefined; clearReaction(o.rig); }
+        return null;
+      }
       // flat on their back, then up again; by the time they're up, if you're long gone they give it up
       const k = Math.min(1, (o.down) / 0.5);
       r.rotation.set(0, o.fall, 0); o.rig.body.rotation.x = (-Math.PI / 2) * k; o.rig.body.position.y = 0.18 * k;

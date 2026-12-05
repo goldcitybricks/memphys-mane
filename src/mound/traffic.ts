@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { ROADS, SIDEWALK, crossings, signalAt, type Road } from './layout';
 import { animateWalk, makePerson, type CarModel, type CarStyle, type Rig } from './models';
 import { setPose } from './people';
-import { canReact, clearReaction, poseReaction, startReaction, type Reaction } from './reactions';
+import { canReact, clearReaction, poseReaction, startFling, startReaction, type Reaction } from './reactions';
 import { addRider, isTwo, makeVehicle } from './vehicles';
 import { rng } from './textures';
 import { pickSpec, styleOf } from './roster';
@@ -177,13 +177,18 @@ export class Traffic {
     if (!s || now > s.until) { s = { until: now + 1500, sees: Math.random() > 0.45 }; this.seen.set(p, s); }
     return s.sees;
   }
-  knock(p: Ped, fromX: number, fromZ: number, hit: 'slap' | 'car' = 'slap') {
+  // a car hit with the car's velocity (cvx, cvz) throws them for real (reactions.ts startFling)
+  knock(p: Ped, fromX: number, fromZ: number, hit: 'slap' | 'car' = 'slap', cvx = 0, cvz = 0) {
     const d = Math.hypot(p.x - fromX, p.z - fromZ) || 1;
     p.knX = (p.x - fromX) / d; p.knZ = (p.z - fromZ) / d;
     p.yaw = Math.atan2(-p.knX, -p.knZ); // facing Mane, so they go over backward
     p.down = KNOCK; p.wet = 0; p.hop = 0; p.rx = undefined; offBoard(p);
     // the Memphis people each take a slap their own way (reactions.ts)
-    if (canReact(p.rig)) { clearReaction(p.rig); p.rx = startReaction(p.rig, hit, fromX, fromZ, p.x, p.z, p.yaw); p.down = p.rx.dur; }
+    if (canReact(p.rig)) {
+      clearReaction(p.rig); p.rx = startReaction(p.rig, hit, fromX, fromZ, p.x, p.z, p.yaw);
+      if (hit === 'car' && Math.hypot(cvx, cvz) > 3) { p.rx.fl = startFling(p.x, p.z, fromX, fromZ, cvx, cvz, p.rx.dur * 0.55); p.rx.dur = p.rx.fl.dur; }
+      p.down = p.rx.dur;
+    }
   }
   // hit again while they're down (a kick, the bat, a stream): they stay down at least `secs` longer and jolt with it.
   // False when they aren't down
