@@ -207,10 +207,10 @@
     #loading { display: flex; }
     /* loading screen: Jack's key art; words + bar sit in the black strip under Mane's foot.
        Layers: sharp art, then a dark wash over a cover-sized copy (fills any bars around it). */
-    #loading { padding: 0; overflow: hidden; --art: url(assets/mound/loading.webp);
+    #loading, #start { padding: 0; overflow: hidden; --art: url(assets/mound/loading.webp);
       background: var(--art) 40% 100% / cover no-repeat, linear-gradient(rgba(6,7,13,0.9), rgba(6,7,13,0.9)), var(--art) 50% 50% / cover no-repeat, #06070d; }
-    @media (max-width: 1000px) and (max-height: 1000px) { #loading { --art: url(assets/mound/loading_sm.webp); } }
-    @media (min-aspect-ratio: 16/9) { #loading { background-size: auto 100%, auto, cover; background-position: 50% 100%, 0 0, 50% 50%; } }
+    @media (max-width: 1000px) and (max-height: 1000px) { #loading, #start { --art: url(assets/mound/loading_sm.webp); } }
+    @media (min-aspect-ratio: 16/9) { #loading, #start { background-size: auto 100%, auto, cover; background-position: 50% 100%, 0 0, 50% 50%; } }
     #loading h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
     #loadBox { position: absolute; left: 50%; bottom: max(1.1vh, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(90vw, 62vh, 520px); display: flex; flex-direction: column; align-items: center; gap: 0.7vh; }
     #loadP { font-family: 'Arial Black', 'Arial Rounded MT Bold', Impact, sans-serif; font-weight: 900; font-size: clamp(10px, 2.3vh, 22px); letter-spacing: 0.06em; color: var(--gold) !important; -webkit-text-stroke: 1px #2a1606; paint-order: stroke fill; text-shadow: 0 2px 0 #5a2c08, 0 0 12px rgba(245,197,66,0.35); line-height: 1.15 !important; max-width: none !important; white-space: nowrap; }
@@ -218,10 +218,15 @@
     #loadFill { display: block; height: 100%; width: 2%; border-radius: 99px; background: linear-gradient(180deg, var(--goldHi), var(--gold) 55%, #d08a1c); transition: width 0.25s; }
     #loadBar.busy #loadFill { width: 100%; background: repeating-linear-gradient(-45deg, var(--gold) 0 10px, var(--goldHi) 10px 20px); background-size: 28px 100%; animation: loadBusy 0.6s linear infinite; }
     @keyframes loadBusy { to { background-position: 28px 0; } }
+    /* start screen: the same art, one floating dark card right of Mane (Jack's mockup) */
+    #startCard { position: absolute; left: 50vw; top: 47%; transform: translateY(-50%); width: min(44vw, 78vh, 640px); box-sizing: border-box; padding: clamp(14px, 4.5vh, 48px) clamp(14px, 2.5vw, 34px); background: #070a1c; border: 1px solid rgba(245,197,66,0.2); box-shadow: 0 10px 40px rgba(0,0,0,0.6); display: flex; flex-direction: column; align-items: center; gap: clamp(10px, 3vh, 28px); }
+    #startCard h1 { font-size: clamp(16px, min(3.4vh, 2.3vw), 34px); white-space: nowrap; }
+    #startCard button { width: min(100%, 300px); min-width: 0; font-size: clamp(12px, min(1.9vh, 1.3vw), 17px); padding: clamp(8px, 1.6vh, 14px) 12px; }
+    @media (orientation: portrait) { #startCard { left: 50%; top: calc(44vh + 40vw); transform: translateX(-50%); width: min(86vw, 480px); } }
     #loading.err #loadP { white-space: normal; color: #ffb0a0 !important; }
     /* phone portrait: the art as a wide band (Mane + the title), words just under his foot */
     @media (orientation: portrait) {
-      #loading { background-size: 160vw auto, auto, cover; background-position: 50% calc(44vh - 56vw), 0 0, 40% 50%; }
+      #loading, #start { background-size: 160vw auto, auto, cover; background-position: 50% calc(44vh - 56vw), 0 0, 40% 50%; }
       #loadBox { bottom: auto; top: calc(44vh + 27vw); width: min(76vw, 420px); gap: 1.6vw; }
       #loadP { font-size: clamp(10px, 3.5vw, 20px); }
       #loadBar { height: clamp(7px, 2.4vw, 13px); }
@@ -298,11 +303,11 @@
     <a class="button" href="./">BACK TO THE GAME</a>
   </div>
   <div class="overlay" id="start">
-    <h1>OPEN WORLD: MEMPHYS TN</h1>
-    <p>ORANGE MOUND · THE FAIRGROUNDS · COOPER-YOUNG · OVERTON SQUARE</p>
-    <p id="startHelp"></p>
-    <button id="go">PLAY</button>
-    <button id="padOpen">&#127918; PHONE AS CONTROLLER</button>
+    <div id="startCard">
+      <h1>OPEN WORLD: MEMPHYS TN</h1>
+      <button id="go">PLAY</button>
+      <button id="padOpen">&#127918; PHONE AS CONTROLLER</button>
+    </div>
   </div>
   <div class="overlay" id="padRoom">
     <h1>PLAY WITH YOUR PHONE</h1>
