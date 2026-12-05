@@ -9,7 +9,7 @@ export type StationKind = 'music' | 'talk' | 'interviews' | 'live' | 'off';
 export interface Host { placeholder: string; name?: string; confirmed: boolean; note?: string }
 
 // When a station "feels right": any of these moods matching (all of a mood's own conditions) earns it `weight`.
-// The radio may then suggest it on screen (RADIO.nudge). Zones are the place names in real.ts REAL_ZONES.
+// Jack's notes only: the on-screen "FEELS LIKE" suggestion was removed (Dec 2026). Zones = real.ts REAL_ZONES.
 export interface Mood {
   label: string; // shown in the suggestion, e.g. "RAINY NIGHT ON BEALE"
   weight: number;
@@ -35,8 +35,6 @@ export interface Station {
 }
 
 export const RADIO = {
-  // suggest the station that fits where you are and what's happening (a quiet line on the radio card)
-  nudge: true,
   // speak DJ drops, ads and talk that have text but no recording yet, with the browser's voice. Turn off once the
   // real recordings are in, or if the robot voice is too much.
   placeholderVoice: true,
