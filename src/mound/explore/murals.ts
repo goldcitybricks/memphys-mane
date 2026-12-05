@@ -13,6 +13,11 @@ import type { Entry } from './registry';
 import { MURAL_SPOTS } from './muralspots';
 import { MURAL_ART, PULLED, muralPhoto } from './muralart';
 
+// Shelved (Dec 2026): Jack wants the murals in only once each wall can show the real artwork. Until then the whole
+// system is off in the game (no walls, album, menu button, map filter, stats line or completion share); `?murals`
+// turns it on to preview. To bring it back for everyone, set this to true.
+export const MURALS_ON = typeof location !== 'undefined' && new URLSearchParams(location.search).has('murals');
+
 export const MURAL_CASH = 75;
 export const MURAL_ALL = 2500; // every mural seen
 export const DM_URL = 'https://downtownmemphis.com/explore/arts-and-culture/murals';
@@ -20,7 +25,7 @@ export const maUrl = (slug: string) => `https://www.memphisart.org/artwork/${slu
 export const KINDS = { wall: 'MURAL', box: 'PAINTED BOX', sign: 'MURAL' } as const;
 export type Kind = keyof typeof KINDS;
 
-export const MURALS: Entry[] = MURAL_SPOTS.filter(([id]) => !PULLED.has(id)).map(([id, title, artists, year, x, z, district, kind, check, dm, ma, where]) => ({
+export const MURALS: Entry[] = MURAL_SPOTS.filter(([id]) => MURALS_ON && !PULLED.has(id)).map(([id, title, artists, year, x, z, district, kind, check, dm, ma, where]) => ({
   id, cat: 'mural', name: title, x, z, district, asset: `mural:${kind}`, radius: 3.5, collect: 'interact', reward: { cash: MURAL_CASH },
   respawn: 'never', status: 'live',
   sources: [...(dm ? [{ org: 'Downtown Memphis Commission', url: DM_URL, status: (check ? 'needs-check' : 'verified') as 'needs-check' | 'verified' }] : []),
