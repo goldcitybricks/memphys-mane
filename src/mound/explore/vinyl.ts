@@ -62,7 +62,14 @@ export class VinylField {
   private shown = new Set<number>();
   constructor(readonly spots: { x: number; z: number; y: number }[]) {
     const tex = labelTex();
-    const geo = new THREE.CylinderGeometry(0.6, 0.6, 0.035, 40).rotateX(Math.PI / 2);
+    // stood on edge, then turned so the label's top points up (the caps' UVs put it on its side)
+    const geo = new THREE.CylinderGeometry(0.6, 0.6, 0.035, 40).rotateX(Math.PI / 2).rotateZ(Math.PI / 2);
+    // the back cap's UVs come out upside down from the front's: turn them 180 so both sides read level as it spins
+    const uv = geo.getAttribute('uv') as THREE.BufferAttribute, back = geo.groups[2], idx = geo.getIndex()!, done = new Set<number>();
+    for (let k = back.start; k < back.start + back.count; k++) {
+      const v = idx.getX(k); if (done.has(v)) continue; done.add(v);
+      uv.setXY(v, 1 - uv.getX(v), 1 - uv.getY(v));
+    }
     const face = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.28, metalness: 0.2, emissive: '#2a2a40', emissiveIntensity: 0.25 });
     const edge = new THREE.MeshStandardMaterial({ color: '#0a0a0c', roughness: 0.4 });
     this.disc = new THREE.InstancedMesh(geo, [edge, face, face], spots.length);
