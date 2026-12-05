@@ -1,7 +1,7 @@
 // Moved out of main.ts boot() unchanged (tools/mound/split-main.cjs); shared names go through wld (game/ctx.ts).
 import * as THREE from 'three';
 import { footprint, pushOutBox } from '../realtraffic';
-import { bridgeKeep, nearBridge } from '../bridge';
+import { bridgeKeep, nearBridge, STOP } from '../bridge';
 import { BOUNDS, type Zone } from '../layout';
 import { Input } from '../input';
 import { Sound } from '../sound';
@@ -252,7 +252,7 @@ export function installStep(wld: World) {
       if (vend) prompt = `${vend.what} $${vend.price}`;
       const ww = wld.wworks.find((w) => near(w.fx, w.fz, 2.4));
       if (ww) prompt = 'SHOP AT MEMPHYS WATERWORKS';
-      const exAct = wld.explore?.interact(wld.P.x, wld.P.z) ?? null;
+      const exAct = wld.explore?.interact(wld.P.x, wld.P.z) ?? wld.nino?.interact(wld.P.x, wld.P.z) ?? null;
       if (exAct) prompt = exAct.label;
       if (wld.shop && near(wld.shop.x, wld.shop.z, 2)) prompt = `SHOP AT ${SHOP_NAME}`;
       if (near(wld.uncleT.root.position.x, wld.uncleT.root.position.z, 3.2)) prompt = 'TALK TO UNCLE T';
@@ -350,10 +350,13 @@ export function installStep(wld: World) {
         wld.exitCar(); wld.P.vy = 5; wld.P.grounded = false; wld.hurt(8);
         wld.toast('WIPEOUT!', 'DUST YOURSELF OFF, MANE. THE BIKE\'S RIGHT THERE.', 1600); Sound.sfx('crash', 0.5); wld.shake = Math.min(1, sp / 15);
       }
-      // (not while it's still rolling over: once it settles, on its wheels or stuck on its side or roof)
-      const outOk = Math.abs(wld.cur.v) < 6 && !wld.cur.air && (!wld.cur.tumble || wld.cur.tumble.stuck);
-      prompt = wld.mode === 'car' && outOk ? 'GET OUT' : '';
-      if (Input.consume('action') && outOk) wld.exitCar();
+      if (wld.nino && wld.cur === wld.nino.veh) { wld.nino.ride(wld.mane, dt); prompt = wld.nino.menu ? '' : Math.abs(wld.cur.v) < 1.2 ? 'HOP OFF' : 'ASK NINO TO STOP'; }
+      else {
+        // (not while it's still rolling over: once it settles, on its wheels or stuck on its side or roof)
+        const outOk = Math.abs(wld.cur.v) < 6 && !wld.cur.air && (!wld.cur.tumble || wld.cur.tumble.stuck);
+        prompt = wld.mode === 'car' && outOk ? 'GET OUT' : '';
+        if (Input.consume('action') && outOk) wld.exitCar();
+      }
       if (Input.consume('radio')) wld.radio.next();
       if (Input.consume('radioPrev')) wld.radio.prev();
       if (Input.consume('horn')) {
@@ -460,7 +463,7 @@ export function installStep(wld: World) {
       // people walk around the cars that aren't traffic: yours (unless you're driving it at them), the parked ones, the police
       wld.realTraffic.solids.length = 0;
       // (the trolley always counts, even with Mane riding it: it drives itself and nobody walks through it)
-      for (const v of wld.vehicles) if (v.model.root.visible && (v === wld.trolley || !(v === wld.cur && wld.mode === 'car' && Math.abs(v.v) > 2))) { const [hl, hw] = footprint(v.model); wld.realTraffic.solids.push({ x: v.x, z: v.z, yaw: v.yaw, hl, hw }); }
+      for (const v of wld.vehicles) if (v.model.root.visible && (v === wld.trolley || v.model.root.userData.selfDriven || !(v === wld.cur && wld.mode === 'car' && Math.abs(v.v) > 2))) { const [hl, hw] = footprint(v.model); wld.realTraffic.solids.push({ x: v.x, z: v.z, yaw: v.yaw, hl, hw }); }
       for (const u of wld.heat.units) if (Math.abs(u.v) < 2) { const [hl, hw] = footprint(u.model); wld.realTraffic.solids.push({ x: u.x, z: u.z, yaw: u.yaw, hl, hw }); }
       // a train at a crossing: the street waits (one up on a bridge overhead doesn't count)
       if (wld.trains) for (const c of wld.trains.cars) if (c.low) wld.realTraffic.solids.push({ x: c.x, z: c.z, yaw: c.yaw, hl: c.len / 2 + 0.6, hw: c.w / 2 });

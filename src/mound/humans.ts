@@ -98,7 +98,7 @@ varying vec4 vPart; varying vec3 vBind; varying float vFr; varying float vArm;
 float hhash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 `;
 // uPat: x top pattern (0 plain, 1 jersey mesh, 2 hi-vis bands, 3 suit: shirt and tie in the V, 4 placket, 5 knit
-// rib), y bottom pattern (0 plain, 1 denim, 2 side stripe), z apron/smock (1), w print scale
+// rib, 6 all-over print from uPrint), y bottom pattern (0 plain, 1 denim, 2 side stripe), z apron/smock (1), w print scale
 const HUMAN_FRAG_MAP = /* glsl */ `
 vec4 sd = texture2D(map, vMapUv);
 vec3 skinC = sd.rgb / vec3(${SKIN_REF.x}, ${SKIN_REF.y}, ${SKIN_REF.z}) * uSkin;
@@ -114,7 +114,9 @@ if (uPat.x > 0.5 && uPat.x < 1.5) topC *= 0.92 + 0.12 * step(0.5, fract(vMapUv.x
 if (uPat.x > 1.5 && uPat.x < 2.5) { float band = step(abs(t - 0.62), 0.035) + step(abs(t - 0.32), 0.035); topC = mix(topC, vec3(0.75, 0.75, 0.72), band * (1.0 - vCov.w)); }
 if (uPat.x > 2.5 && uPat.x < 3.5) { float v = step(abs(sd2) * 2.2, (t - 0.55) * 1.3) * step(0.1, fr) * (1.0 - vCov.w); topC = mix(topC, vec3(0.86), v); topC = mix(topC, uAccC, v * step(abs(sd2), 0.035) * step(t, 0.93)); }
 if (uPat.x > 3.5 && uPat.x < 4.5) topC *= 1.0 - 0.35 * step(abs(sd2), 0.012) * step(0.1, fr) * (1.0 - vCov.w);
-if (uPat.x > 4.5) topC *= 0.9 + 0.12 * step(0.5, fract(vMapUv.x * 300.0));
+if (uPat.x > 4.5 && uPat.x < 5.5) topC *= 0.9 + 0.12 * step(0.5, fract(vMapUv.x * 300.0));
+// 6: an all-over print (uPrint tiled across the body and sleeves in bind space: NINO's floral shirt, activation.ts)
+if (uPat.x > 5.5) { vec4 fc = texture2D(uPrint, fract(vBind.xy * 3.2 + vec2(fr > 0.0 ? 0.0 : 0.41, 0.0))); topC = fc.rgb * (1.0 + grainN * 0.06); }
 // a print on the chest (front) and one on the back
 if (uPrintOn.x + uPrintOn.y > 0.0 && vCov.w < 0.5) {
   vec2 pu = vec2(0.5 + sd2 * 1.05 * sign(fr + 1e-4), 1.0 - (t - 0.38) / (0.42 * uPat.w));

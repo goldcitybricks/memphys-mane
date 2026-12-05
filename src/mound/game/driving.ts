@@ -90,7 +90,7 @@ export function installDriving(wld: World) {
     const spec = specOf(car.model.style);
     const H = spec ? spec.h : HANDLING[car.model.style.kind] ?? HANDLING.sedan;
     const brakeK = spec?.h.brake ?? 1, loose = spec?.h.loose ?? 0;
-    if (car === wld.trolley) { Sound.squeal(0); return; }
+    if (car === wld.trolley || car.model.root.userData.selfDriven) { Sound.squeal(0); return; }
     if (spec?.id === 'fieldhopper' && wld.flyPlane(car, dt)) { Sound.squeal(0); return; }
     if (wld.isHeli(car)) { wld.heliStep(car, dt); Sound.squeal(0); return; }
     const tiny = spec?.id === 'pocket-runner';
@@ -317,7 +317,7 @@ export function installDriving(wld: World) {
       const nowT = performance.now(); if (nowT > (u.bumpT ?? 0)) { u.bumpT = nowT + 600; u.v *= hard ? 0.3 : 0.7; } else u.v *= Math.exp(-dt * 3); },
       { mass: 1.3, oyaw: u.yaw, vx: Math.sin(u.yaw) * u.v, vz: Math.cos(u.yaw) * u.v });
     for (const v of wld.vehicles) if (v !== car && v.model.root.visible && level(v.model.root, v.y)) bump(v.x, v.z, v.yaw, () => { if (!v.tumble) v.roll = 0.04; },
-      v === wld.trolley ? { mass: 6, oyaw: v.yaw, vx: Math.sin(v.yaw) * v.v, vz: Math.cos(v.yaw) * v.v } // it's on rails: you bounce off, it doesn't budge
+      v === wld.trolley || v.model.root.userData.selfDriven ? { mass: 6, oyaw: v.yaw, vx: Math.sin(v.yaw) * v.v, vz: Math.cos(v.yaw) * v.v } // it's on rails: you bounce off, it doesn't budge
         : { mass: feelOf(v.model).mass, oyaw: v.yaw, vx: 0, vz: 0, shove: (dvx, dvz, w) => wld.shoveParked(v, dvx, dvz, w) }, v.model.length);
     wld.clampMap(car);
     // boats stay in the pond (and off the dock); everything else stays out of it

@@ -273,7 +273,7 @@ export function installDamage(wld: World) {
   // ---------- car damage: dents and duller paint, smoke from the hood, flats, and an engine that finally quits
   // quiet: a car Mane isn't in (no toasts for it)
   function damage(v: Veh, n: number, quiet = false) {
-    if (v.dead) return;
+    if (v.dead || v.model.root.userData.selfDriven) return; // NINO's cart (activation.ts) shrugs it off
     const was = v.dmg;
     v.dmg = Math.min(100, v.dmg + n);
     if (v.paint) { v.paint.color.copy(v.paintBase).lerp(new THREE.Color('#5a5650'), v.dmg / 260); v.paint.roughness = 0.3 + v.dmg / 200; }
@@ -460,7 +460,7 @@ export function installDamage(wld: World) {
     const rid = spec?.id ?? (v.cannon ? 'engine-9' : '');
     if (rid && spec?.ride !== false && !wld.save.driven.includes(rid)) { wld.save.driven.push(rid); writeSave(wld.save); if (!v.cannon) setTimeout(() => wld.toast('NEW RIDE', `${nm} · ${wld.save.driven.length}/${COLLECTIBLE.length} ON THE RIDES LIST`, 1800), 2100); }
     if (!v.home && v.name === 'PARKED') wld.toast(isTwo(v.model.style.kind) ? 'KEY WAS IN IT' : 'KEYS WERE IN THE VISOR', `${nm} · ${fam} · ${tip}. THE OWNER WAVED FROM THE PORCH. BRING IT BACK!`, 2600);
-    else if (!v.home && !v.cannon) wld.toast(nm, `${fam} · ${tip}`, 2000);
+    else if (!v.home && !v.cannon && !v.model.root.userData.selfDriven) wld.toast(nm, `${fam} · ${tip}`, 2000);
     if (v.model.style.id === 'turnkey-afterhours' && !v.model.root.userData.found && (v.model.root.userData.found = true)) setTimeout(() => { wld.toast('WHY IS THE TRUNK FULL OF WATER?', 'THREE CASES OF MEMPHYS WATER BACK THERE. SOMEBODY WAS HYDRATING FOR THE WHOLE BLOCK. +25 HYDRATION', 3200); wld.hyd = Math.min(100, wld.hyd + 25); }, 2300);
     const hint = wld.ACT_HINT[spec?.id ?? ''] ?? (wld.jobs.hint(v) || undefined); if (hint && v !== wld.rc.car) setTimeout(() => { if (wld.mode === 'car' && wld.cur === v) wld.toast(nm, hint, 2600); }, 2400);
     if (v === wld.bus && !wld.loop.on) setTimeout(() => { if (wld.mode === 'car' && wld.cur === wld.bus && !wld.loop.on) wld.startLoop(); }, 2200);

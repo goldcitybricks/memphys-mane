@@ -150,7 +150,7 @@ export function installMelee(wld: World) {
     if (wld.mode !== 'car' || wld.cur.dead || wld.cur.air) return;
     // riding the trolley is a fare, not a getaway: it drives itself and stops for people, so whoever is beside it is just
     // eased out of the way and nobody calls it in on Mane
-    const fx = Math.sin(wld.cur.yaw), fz = Math.cos(wld.cur.yaw), [L, W] = footprint(wld.cur.model), sg = Math.sign(wld.cur.v) || 1, fast = Math.abs(wld.cur.v) > 3 && wld.cur !== wld.trolley;
+    const fx = Math.sin(wld.cur.yaw), fz = Math.cos(wld.cur.yaw), [L, W] = footprint(wld.cur.model), sg = Math.sign(wld.cur.v) || 1, fast = Math.abs(wld.cur.v) > 3 && wld.cur !== wld.trolley && !wld.cur.model.root.userData.selfDriven;
     // only people at the car's level: up on the I-40 deck, nobody down on Mud Island's sidewalks under it
     const cy = ((wld.cur.model.root.userData.standY as number | undefined) ?? 0) + wld.cur.y;
     const apart = (o: THREE.Object3D) => wld.REAL && Math.abs(((o.userData.standY as number | undefined) ?? cy) - cy) > 2.5;

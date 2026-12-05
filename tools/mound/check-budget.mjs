@@ -6,7 +6,7 @@
 //     last run, not with a real phone's frame rate)
 // It walks the districts in order without reloading (memory that piles up as you travel is part of what's measured)
 // and fails when any district goes over budget. --json writes the numbers to docs/phone-budget.json.
-//   npm run build && npx vite preview --port 4173 &   then   node tools/mound/check-budget.mjs [--zones=A,B] [--slow=4] [--json]
+//   npm run build && npx vite preview --port 4173 &   then   node tools/mound/check-budget.mjs [--zones=A,B] [--at=NAME:x:z;..] [--slow=4] [--json]
 import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -47,6 +47,8 @@ await page.evaluate(() => document.getElementById('go')?.click());
 const cdp = await page.context().newCDPSession(page);
 await cdp.send('Emulation.setCPUThrottlingRate', { rate: slow });
 const zones = (await page.evaluate(() => window.__dev.zones)).filter((z) => !only.length || only.includes(z[0]));
+// --at=NAME:x:z;NAME:x:z adds spots of your own (a park's middle, say) after the districts
+for (const s of arg('at', '').split(';').filter(Boolean)) { const [n, x, z] = s.split(':'); zones.push([n, +x, +z]); }
 if (process.argv.includes('--back')) zones.push(zones[0]); // back to the first: what travel left behind
 const rows = [], fails = [];
 for (const [name, zx, zz] of zones) {

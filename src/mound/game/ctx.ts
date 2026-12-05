@@ -33,6 +33,7 @@ import { Potholes } from '../potholes';
 import { Explore } from '../explore';
 import type { ExSave } from '../explore/state';
 import { Radio } from '../radio/radio';
+import { ActivationStation } from '../activation';
 import { type Tumble } from '../tumble';
 
 export const $ = (id: string) => document.getElementById(id)!;
@@ -430,6 +431,7 @@ export interface World {
   nearestCar: () => { c: Veh | Car; d: number; } | null;
   nearestOf: (list: { name: string; x: number; z: number; }[], x: number, z: number) => { name: string; x: number; z: number; };
   NEW_LOOK: boolean;
+  nino: ActivationStation | null;
   onTrack: (x: number, z: number) => boolean;
   openGear: (w: { x: number; z: number; yaw: number; fx: number; fz: number; g: THREE.Group<THREE.Object3DEventMap>; id: string; where: string; real: [number, number]; classic: [number, number]; }) => void;
   openMenu: () => void;

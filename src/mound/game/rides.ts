@@ -60,7 +60,7 @@ export function installRides(wld: World) {
   // ---------- rollovers (tumble.ts): a car (not a bike, a boat or an aircraft) that lands tipped over rocks on its
   // edges and settles on whatever face it runs out of turn on. Every face it slaps dents that side of the body and
   // costs it health; stuck on its side or roof, steering rocks it back over (or get out)
-  const canTip = (v: Veh) => !isTwo(v.model.style.kind) && !isBoat(v.model.style.kind) && !wld.isHeli(v) && !wld.flying.has(v) && v !== wld.trolley && v !== wld.rc.car; wld.canTip = canTip;
+  const canTip = (v: Veh) => !isTwo(v.model.style.kind) && !isBoat(v.model.style.kind) && !wld.isHeli(v) && !wld.flying.has(v) && v !== wld.trolley && v !== wld.rc.car && !v.model.root.userData.selfDriven; wld.canTip = canTip;
   function startTip(v: Veh, r: number, p: number, rv: number, pv: number, hard: number) {
     v.tumble = { rv, pv, still: 0, stuck: false, told: false };
     v.roll = r; v.ap = p; v.rv = 0;

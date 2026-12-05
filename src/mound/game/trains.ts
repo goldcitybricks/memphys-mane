@@ -10,6 +10,7 @@ import { Traffic, type Ped } from '../traffic';
 import { signTex as signTexture } from '../textures';
 import { animateWalk, makeBeam, makePerson, makeTag } from '../models';
 import { SIDEWALK } from '../layout';
+import { ActivationStation } from '../activation';
 import { type World, $, writeSave, lowSpec, type Veh, type Local, type Vendor } from './ctx';
 
 export function installTrains(wld: World) {
@@ -151,7 +152,23 @@ export function installTrains(wld: World) {
     else return false;
     return true;
   }
-  function stage3cStep(dt: number) { wld.walkStep(dt); wld.fareStep(dt); wld.rcStep(); trolleyStep(dt); trainStep(dt); wld.jobs.step(dt); }
+  // ---- the ACTIVATION STATION: NINO's golf cart loops downtown; hail it for a ride (activation.ts)
+  const nino: ActivationStation | null = wld.REAL && wld.realTraffic ? new ActivationStation({
+    scene: wld.scene, low: lowSpec,
+    addVeh: (m, x, z, yaw, name) => wld.addVeh(m, x, z, yaw, name),
+    hour: () => wld.gameMin / 60,
+    maneFoot: () => (wld.mode === 'foot' && !wld.swimming ? wld.P : null),
+    maneAt: () => (wld.mode === 'car' ? wld.cur : wld.mode === 'board' ? wld.sk : wld.P),
+    riding: () => wld.mode === 'car' && wld.cur === nino?.veh,
+    board: () => { if (wld.mode === 'board') wld.boardOff(); wld.enterCar(nino!.veh as Veh); },
+    getOff: () => { if (wld.mode === 'car' && wld.cur === nino?.veh) wld.exitCar(); },
+    people: () => [...wld.traffic.peds.filter((q) => q.rig.root.visible), ...wld.heat.officers.map((o) => ({ x: o.x, z: o.z })), ...wld.crews.who, ...(wld.mode === 'foot' ? [wld.P] : wld.mode === 'board' ? [wld.sk] : [])],
+    cars: () => [...[...wld.vehicles.filter((v) => v.model.root.visible && !(wld.mode === 'car' && v === wld.cur && wld.cur === nino?.veh)), ...wld.heat.units].map((v) => { const [hl, hw] = footprint(v.model); return { x: v.x, z: v.z, yaw: v.yaw, hl, hw }; }),
+      ...wld.traffic.cars.map((c) => { const [hl, hw] = footprint(c.model); return { x: c.x, z: c.z, yaw: c.yaw, hl, hw }; })],
+    say: wld.say, toast: wld.toast,
+    hydrate: (n) => { wld.hyd = Math.min(100, wld.hyd + n); },
+  }) : null; wld.nino = nino;
+  function stage3cStep(dt: number) { wld.walkStep(dt); wld.fareStep(dt); wld.rcStep(); trolleyStep(dt); nino?.step(dt); trainStep(dt); wld.jobs.step(dt); }
 
   function clearLoop() {
     for (const s2 of wld.loop.stops) { wld.scene.remove(s2.beam, s2.tag); for (const r of s2.riders) wld.scene.remove(r.root); }
