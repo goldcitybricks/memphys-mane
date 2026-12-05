@@ -108,9 +108,11 @@ export class Trains {
     for (let guard = 0; guard < 200; guard++) {
       used.add(ri);
       const p = this.rails[ri].p, n = p.length / 2, deck = railDeck.get(ri);
+      // (the joint onto a bridge counts as the deck's first point: a two-point bridge was ridden at ground height before,
+      // under its own deck)
       for (let i = k; i >= 0 && i < n; i += dir) {
         const x = p[i * 2], z = p[i * 2 + 1];
-        if (out.length) { const q = out[out.length - 1], d = Math.hypot(x - q.x, z - q.z); if (d < 0.05) continue; hx = (x - q.x) / d; hz = (z - q.z) / d; L += d; }
+        if (out.length) { const q = out[out.length - 1], d = Math.hypot(x - q.x, z - q.z); if (d < 0.05) { if (deck && !q.deck) { q.y = deck[i]; q.deck = true; } continue; } hx = (x - q.x) / d; hz = (z - q.z) / d; L += d; }
         out.push({ x, z, y: deck ? deck[i] : railGround(x, z), deck: !!deck });
         if (L > max) return out;
       }
@@ -152,7 +154,7 @@ export class Trains {
           // bridge is plain track too (a bridge's last point already sits on the ground); the stretch from there to
           // the next map point used to ramp through the air
           const x = a.x + (b.x - a.x) * s / n, z = a.z + (b.z - a.z) * s / n;
-          pts.push({ x, z, y: a.deck && b.deck ? a.y + (b.y - a.y) * s / n : railGround(x, z), deck: a.deck && b.deck }); // (over a street's underpass the track carries straight across)
+          pts.push({ x, z, y: s === n ? b.y : a.deck && b.deck ? a.y + (b.y - a.y) * s / n : railGround(x, z), deck: a.deck && b.deck }); // (over a street's underpass the track carries straight across)
         }
       }
       // never on track another train is on or still has ahead of it (two freights ran through each other): a route
