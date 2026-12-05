@@ -345,6 +345,16 @@ export function installStep(wld: World) {
         wld.mane.body.rotation.set(0, 0, 0);
         wld.mane.legL.rotation.x = wld.mane.legR.rotation.x = -1.3; wld.mane.armL.rotation.x = wld.mane.armR.rotation.x = -1.2;
       }
+      const os = wld.cur.model.root.userData.openSeat as { x: number; y: number; z: number } | undefined;
+      if (os && !open) {
+        // an open cart (the golf carts, golfcarts.ts): Mane at the wheel, hands on it
+        const fx = Math.sin(wld.cur.yaw), fz = Math.cos(wld.cur.yaw);
+        wld.mane.root.visible = true;
+        wld.mane.root.position.set(wld.cur.x + fz * os.x + fx * os.z, wld.cur.y + os.y - 0.18, wld.cur.z - fx * os.x + fz * os.z);
+        wld.mane.root.rotation.set(wld.cur.pitch, wld.cur.yaw, wld.cur.roll, 'YXZ');
+        wld.mane.body.rotation.set(0, 0, 0);
+        wld.mane.legL.rotation.x = wld.mane.legR.rotation.x = -1.45; wld.mane.armL.rotation.x = wld.mane.armR.rotation.x = -1.0;
+      }
       if (wld.wipeout) {
         wld.wipeout = false; const sp = Math.abs(wld.cur.v);
         wld.exitCar(); wld.P.vy = 5; wld.P.grounded = false; wld.hurt(8);
