@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { makeTreeKit } from './trees';
 import type { Colliders } from './collide';
 import type { RealData } from './real';
+import { inLanes } from './lanes';
 
 // ---------- the looks
 interface Blade { text: string; bg: string; fg: string; at: number; y: number; w?: number; h?: number; shape?: 'tall' | 'round' | 'box'; neon?: boolean; sub?: string }
@@ -761,13 +762,16 @@ export function buildDowntown(D: RealData, C: Colliders, lowSpec: boolean, reser
         const ax = p[i], az = p[i + 1], ex = p[i + 2], ez = p[i + 3], l = Math.hypot(ex - ax, ez - az), nx = (ez - az) / l, nz = -(ex - ax) / l;
         for (let s = step / 2; s < l; s += step) for (const sd of [1, -1]) {
           const x = ax + ((ex - ax) * s) / l + nx * off * sd, z = az + ((ez - az) * s) / l + nz * off * sd;
-          if (!C.free(x - 0.3, z - 0.3, x + 0.3, z + 0.3) || spots.some(([a, b]) => Math.hypot(a - x, b - z) < step * 0.6)) continue;
+          if (!C.free(x - 0.3, z - 0.3, x + 0.3, z + 0.3) || inLanes(D, x, z, -0.5) || spots.some(([a, b]) => Math.hypot(a - x, b - z) < step * 0.6)) continue;
           spots.push([x, z]);
         }
       }
     };
-    const bealeAll = D.roads.filter((r) => r.n && BEALE.test(r.n)).map((r) => r.p).filter((p) => p.some((v, k) => k % 2 === 0 && v > Math.min(bMain[0], bIda[0]) - 10 && v < Math.max(bMain[0], bIda[0]) + 10));
-    along(bealeAll, 4.6, 24);
+    // the walking-street blocks keep the posts at 4.6 m; where Beale carries cars they stand back past the curb (a fixed
+    // 4.6 m put them in the lanes of the wider blocks: the drive-around sweep found cars stopping dead on them)
+    const bealeRoads = D.roads.filter((r) => r.n && BEALE.test(r.n) && r.p.some((v, k) => k % 2 === 0 && v > Math.min(bMain[0], bIda[0]) - 10 && v < Math.max(bMain[0], bIda[0]) + 10));
+    along(bealeRoads.filter((r) => r.k === 6).map((r) => r.p), 4.6, 24);
+    for (const r of bealeRoads.filter((r) => r.k !== 6)) along([r.p], Math.max(4.6, r.w / 2 + 0.8), 24);
     along(mallLines, 7.5, 26);
     const post = new THREE.CylinderGeometry(0.09, 0.14, 4.6, 8); post.translate(0, 2.3, 0);
     const bar = new THREE.BoxGeometry(1.3, 0.08, 0.08); bar.translate(0, 4.5, 0);

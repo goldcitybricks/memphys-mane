@@ -91,6 +91,15 @@ export function buildControl(D: RealData, C: Colliders, lowSpec: boolean): Contr
   const M4 = (x: number, y: number, z: number, yaw: number, sx = 1, sy = 1, sz = 1) => { o3.position.set(x, y, z); o3.rotation.set(0, yaw, 0); o3.scale.set(sx, sy, sz); o3.updateMatrix(); return o3.matrix.clone(); };
   const yawOf = (dx: number, dz: number) => Math.atan2(dx, dz); // local +z along (dx, dz)
 
+  // (x, z) inside a street's paved width (plus a little for the pole)
+  const inStreet = (x: number, z: number, r: { p: number[]; w: number }) => {
+    for (let i = 0; i + 3 < r.p.length; i += 2) {
+      const ax = r.p[i], az = r.p[i + 1], ex = r.p[i + 2] - ax, ez = r.p[i + 3] - az, l2 = ex * ex + ez * ez || 1;
+      const t = Math.max(0, Math.min(1, ((x - ax) * ex + (z - az) * ez) / l2));
+      if (Math.hypot(ax + ex * t - x, az + ez * t - z) < r.w / 2 + 0.5) return true;
+    }
+    return false;
+  };
   // ---------- traffic lights: a mast arm on the near right corner of each approach, the heads over the lanes
   const poles: THREE.Matrix4[] = [], arms: THREE.Matrix4[] = [], heads: THREE.Matrix4[] = [];
   const lamps: { m: THREE.Matrix4; X: X; fx: number; fz: number; c: 0 | 1 | 2 }[] = [];
@@ -103,7 +112,10 @@ export function buildControl(D: RealData, C: Colliders, lowSpec: boolean): Contr
       if (seen.some(([sx, sz]) => sx * dx + sz * dz > 0.9)) continue; seen.push([dx, dz]);
       const rx = -dz, rz = dx; // the driver's right
       const cross = Math.max(6, ...ends[n].filter((q) => q !== ri).map((q) => D.roads[q].w / 2)) + 2.5;
-      const px = NX(n) - dx * cross + rx * (r.w / 2 + 1.3), pz = NZ(n) - dz * cross + rz * (r.w / 2 + 1.3);
+      let px = NX(n) - dx * cross + rx * (r.w / 2 + 1.3), pz = NZ(n) - dz * cross + rz * (r.w / 2 + 1.3);
+      // a street coming in on a slant can pass right over that corner: step the pole back off the corner (out to the
+      // right, then back down the approach) until it clears every street at the junction (the sweep found masts in lanes)
+      for (let k = 0; k < 6 && X.nodes.some((nn) => ends[nn].some((q) => q !== ri && D.roads[q].k <= 5 && inStreet(px, pz, D.roads[q]))); k++) { px += rx * 0.8 - dx * 1.2; pz += rz * 0.8 - dz * 1.2; }
       const reach = Math.max(3, r.w / 2 + 0.5), yaw = yawOf(-dx, -dz); // heads face the approaching drivers
       // a junction up on a bridge, or a corner under one: no mast there (it would stand on the ground through the deck)
       if (nodeDeck.has(n) || roofed(px, pz) || roofed(px - rx * reach, pz - rz * reach)) continue;

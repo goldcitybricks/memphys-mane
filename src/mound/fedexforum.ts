@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import type { Colliders } from './collide';
 import type { RealData } from './real';
+import { inLanes } from './lanes';
 import { G, col, canvas, tex, frame, W, Wd, signedArea, type Fr, type P2 } from './orangemound';
 import { brickCanvas, textTex } from './ballpark';
 import { gridTex } from './sterick';
@@ -205,6 +206,8 @@ export function buildForum(D: RealData, C: Colliders, lowSpec: boolean): Forum {
     const balls: P2[] = [];
     for (let b = -508; b <= -455; b += 3.2) balls.push([-72.2, b]);
     for (let a = -68; a <= -18; a += 3.2) balls.push([a, -450.6 + ((a + 74) / 62) * 4.2]);
+    // none out in Lee Ave's lanes, where the plaza's edge runs over the map's street
+    for (let i = balls.length - 1; i >= 0; i--) { const [x, z] = L(...balls[i]); if (inLanes(D, x, z, -0.5)) balls.splice(i, 1); }
     const bm = new THREE.InstancedMesh(new THREE.SphereGeometry(0.42, 10, 8), new THREE.MeshStandardMaterial({ color: '#8c8c88', roughness: 0.8 }), balls.length);
     const mx = new THREE.Matrix4();
     balls.forEach(([a, b], i) => { const [x, z] = L(a, b); mx.makeTranslation(x, 0.5, z); bm.setMatrixAt(i, mx); C.addCircle(x, z, 0.45); });

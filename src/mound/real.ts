@@ -1400,8 +1400,12 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
     for (let k = 0; k < a.p.length; k += 2) { x0 = Math.min(x0, a.p[k]); x1 = Math.max(x1, a.p[k]); z0 = Math.min(z0, a.p[k + 1]); z1 = Math.max(z1, a.p[k + 1]); }
     return { p: a.p, x0, x1, z0, z1 };
   });
+  // the river sheet's level (as drawn above): west of the bank line it's only the river where the ground is down at
+  // that level. The plain "x < bank line" took in Riverside Drive, Tom Lee Park and the west edge of South Memphis:
+  // the car wouldn't move there and Mane swam on dry land (found by the drive-around sweep)
+  const riverLv = (() => { let lv = Infinity; for (let z = bz0; z <= bz1; z += 200) lv = Math.min(lv, surfaceY(bx0 + 60, z)); return Number.isFinite(lv) ? lv : 0; })();
   const waterAt = (x: number, z: number) => {
-    if (x < bx0 + 300) return true;
+    if (x < bx0 + 300 && surfaceY(x, z) < riverLv + 0.5) return true;
     for (const w of waters) {
       if (x < w.x0 || x > w.x1 || z < w.z0 || z > w.z1) continue;
       let inside = false; const p = w.p, n = p.length / 2;
