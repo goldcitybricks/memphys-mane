@@ -19,7 +19,8 @@
  ],
  "ids": [
   {
-   "text": "The Blue Note. Ninety one point one. Blues from the heart of Memphis."
+   "text": "The Blue Note. Ninety one point one. Blues from the heart of Memphis.",
+   "tts": "voice/id-01-55210c49.mp3"
   }
  ],
  "drops": [
@@ -27,16 +28,19 @@
    "text": "Rain on the windshield, blues on the radio. That's Memphis.",
    "tags": [
     "rain"
-   ]
+   ],
+   "tts": "voice/drop-01-4dd81b49.mp3"
   },
   {
    "text": "Down on Beale tonight? Then you're right where you belong.",
    "tags": [
     "zone:BEALE STREET"
-   ]
+   ],
+   "tts": "voice/drop-02-254e788a.mp3"
   },
   {
-   "text": "Juke joint hours on the Blue Note."
+   "text": "Juke joint hours on the Blue Note.",
+   "tts": "voice/drop-03-6c5616ca.mp3"
   }
  ],
  "ads": [],
