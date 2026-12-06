@@ -134,12 +134,13 @@ export function installStep(wld: World) {
       if (!wld.P.grounded && !wld.jumpCut && wld.P.vy > 3.5 && !Input.isDown('jump')) { wld.P.vy *= 0.75; wld.jumpCut = true; }
       wld.hyd -= dt * (run_ && mag > 0.1 ? 0.3 : 0.1) * (wld.maneMode > 0 ? 0 : 1);
       // a quicker drop than the rise, so the jump has snap instead of float
+      const reach = wld.P.y + 0.5; // a roof (or a ledge, a box) up to here is ground under him (from where he was, before this step's fall)
       wld.P.vy -= (wld.P.vy > 0 ? 20 : 25) * dt; wld.P.y += wld.P.vy * dt;
-      // the skate plaza's ledges and ramps are ground you can stand on
-      let h = wld.groundAt(wld.P.x, wld.P.z);
+      // the skate plaza's ledges and ramps are ground you can stand on, and so are the roofs he's up on
+      let h = wld.groundAt(wld.P.x, wld.P.z, reach);
       // a step up stops you; in the air you can still catch a ledge half a meter up (the Handy Park stage);
       // swimming, the bank and a low dock are an easy climb out (the water line is the swimmer's 0)
-      if (h > (wld.swimming ? 0.6 : wld.P.grounded ? wld.P.y + 0.45 : wld.P.y + 0.5)) { wld.P.x = ox; wld.P.z = oz; h = wld.groundAt(ox, oz); }
+      if (h > (wld.swimming ? 0.6 : wld.P.grounded ? wld.P.y + 0.45 : wld.P.y + 0.5)) { wld.P.x = ox; wld.P.z = oz; h = wld.groundAt(ox, oz, reach); }
       if (wld.P.y <= h) { if (!wld.P.grounded) wld.footLand(-wld.P.vy); wld.P.y = h; wld.P.vy = 0; wld.P.grounded = true; }
       else if (wld.P.grounded && wld.P.y > h + 0.05 && wld.P.vy <= 0) wld.P.grounded = wld.P.y - h < 0.5 ? (wld.P.y = h, true) : false;
       const pLift = wld.liftOf(wld.mane.root, wld.P.x, wld.P.z);

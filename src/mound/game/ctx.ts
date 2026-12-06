@@ -333,7 +333,7 @@ export interface World {
   geyserStep: (dt: number) => void;
   giveCold: (call: NonNullable<ReturnType<(x: number, z: number) => import("../city").Call | null>>) => void;
   grade: ShaderPass | null;
-  groundAt: (x: number, z: number) => number;
+  groundAt: (x: number, z: number, reach?: number) => number; // reach: roofs up to that height count (Colliders.roofAt)
   groundAtCurb: (x: number, z: number) => number;
   guns: THREE.Object3D<THREE.Object3DEventMap>[];
   HAND_IMG: "assets/img/hands.png";
