@@ -98,6 +98,7 @@ import { installCarjack } from './game/carjack';
 import { installStreet } from './game/street';
 import { installDriving } from './game/driving';
 import { installDamage } from './game/damage';
+import { Analytics, track } from './analytics';
 
 
 declare const __BUILD__: string;
@@ -106,7 +107,8 @@ if (isTouch) document.body.classList.add('touch');
 if (!unlocked()) { $('loading').style.display = 'none'; $('locked').style.display = 'flex'; }
 else void boot();
 
-async function boot() {  // every key up front: V8 keeps a literal's properties fast (added one by one, this many would go to dictionary mode)
+async function boot() {
+  Analytics.opened();  // every key up front: V8 keeps a literal's properties fast (added one by one, this many would go to dictionary mode)
   const wld = {
     A: undefined, ACT_HINT: undefined, actorPos: undefined, addFloor: undefined, addHeat: undefined, addPick: undefined, addVeh: undefined, AETHER_RIDE: undefined,
     aimBlend: undefined, aimLatch: undefined, aimMode: undefined, aimT: undefined, aimYaw: undefined, aircraftStep: undefined, airLand: undefined, ammo: undefined,
@@ -510,7 +512,7 @@ async function boot() {  // every key up front: V8 keeps a literal's properties 
     if (done) {
       save.runs++;
       const best = run.cash > save.bestRun; if (best) save.bestRun = run.cash;
-      writeSave(save); stats();
+      writeSave(save); stats(); track('rib_run_done', { cash: run.cash, best });
       toast(`RIB RUN DONE: $${run.cash}`, best ? 'NEW BEST! UNCLE T IS PROUD.' : 'UNCLE T SAYS COME BACK TOMORROW.', 4000);
       Sound.sfx('ding', 0.7);
     } else { toast('THE RIBS GOT COLD', 'HEAD BACK TO UNCLE T\'S PIT TO TRY AGAIN', 3500); Sound.sfx('whiff', 0.6); }
@@ -592,8 +594,9 @@ async function boot() {  // every key up front: V8 keeps a literal's properties 
 
   wld.paused = true;
   $('loading').style.display = 'none';
-  $('start').style.display = 'flex';
+  $('start').style.display = 'flex'; Analytics.ready();
   $('go').addEventListener('click', () => {
+    Analytics.play(() => !wld.paused || wld.shopOpen);
     Sound.unlock(); $('start').style.display = 'none'; wld.paused = false;
     void Sound.music('music_pitstop', 0.18);
     showZone(wld.zoneHere(wld.P.x, wld.P.z) as Zone);

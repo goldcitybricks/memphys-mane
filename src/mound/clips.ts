@@ -8,6 +8,8 @@
 
 const PREF_KEY = 'memphys-mane:v1:clips';
 export const TAG = '#LegendOfMEMPHYS';
+// burned into the bottom right of every clip, and in the share text (Jack, 6 Dec 2026)
+export const PLAY_LINE = ['Play free online at', 'memphyswater.com'];
 
 export interface Seg { blob: Blob; ms: number }
 export interface Clip { segs: Seg[]; ms: number; type: string; why: string; at: number }
@@ -134,11 +136,11 @@ export function drawMark(g: CanvasRenderingContext2D, w: number, h: number) {
     const lw = 210 * s, lh = lw * (logo.naturalHeight / logo.naturalWidth);
     g.globalAlpha = 0.92; g.drawImage(logo, 22 * s, 18 * s, lw, lh); g.globalAlpha = 1;
   }
-  // bottom right: a MEMPHYS WATER pill with a drop, the tag under it
+  // top right: a MEMPHYS WATER pill with a drop (Jack's mockup, 6 Dec 2026)
   const pad = 22 * s, ph = 46 * s;
   g.font = `900 ${26 * s}px "Arial Black", Impact, ui-sans-serif, sans-serif`;
   const word = 'MEMPHYS WATER', tw = g.measureText(word).width;
-  const pw = tw + 70 * s, px = w - pad - pw, py = h - pad - ph - 34 * s;
+  const pw = tw + 70 * s, px = w - pad - pw, py = 22 * s;
   g.fillStyle = 'rgba(7,10,28,0.78)'; g.strokeStyle = '#f5c542'; g.lineWidth = 3 * s;
   g.beginPath(); g.roundRect(px, py, pw, ph, ph / 2); g.fill(); g.stroke();
   // the drop
@@ -147,10 +149,15 @@ export function drawMark(g: CanvasRenderingContext2D, w: number, h: number) {
   g.beginPath(); g.moveTo(dx, dy - dr * 2.1); g.bezierCurveTo(dx + dr * 0.4, dy - dr * 1.2, dx + dr, dy - dr * 0.5, dx + dr, dy); g.arc(dx, dy, dr, 0, Math.PI); g.bezierCurveTo(dx - dr, dy - dr * 0.5, dx - dr * 0.4, dy - dr * 1.2, dx, dy - dr * 2.1); g.fill();
   g.fillStyle = '#fff1a8'; g.textBaseline = 'middle'; g.textAlign = 'left';
   g.fillText(word, px + 48 * s, py + ph / 2 + 2 * s);
-  // the tag
-  g.font = `800 ${22 * s}px ui-monospace, Menlo, Consolas, monospace`; g.textAlign = 'right';
-  g.lineWidth = 4 * s; g.strokeStyle = 'rgba(0,0,0,0.85)'; g.strokeText(TAG, w - pad - 6 * s, h - pad - 12 * s);
-  g.fillStyle = '#ffffff'; g.fillText(TAG, w - pad - 6 * s, h - pad - 12 * s);
+  // bottom right: where to play it, so a clip brings people to the game
+  g.textAlign = 'right'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round';
+  const rx = w - pad - 6 * s, line = (t: string, size: number, y: number) => {
+    g.font = `italic 800 ${size * s}px "Segoe UI", "Helvetica Neue", Arial, ui-sans-serif, sans-serif`;
+    g.lineWidth = 5 * s; g.strokeStyle = 'rgba(0,0,0,0.8)'; g.strokeText(t, rx, y);
+    g.fillStyle = '#ffffff'; g.fillText(t, rx, y);
+  };
+  line(PLAY_LINE[0], 27, h - pad - 40 * s);
+  line(PLAY_LINE[1], 30, h - pad - 6 * s);
   g.restore();
 }
 
@@ -286,7 +293,7 @@ export function asFile(blob: Blob, name: string) { return new File([blob], name,
 export async function shareFile(file: File): Promise<'shared' | 'cancelled' | 'no'> {
   const n = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
   if (!n.share || !n.canShare || !n.canShare({ files: [file] })) return 'no';
-  try { await n.share({ files: [file], title: 'Legend of MEMPHYS', text: `${TAG} · MEMPHYS Water` }); return 'shared'; }
+  try { await n.share({ files: [file], title: 'Legend of MEMPHYS', text: `${PLAY_LINE.join(' ')} ${TAG}` }); return 'shared'; }
   catch (e) { return (e as Error)?.name === 'AbortError' ? 'cancelled' : 'no'; }
 }
 export function download(blob: Blob, name: string) {
