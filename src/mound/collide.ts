@@ -9,7 +9,8 @@ export interface Circle { x: number; z: number; r: number; soft?: Soft; tree?: n
 // kind: what it is (street furniture, streetprops.ts: a trash can spills); hit: knocked over already (it stays gone)
 export interface Soft { x: number; z: number; parts: [THREE.InstancedMesh, number][]; kind?: string; hit?: boolean }
 // a building footprint of any shape (the real map's buildings): flat x,z pairs, with its bounding box
-export interface Poly extends Rect { p: number[]; h: number }
+// noRoof: solid up to h, but no roof to stand on up there (a pyramid's point, a spire's crown: the walk stops below)
+export interface Poly extends Rect { p: number[]; h: number; noRoof?: boolean }
 
 const CELL = 16;
 
@@ -30,10 +31,11 @@ export class Colliders {
     this.cells(b.x0, b.z0, b.x1, b.z1, (k) => this.cell(k).b.push(b));
     return b;
   }
-  addPoly(p: number[], h = 10) {
+  addPoly(p: number[], h = 10, roof = true) {
     let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
     for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); z0 = Math.min(z0, p[i + 1]); z1 = Math.max(z1, p[i + 1]); }
     const q: Poly = { p, h, x0, z0, x1, z1 };
+    if (!roof) q.noRoof = true;
     this.polys.push(q);
     this.cells(x0, z0, x1, z1, (k) => (this.cell(k).p ??= []).push(q));
     return q;
@@ -187,6 +189,26 @@ export class Colliders {
         }
       }
     });
+    return best;
+  }
+  // the roof you can stand on at (x, z): the highest building or box top under the point that's no higher than `maxY`
+  // (so a roof up overhead is no floor; the walls keep you out of it). Only real roofs: `minH` tall or more and at least
+  // `minW` across, so a fence, a bench, a thin wall or a vending machine is no ledge to jump up on. -Infinity: none
+  topAt(x: number, z: number, maxY: number, minH = 2.5, minW = 1.6): number {
+    const c = this.grid.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL)); if (!c) return -Infinity;
+    let best = -Infinity;
+    for (const b of c.b) {
+      if (b.h > maxY || b.h <= best || b.h < minH || x < b.x0 || x > b.x1 || z < b.z0 || z > b.z1) continue;
+      if (b.x1 - b.x0 < minW || b.z1 - b.z0 < minW) continue;
+      best = b.h;
+    }
+    if (c.p) for (const q of c.p) {
+      if (q.noRoof || q.h > maxY || q.h <= best || q.h < minH || x < q.x0 || x > q.x1 || z < q.z0 || z > q.z1) continue;
+      if (q.x1 - q.x0 < minW || q.z1 - q.z0 < minW) continue;
+      const P = q.p, n = P.length; let inside = false;
+      for (let i = 0, j = n - 2; i < n; j = i, i += 2) if ((P[i + 1] > z) !== (P[j + 1] > z) && x < P[j] + ((z - P[j + 1]) * (P[i] - P[j])) / (P[i + 1] - P[j + 1])) inside = !inside;
+      if (inside) best = q.h;
+    }
     return best;
   }
   // does a circle here touch a building or box (not the poles and trees)

@@ -620,7 +620,8 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // what you see (the real arena outline left an invisible wall around the drum; the stage's kept you off the deck)
   const noCollide = new Set([...hundredMainIds(D), ...peabodyNoCollide(D), ...forumIds(D), ...handyParkIds(D), ...zooIds(D), ...overtonShellIds(D), ...overtonParkIds(D), ...cooperYoungNoCollide(D), ...kingCottonIds(D)]);
   const footPolys = new Map<number, Poly>();
-  D.buildings.forEach((b, i) => { if (!noCollide.has(i)) footPolys.set(i, C.addPoly(b.p, b.h)); });
+  // (a pyramid or a stepped crown's point is no roof to stand on: r 4 and 5)
+  D.buildings.forEach((b, i) => { if (!noCollide.has(i)) footPolys.set(i, C.addPoly(b.p, b.h, b.r !== 4 && b.r !== 5)); });
   // the bridges' decks, carried across from end to end over the real ground (terrain.ts)
   setupDecks(D);
   // Tobey Skate Park's bowls are below grade: the pit under its concrete, dug before the ground is drawn
@@ -767,6 +768,8 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // the buildings a builder redrew with colliders of its own (shaped like what it drew): drop the map outline's, which
   // didn't match (an Orange Mound house is a box with an open porch, not its whole lot-shaped outline)
   for (const bi of mound.solid) { const q = footPolys.get(bi); if (q) C.removePoly(q); }
+  for (const bi of [...lincoln.solid, ...sterick.solid]) { const q = footPolys.get(bi); if (q) C.removePoly(q); }
+  for (const bi of lincoln.skip) { const q = footPolys.get(bi); if (q && !lincoln.solid.has(bi)) q.h = D.buildings[bi].h; } // the CA2 building's height, set by its builder after the outlines went in
   for (const bi of amph.skip) { const q = footPolys.get(bi); if (q) C.removePoly(q); } // the little outlines under the seats
   const placed = [downtown.root, fairgrounds.root, moon.root, mingle.root, mound.root, southUptown.root, kitBlocks.root, ballpark.root, sterick.root, commerce.root, kingCotton.root, lincoln.root, horizon.root, peabody.root, handy.root, forum.root, pyramid.root, civil.root, amph.root, zoo.root, overton.root, oPark.root, cy.root];
   for (const r of placed) settle(r);

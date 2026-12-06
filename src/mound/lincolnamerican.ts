@@ -144,12 +144,13 @@ function offset(p: Poly, d: number): Poly {
   });
 }
 
-export interface LincolnAmerican { root: THREE.Group; skip: Set<number>; setNight(n: number): void }
+// solid: the map buildings whose outline colliders give way to the ones drawn here (real.ts takes them out)
+export interface LincolnAmerican { root: THREE.Group; skip: Set<number>; solid: Set<number>; setNight(n: number): void }
 
 export function buildLincolnAmerican(D: RealData, C: Colliders, lowSpec: boolean): LincolnAmerican {
   const root = new THREE.Group(); root.name = 'lincoln-american';
   const skip = lincolnIds(D);
-  if (!skip.size) return { root, skip, setNight() {} };
+  if (!skip.size) return { root, skip, solid: new Set(), setNight() {} };
   const night: [THREE.MeshStandardMaterial, number][] = [];
   const shadow = !lowSpec;
   const lit = (o: THREE.MeshStandardMaterialParameters, glow = 0.85) => { const m = new THREE.MeshStandardMaterial({ roughness: 0.85, emissive: '#ffffff', emissiveIntensity: 0, ...o }); night.push([m, glow]); return m; };
@@ -416,5 +417,10 @@ export function buildLincolnAmerican(D: RealData, C: Colliders, lowSpec: boolean
     }
   }
 
-  return { root, skip, setNight(n) { for (const [m, k] of night) m.emissiveIntensity = n * k; } };
+  // ---------- solid, shaped like what's drawn (Jack, 6 Dec 2026: roofs you can stand on): the lower block up to its
+  // mansard's flat top, the back wing's roof, the shaft on up to the pyramid's flat (no roof to stand on up there).
+  // The map's outline at 88 m stood an invisible wall up over the whole lower block
+  const solidAt = (p: Poly, h: number, roof = true) => C.addPoly(p.flatMap(([a, b]) => L(a, b)), h, roof);
+  solidAt(MAIN, HMT); solidAt(WING, HW + 0.6); solidAt(rect(SA0, SA1, SB0, SB1), HP, false);
+  return { root, skip, solid: new Set([...skip].slice(0, 1)), setNight(n) { for (const [m, k] of night) m.emissiveIntensity = n * k; } };
 }

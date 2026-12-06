@@ -319,6 +319,8 @@ export interface World {
   FOG: 220 | 420;
   footDust: (x: number, z: number, k: number, n?: number) => void;
   footLand: (impact: number) => void;
+  fallHurt: (impact: number) => void;
+  footY: number; // the height Mane last stood on, over the ground (a roof's, up on one)
   footX: number;
   footZ: number;
   freeAim: (at?: [number, number]) => { fx: number; fz: number; d: number; y: number; } | null;
@@ -334,6 +336,7 @@ export interface World {
   giveCold: (call: NonNullable<ReturnType<(x: number, z: number) => import("../city").Call | null>>) => void;
   grade: ShaderPass | null;
   groundAt: (x: number, z: number) => number;
+  roofAt: (x: number, z: number, maxY: number) => number;
   groundAtCurb: (x: number, z: number) => number;
   guns: THREE.Object3D<THREE.Object3DEventMap>[];
   HAND_IMG: "assets/img/hands.png";

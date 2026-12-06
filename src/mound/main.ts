@@ -128,9 +128,9 @@ async function boot() {  // every key up front: V8 keeps a literal's properties 
     engine: undefined, ENGINE_SPOT: undefined, enterCar: undefined, equip: undefined, exitCar: undefined, explore: undefined, exUnlock: undefined, FAIR: undefined,
     fallen: undefined, FAN_LAUGH: undefined, fare: undefined, fareStep: undefined, feelHit: undefined, feetWet: undefined, findLock: undefined, fireT: undefined,
     fistL: undefined, fistR: undefined, fits: undefined, fitsCurb: undefined, fitStep: undefined, flatTire: undefined, flick: undefined, flickIdle: undefined,
-    flying: undefined, flyPlane: undefined, FOG: undefined, footDust: undefined, footLand: undefined, footX: undefined, footZ: undefined, freeAim: undefined,
+    flying: undefined, flyPlane: undefined, FOG: undefined, footDust: undefined, footLand: undefined, fallHurt: undefined, footY: 0, footX: undefined, footZ: undefined, freeAim: undefined,
     gameMin: undefined, gateCool: undefined, gateFound: undefined, gates: undefined, gateStep: undefined, gateTravel: undefined, gearStep: undefined, geysers: undefined,
-    geyserStep: undefined, giveCold: undefined, grade: undefined, groundAt: undefined, groundAtCurb: undefined, guns: undefined, HAND_IMG: undefined, handL: undefined,
+    geyserStep: undefined, giveCold: undefined, grade: undefined, groundAt: undefined, roofAt: undefined, groundAtCurb: undefined, guns: undefined, HAND_IMG: undefined, handL: undefined,
     handR: undefined, harborSpots: undefined, headPos: undefined, heat: undefined, heatCooling: undefined, heatGoneAt: undefined, heatHud: undefined, heatShown: undefined,
     heatStep: undefined, heatWas: undefined, heli: undefined, heliAlt: undefined, heliPadStep: undefined, heliStep: undefined, HIT_DRIVER: undefined, hitConfirm: undefined,
     hitFade: undefined, hitFadeStep: undefined, hitStop: undefined, holdT: undefined, HOME_DEFS: undefined, homeAt: undefined, homeRewards: undefined, homes: undefined,
@@ -815,6 +815,9 @@ async function boot() {  // every key up front: V8 keeps a literal's properties 
   // ---------- camera: behind Mane, the car or the board; swings around behind you when you move
   const camLook = new THREE.Vector3(), camT = new THREE.Vector3();
   let aimSide = 0; // aim mode's extra step over the shoulder
+  // the camera's floor on foot: what he last stood on (a roof, Jack 6 Dec 2026), so up there it rides at his height,
+  // not at the 60% of it a jump gets; dropping off the edge, it follows him down
+  const footBase = () => Math.min(wld.footY, wld.P.y);
   function camera_(dt: number) {
     const a = actorPos();
     const car = wld.mode === 'car' ? wld.cur : null;
@@ -834,7 +837,7 @@ async function boot() {  // every key up front: V8 keeps a literal's properties 
     const sh = (wld.scope * 0.75 + aimSide) * wld.shoulder, aimA = aimSide / 0.4;
     const tx = a.x + Math.cos(wld.camYaw) * sh, tz = a.z - Math.sin(wld.camYaw) * sh;
     const rcCam = !!car && car === wld.rc.car;
-    const ty = rcCam ? 0.4 : car ? (car.model.length > 9 ? 3 : 1.4) + car.y * (wld.flying.has(car) ? 1 : 0.8) : 1.1 + wld.P.y * (wld.mode === 'board' ? 0.8 : 0.6) + wld.scope * 0.35;
+    const ty = rcCam ? 0.4 : car ? (car.model.length > 9 ? 3 : 1.4) + car.y * (wld.flying.has(car) ? 1 : 0.8) : 1.1 + footBase() + (wld.P.y - footBase()) * (wld.mode === 'board' ? 0.8 : 0.6) + wld.scope * 0.35;
     const dist = (rcCam ? 3.2 : car ? 7.5 + car.model.length * 0.3 + Math.max(0, car.model.length - 8) * 0.6 + camSpeed * 3.4 : wld.mode === 'board' ? 6.2 : 5.5) * (1 - wld.scope * 0.6) * (1 + aimA * 0.45) * CAM_VIEWS[wld.camView].d * (1 + jumpK * 0.2);
     // spinning a car in the air: the camera stays on the line it's flying, not on the way the body faces
     const flyLine = !!car && car.air && !wld.flying.has(car) && Math.hypot(car.v, car.lat) > 2;
@@ -1011,7 +1014,7 @@ async function boot() {  // every key up front: V8 keeps a literal's properties 
     get thrown() { return wld.thrown.length; }, get dropped() { return wld.dropped.length; }, get scope() { return wld.scope; }, get lock() { return wld.lockOn; },
     enterCar: () => wld.enterCar(wld.blue), radio, enterVeh: (v: Veh) => wld.enterCar(v), exitCar: wld.exitCar, startRun, startJam, boardOn: wld.boardOn, boardOff: wld.boardOff, takeRide: wld.takeRide, camera, renderer, scene,
     setCam: (y: number, p: number) => { wld.camYaw = y; wld.camPitch = p; },
-    heat: wld.heat, addHeat: wld.addHeat, washes: wld.washes, fits: wld.fits, shop: wld.shop, openShop: wld.openShop, closeShop: wld.closeShop, modBays: wld.modBays, openMods: (b = 0) => wld.openMods(wld.modBays[b]), closeMods: () => wld.modUI.close(), get modOpen() { return wld.modOpen; }, modCar: (v: Veh, m: Mods) => { v.mods = { ...m }; wld.modCar(v, v.mods); }, modUI: () => wld.modUI, rosterVeh: (id: string, x: number, z: number, yaw: number) => wld.rosterVeh(id, x, z, yaw), putOn: wld.putOn, get shopOpen() { return wld.shopOpen; }, homes: wld.homes, useHome: wld.useHome, statsHtml: wld.statsHtml, C, world, RAMPS, groundAt: wld.groundAt, homeRewards: wld.homeRewards, services: wld.services, engine: wld.engine, vendors: wld.vendors, locals: wld.locals, get litter() { return wld.litter; }, startLitter: () => wld.startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => wld.dropCash(x, z, n), soak: (p: Ped) => wld.soak(p), get bills() { return wld.bills.length; }, incident: () => wld.startIncident(true), openMenu, closeMenu, get waypoint() { return wld.waypoint; }, get timeScale() { return wld.timeScale; }, get stuntSlow() { return wld.stuntSlow(); }, cine,
+    heat: wld.heat, addHeat: wld.addHeat, washes: wld.washes, fits: wld.fits, shop: wld.shop, openShop: wld.openShop, closeShop: wld.closeShop, modBays: wld.modBays, openMods: (b = 0) => wld.openMods(wld.modBays[b]), closeMods: () => wld.modUI.close(), get modOpen() { return wld.modOpen; }, modCar: (v: Veh, m: Mods) => { v.mods = { ...m }; wld.modCar(v, v.mods); }, modUI: () => wld.modUI, rosterVeh: (id: string, x: number, z: number, yaw: number) => wld.rosterVeh(id, x, z, yaw), putOn: wld.putOn, get shopOpen() { return wld.shopOpen; }, homes: wld.homes, useHome: wld.useHome, statsHtml: wld.statsHtml, C, world, RAMPS, groundAt: wld.groundAt, roofAt: (x: number, z: number, y = 1e9) => wld.roofAt(x, z, y), homeRewards: wld.homeRewards, services: wld.services, engine: wld.engine, vendors: wld.vendors, locals: wld.locals, get litter() { return wld.litter; }, startLitter: () => wld.startLitter(true), respectPop: () => respectPop(), dropCash: (x: number, z: number, n: number) => wld.dropCash(x, z, n), soak: (p: Ped) => wld.soak(p), get bills() { return wld.bills.length; }, incident: () => wld.startIncident(true), openMenu, closeMenu, get waypoint() { return wld.waypoint; }, get timeScale() { return wld.timeScale; }, get stuntSlow() { return wld.stuntSlow(); }, cine,
     get idleT() { return wld.idleT; }, set idleT(v: number) { wld.idleT = v; },
     mane: wld.mane, takeBridge: wld.takeBridge, runOver: wld.runOver, get downT() { return wld.downT; }, liftOf: wld.liftOf, get jack() { return wld.jack; }, backOdds: (k: number) => { wld.dev_.backOdds = k; }, get back() { return wld.back; }, get cur() { return wld.mode === 'car' ? wld.cur : null; },
     get trains() { return wld.trains; }, startBust: wld.startBust, takeCruiser: (u: Unit) => wld.takeCruiser(u), get bust() { return wld.bust; }, get swimming() { return wld.swimming; },
