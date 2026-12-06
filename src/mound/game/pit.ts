@@ -47,8 +47,12 @@ export function installPit(wld: World) {
     }
     return h;
   };
-  const groundAt = (x: number, z: number) => Math.max(wld.REAL ? 0 : heightAt(x, z), rampY(x, z), floorAt(x, z), wld.REAL ? skateGroundAt(x, z) : 0); wld.groundAt = groundAt; // + the skateparks' bowls and ledges (Tobey)
-  setSkateGround(groundAt); // the board rides the same ground: up the stunt ramps, onto the raised floors
+  // + roofs (and anything solid with a flat top) once whoever asks is up at them: `reach` is how high they can step
+  // or land (Jack, 6 Dec 2026: walk around on roofs, land the Skymane on one). Without it, only the ground
+  if (wld.REAL) { wld.C.footY = groundY; wld.C.hereY = surfaceY; }
+  const groundAt = (x: number, z: number, reach?: number) => Math.max(wld.REAL ? 0 : heightAt(x, z), rampY(x, z), floorAt(x, z), wld.REAL ? skateGroundAt(x, z) : 0, wld.REAL && reach !== undefined && reach > 0.3 ? wld.C.roofAt(x, z, reach) : 0); wld.groundAt = groundAt; // + the skateparks' bowls and ledges (Tobey)
+  // the board rides the same ground: up the stunt ramps, onto the raised floors, and along a roof it was put down on
+  setSkateGround((x, z) => groundAt(x, z, (wld.sk?.y ?? 0) + 0.3));
   wld.maneMode = 0; // seconds of the gold glow (faster on foot and in the car)
 
   // car washes: drive through with the patrol on you to shake them (and get a fresh coat of paint)
@@ -245,7 +249,7 @@ export function installPit(wld: World) {
     stars: () => wld.heat.level,
     crewsN: () => wld.crews.count,
     crews: wld.crews,
-    tp: (x: number, z: number) => { P.x = x; P.z = z; P.y = groundAt(x, z); },
+    tp: (x: number, z: number, y?: number) => { P.x = x; P.z = z; P.y = groundAt(x, z, y); P.vy = 0; },
     wet: (x: number, z: number) => inWater(x, z),
     swim: () => wld.swimming,
     swimAt: (ph: number, mv = 1) => { wld.swimPh = ph; wld.swimMove = mv; },

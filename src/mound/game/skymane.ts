@@ -58,10 +58,10 @@ export function installSkymane(wld: World) {
       if (heli.v) { const ud = heli.v.model.root.userData; delete ud.tilt; ud.abs = true; heli.base = surfaceY(spot.x, spot.z); }
     }
   }
-  // what it's over: the ground (with its raised floors and stunt ramps), or a bridge deck under it
+  // what it's over: the ground (with its raised floors and stunt ramps), a roof it's coming down on, or a bridge deck
   function heliFloor(x: number, z: number, A: number) {
     const sY = surfaceY(x, z);
-    let f = sY + wld.groundAt(x, z);
+    let f = sY + wld.groundAt(x, z, A - sY + 0.6);
     for (const d of decksAt(x, z)) if (d <= A + 0.6 && d > f) f = d;
     return { sY, f };
   }
