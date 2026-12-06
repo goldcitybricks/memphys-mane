@@ -24,6 +24,7 @@ import { buildFirstHorizon, horizonIds } from './firsthorizon';
 import { buildMlgw, mlgwIds } from './mlgw';
 import { buildPeabody, peabodyIds, peabodyNoCollide } from './peabody';
 import { buildHandyPark, handyParkIds } from './handypark';
+import { buildFourthBluff, fourthBluffPad } from './fourthbluff';
 import { buildOvertonShell, overtonShellIds } from './overtonshell';
 import { buildOvertonPark, overtonParkIds } from './overtonpark';
 import { buildForum, forumIds } from './fedexforum';
@@ -628,6 +629,8 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   tobeyDig(D);
   // Al Town's old slab is level with Roland St: the lot under it leveled to match
   alTownPad(D);
+  // Fourth Bluff Park's top is level out to the fence on the bluff edge (fourthbluff.ts)
+  fourthBluffPad(D);
   // is this spot near an underpass dig (on one of terrain.ts's fine tiles)
   const digNear = (x: number, z: number) => Math.abs(railDug(x, z)) > 0.05 || Math.abs(railDug(x + 6, z)) > 0.05 || Math.abs(railDug(x - 6, z)) > 0.05 || Math.abs(railDug(x, z + 6)) > 0.05 || Math.abs(railDug(x, z - 6)) > 0.05;
   const wallsIn = new Map<number, number[][]>();
@@ -700,6 +703,10 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // Handy Park on Beale: the concert stage, the lawn, W. C. Handy's statue, the plaza
   const handy = buildHandyPark(D, C, lowSpec);
   root.add(handy.root);
+  // Fourth Bluff Park on Front between Court and Jefferson: the walks and plaza, the café chairs, lamps, benches, oaks,
+  // the FOURTH BLUFF sign, the cannon, the fence on the bluff edge, the footbridge over Court (at its own heights)
+  const bluff = buildFourthBluff(D, C, lowSpec);
+  root.add(bluff.root, bluff.bridge);
   // the arena on Beale's south side: the drum and dome, the glass entrance, the plaza, the museum, the Linden garage
   const forum = buildForum(D, C, lowSpec);
   root.add(forum.root);
@@ -773,12 +780,12 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // didn't match (an Orange Mound house is a box with an open porch, not its whole lot-shaped outline)
   for (const bi of mound.solid) { const q = footPolys.get(bi); if (q) C.removePoly(q); }
   for (const bi of amph.skip) { const q = footPolys.get(bi); if (q) C.removePoly(q); } // the little outlines under the seats
-  const placed = [downtown.root, fairgrounds.root, moon.root, mingle.root, mound.root, southUptown.root, kitBlocks.root, ballpark.root, sterick.root, commerce.root, kingCotton.root, lincoln.root, horizon.root, mlgw.root, peabody.root, handy.root, forum.root, pyramid.root, civil.root, amph.root, zoo.root, overton.root, oPark.root, cy.root];
+  const placed = [downtown.root, fairgrounds.root, moon.root, mingle.root, mound.root, southUptown.root, kitBlocks.root, ballpark.root, sterick.root, commerce.root, kingCotton.root, lincoln.root, horizon.root, mlgw.root, peabody.root, handy.root, bluff.root, forum.root, pyramid.root, civil.root, amph.root, zoo.root, overton.root, oPark.root, cy.root];
   for (const r of placed) settle(r);
   // the hand-built places, baked to one draw per look per patch of ground (geo.ts mergeStatic); Orange Mound
   // (update() moves things) and the Pyramid (its own fog distance) stay as built
   const draws: Record<string, [number, number]> = {};
-  for (const [nm, r] of [['downtown', downtown.root], ['fairgrounds', fairgrounds.root], ['moon', moon.root], ['mingle', mingle.root], ['southUptown', southUptown.root], ['ballpark', ballpark.root], ['sterick', sterick.root], ['commerce', commerce.root], ['lincoln', lincoln.root], ['horizon', horizon.root], ['mlgw', mlgw.root], ['peabody', peabody.root], ['handy', handy.root], ['forum', forum.root], ['civil', civil.root], ['zoo', zoo.root], ['overton', overton.root], ['cy', cy.root]] as const) { const q = mergeStatic(r, 160, nm === 'downtown' ? downtown.glows : nm === 'moon' ? moon.glows : nm === 'mingle' ? mingle.glows : nm === 'cy' ? cy.glows : undefined); draws[nm] = [q.before, q.after]; }
+  for (const [nm, r] of [['downtown', downtown.root], ['fairgrounds', fairgrounds.root], ['moon', moon.root], ['mingle', mingle.root], ['southUptown', southUptown.root], ['ballpark', ballpark.root], ['sterick', sterick.root], ['commerce', commerce.root], ['lincoln', lincoln.root], ['horizon', horizon.root], ['mlgw', mlgw.root], ['peabody', peabody.root], ['handy', handy.root], ['bluff', bluff.root], ['forum', forum.root], ['civil', civil.root], ['zoo', zoo.root], ['overton', overton.root], ['cy', cy.root]] as const) { const q = mergeStatic(r, 160, nm === 'downtown' ? downtown.glows : nm === 'moon' ? moon.glows : nm === 'mingle' ? mingle.glows : nm === 'cy' ? cy.glows : undefined); draws[nm] = [q.before, q.after]; }
   root.userData.mergedDraws = draws;
   // One Commerce Square is on the skyline from the river and the bridge: the long view like the Pyramid (after the merge,
   // so the merged materials carry it)
@@ -1644,6 +1651,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       mlgw.setNight(night);
       peabody.setNight(night);
       handy.setNight(night);
+      bluff.setNight(night);
       forum.setNight(night);
       pyramid.setNight(night);
       civil.setNight(night);
