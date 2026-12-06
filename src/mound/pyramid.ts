@@ -111,7 +111,7 @@ export function buildPyramid(D: RealData, C: Colliders, lowSpec: boolean): Pyram
     Mt.box(dF, 0, 4, y - 0.6, 18, 0.6, 9, col('#d8dde2'));
     const rail = new G(); rail.box(dF, 0, 4, y, 18, 1.2, 9, col('#a8c8e0'));
     root.add(rail.build(new THREE.MeshStandardMaterial({ vertexColors: true, transparent: true, opacity: 0.35, roughness: 0.1 })));
-    C.addPoly(corners.flatMap((c) => L(c[0] * 0.92, c[1] * 0.92)), 40);
+    C.addPoly(corners.flatMap((c) => L(c[0] * 0.92, c[1] * 0.92)), 40, false); // (its faces slope: no roof to stand on up there)
   }
 
   // ---------- the podium: tan concrete round the foot, the dark arcade, a buttress at each corner

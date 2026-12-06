@@ -143,13 +143,14 @@ export function installStep(wld: World) {
       if (h > (wld.swimming ? 0.6 : wld.P.grounded ? wld.P.y + 0.45 : wld.P.y + 0.5)) { wld.P.x = ox; wld.P.z = oz; h = wld.groundAt(ox, oz, reach); }
       if (wld.P.y <= h) { if (!wld.P.grounded) wld.footLand(-wld.P.vy); wld.P.y = h; wld.P.vy = 0; wld.P.grounded = true; }
       else if (wld.P.grounded && wld.P.y > h + 0.05 && wld.P.vy <= 0) wld.P.grounded = wld.P.y - h < 0.5 ? (wld.P.y = h, true) : false;
+      if (wld.P.grounded) wld.footY = wld.P.y;
       const pLift = wld.liftOf(wld.mane.root, wld.P.x, wld.P.z);
       wld.C.resolve(wld.P, 0.42, wld.P.y + pLift); wld.pondPush(wld.P, 0.42);
       if (wld.world.bridgeTraffic && wld.REAL && nearBridge(wld.P.x, wld.P.z)) { const ay = ((wld.mane.root.userData.standY as number | undefined) ?? 0) + wld.P.y; wld.world.bridgeTraffic.push(wld.P, 0.42, ay); wld.world.bridgeTraffic.kick(wld.P.x, wld.P.z, 0.42, (wld.P.x - ox) / Math.max(dt, 1e-3), (wld.P.z - oz) / Math.max(dt, 1e-3), ay); }
       if (wld.REAL) bridgeKeep(wld.P, pLift, { x: ox, z: oz });
       // in the river or a lake (not on a bridge over it): Mane swims, down in the water to the shoulders
       const wasSwim = wld.swimming;
-      wld.swimming = wld.inWater(wld.P.x, wld.P.z, wld.mane.root);
+      wld.swimming = (wasSwim || wld.P.y < 1.5) && wld.inWater(wld.P.x, wld.P.z, wld.mane.root); // (falling off a roof into the river: he swims once he's down in it)
       if (wld.swimming) {
         wld.P.y = -0.95 + Math.sin(now / 420) * 0.05; wld.P.vy = 0; wld.P.grounded = true; wld.hyd = Math.min(100, wld.hyd + dt * 0.5);
         if (!wasSwim) { Sound.sfx('splash', 0.6); if (now > wld.swimSaid) { wld.swimSaid = now + 20000; wld.toast('SWIMMING', 'SLOW GOING. HEAD FOR THE BANK, OR GRAB A BOAT AT THE LAUNCH.', 1800); } wld.showWeapon(); }

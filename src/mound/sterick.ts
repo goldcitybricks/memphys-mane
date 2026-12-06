@@ -249,11 +249,13 @@ function sterickBaseTex(len: number, door: number, white: boolean, seed: number)
   return { map: tex(c), lit: tex(l) };
 }
 
-export interface Sterick { root: THREE.Group; skip: Set<number>; setNight(n: number): void }
+// solid: map buildings whose outline colliders give way to the ones set here (real.ts takes them out)
+export interface Sterick { root: THREE.Group; skip: Set<number>; solid: Set<number>; setNight(n: number): void }
 
 export function buildSterick(D: RealData, C: Colliders, lowSpec: boolean): Sterick {
   const root = new THREE.Group(); root.name = 'sterick-block';
-  if (!hasSterick(D)) return { root, skip: new Set(), setNight() {} };
+  if (!hasSterick(D)) return { root, skip: new Set(), solid: new Set(), setNight() {} };
+  const solid = new Set<number>();
   const skip = new Set(ids(D));
   const night: [THREE.MeshStandardMaterial, number][] = [];
   const shadow = !lowSpec;
@@ -302,6 +304,12 @@ export function buildSterick(D: RealData, C: Colliders, lowSpec: boolean): Steri
     }
     cap(a0 + IN, a1 - IN, b0 + IN, b1 - IN, H2 - 0.2, 1, '#e6dfd0');
     Pt.hip(F0, a0 + IN, a1 - IN, b0 + IN, b1 - IN, H2 + 0.8, 1.0, 40, 0.3, col('#56625c'));
+    // solid as drawn (Jack, 6 Dec 2026: roofs to stand on): the shaft up to the ledge at 80 m you can walk around,
+    // the set-back top and its steep hip roof on up (no roof to stand on up there). The map's outline stood the whole
+    // tower up to the roof's point, flat
+    const rc = (A0: number, A1: number, B0: number, B1: number) => [...L(A0, B0), ...L(A1, B0), ...L(A1, B1), ...L(A0, B1)];
+    C.addPoly(rc(a0, a1, b0, b1), H1 + 0.9); C.addPoly(rc(a0 + IN, a1 - IN, b0 + IN, b1 - IN), st.h, false);
+    solid.add(D.buildings.indexOf(st));
     // fire escapes on the alley side, up the first floors
     for (const y of [9.5, 13, 16.5, 20]) Mt.box(frame(...L(-53.4 + 0.7, 205), NS[1][0], NS[1][1]), 0, 0, y, 8, 0.12, 1.4, col('#2a2a2c'));
     for (const y of [9.5, 13, 16.5, 20]) for (const s of [-4, 4]) Mt.box(frame(...L(-53.4 + 1.3, 205 + s), NS[1][0], NS[1][1]), 0, 0, y, 0.06, 1.1, 0.06, col('#2a2a2c'));
@@ -474,5 +482,5 @@ export function buildSterick(D: RealData, C: Colliders, lowSpec: boolean): Steri
   }
 
   root.add(Pt.build(paint, shadow), Mt.build(metal, shadow));
-  return { root, skip, setNight(n) { for (const [m, k] of night) m.emissiveIntensity = n * k; } };
+  return { root, skip, solid, setNight(n) { for (const [m, k] of night) m.emissiveIntensity = n * k; } };
 }

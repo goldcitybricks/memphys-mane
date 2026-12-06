@@ -319,6 +319,7 @@ export interface World {
   FOG: 220 | 420;
   footDust: (x: number, z: number, k: number, n?: number) => void;
   footLand: (impact: number) => void;
+  footY: number; // the height Mane last stood on, over the ground (a roof's, up on one): the camera's floor
   footX: number;
   footZ: number;
   freeAim: (at?: [number, number]) => { fx: number; fz: number; d: number; y: number; } | null;
