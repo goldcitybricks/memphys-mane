@@ -174,6 +174,8 @@ function cutAll(polys: Vtx[][], f: (v: Vtx) => number): Vtx[][] {
 // goes up as one rigid piece (the foot of its walls still meets the ground). Set by real.ts from the map's footprints
 let footing: ((x: number, z: number) => number | undefined) | null = null;
 export function setFooting(fn: typeof footing) { footing = fn; }
+// the height the building at (x, z) stands at (its footing), if there's one there
+export const footingAt = (x: number, z: number) => footing?.(x, z);
 // a copy of the geometry (world coordinates) lying on the ground. Triangles bigger than `fine` meters across are
 // cut along the grid so they follow the ground exactly; smaller ones just have their points raised.
 // rigid (buildings): every point near a footprint is raised by that building's footing instead of the ground under

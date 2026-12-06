@@ -16,8 +16,11 @@ export function installCarjack(wld: World) {
   // ---------- cars: Big Blue, parked cars, or anybody's (they hand you the keys)
   function nearestCar(): { c: Veh | Car; d: number } | null {
     let best: { c: Veh | Car; d: number } | null = null;
-    for (const v of wld.vehicles) { if (wld.back?.st === 'flee' && wld.back.v === v) continue; if (v.model.root.userData.selfDriven) continue; if (v === wld.heli.v && (wld.heli.sunk || v.y > 1)) continue; const d = Math.hypot(wld.P.x - v.x, wld.P.z - v.z); if (d < 3.8 && (!best || d < best.d)) best = { c: v, d }; }
-    for (const c of wld.traffic.cars) { const d = Math.hypot(wld.P.x - c.x, wld.P.z - c.z); if (d < 3.8 && (!best || d < best.d)) best = { c, d }; }
+    // only what's at his level: up on a roof, not the cars down in the street (nor, down there, the Skymane up top)
+    const myY = wld.liftOf(wld.mane.root, wld.P.x, wld.P.z) + wld.P.y;
+    const level = (o: THREE.Object3D, y = 0) => !wld.REAL || Math.abs(wld.liftOf(o, o.position.x, o.position.z) + y - myY) < 2.6;
+    for (const v of wld.vehicles) { if (wld.back?.st === 'flee' && wld.back.v === v) continue; if (v.model.root.userData.selfDriven) continue; if (v === wld.heli.v && (wld.heli.sunk || v.y > 1)) continue; if (myY > 2 && !level(v.model.root, v.y)) continue; const d = Math.hypot(wld.P.x - v.x, wld.P.z - v.z); if (d < 3.8 && (!best || d < best.d)) best = { c: v, d }; }
+    for (const c of wld.traffic.cars) { if (myY > 2 && !level(c.model.root)) continue; const d = Math.hypot(wld.P.x - c.x, wld.P.z - c.z); if (d < 3.8 && (!best || d < best.d)) best = { c, d }; }
     return best;
   }
   function takeRide(c: Car) {

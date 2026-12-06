@@ -252,7 +252,13 @@ export function buildHundredMain(D: RealData, C: Colliders, lowSpec: boolean): H
   const solid: number[] = [];
   for (const [a, b] of [[0, 0], [PA, 0], [PA, PB - RC], [PA - RC * 0.29, PB - RC * 0.29], [PA - RC, PB], [0, PB]] as P2[]) solid.push(...L(a, b));
   C.addPoly(solid, PH);
-  C.addPoly([L(TA0, TB0), L(TA1, TB0), L(TA1, TB1), L(TA0, TB1)].flat(), RT + 17.3);
+  // the tower up to its roof deck, and what stands on the deck (Jack, 6 Dec 2026: walk around up there): the
+  // penthouses, the saucer drum (its low cone is the roof you stand on), the blue crown (its white cap)
+  const rect = (a0: number, a1: number, b0: number, b1: number) => [L(a0, b0), L(a1, b0), L(a1, b1), L(a0, b1)].flat();
+  C.addPoly(rect(TA0, TA1, TB0, TB1), RT);
+  C.addPoly(rect(71, 81, 11, 28.5), RT + 4.2); C.addPoly(rect(31, 37.5, 12, 20), RT + 3);
+  C.addPoly(Array.from({ length: 16 }, (_, i) => L(DA + Math.cos(i / 16 * Math.PI * 2) * 12.8, DB + Math.sin(i / 16 * Math.PI * 2) * 12.8)).flat(), RT + 8.3);
+  C.addPoly(rect(DA - 5.65, DA + 5.65, DB - 5.65, DB + 5.65), RT + 17.3);
   root.updateMatrixWorld(true);
   // at night nothing in it is lit: the white goes dim with the dark instead of glowing in the moonlight, so it stands
   // as a dark mass among the lit towers

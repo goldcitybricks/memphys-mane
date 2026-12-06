@@ -284,11 +284,12 @@ export function buildKingCotton(D: RealData, C: Colliders, lowSpec: boolean): Ki
   }
 
   // ---------- the crown: a chamfered octagon at the slab's east end, a gable on every face, the pyramid, the spire
+  let crownOct: P2[] | null = null;
   {
     const ea = Math.max(...shaft.map((v) => aOf(v.x, v.z)));
     const ca = ea - 8.4, cs = SHAFT / 2 - 0.2, h = 7.4, ch = 2.5;
     const loc: P2[] = [[-h + ch, -h], [h - ch, -h], [h, -h + ch], [h, h - ch], [h - ch, h], [-h + ch, h], [-h, h - ch], [-h, -h + ch]];
-    const oct = loc.map(([a, s]) => At(ca + a, cs + s)), [cx, cz] = At(ca, cs);
+    const oct = loc.map(([a, s]) => At(ca + a, cs + s)), [cx, cz] = At(ca, cs); crownOct = oct;
     const face = (i: number) => { const a = oct[i], b = oct[(i + 1) % 8], mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2, l = Math.hypot(mx - cx, mz - cz); return [(mx - cx) / l, (mz - cz) / l] as P2; };
     // a glass floor between the slab and the crown, then the crown's walls
     for (let i = 0; i < 8; i++) {
@@ -386,7 +387,10 @@ export function buildKingCotton(D: RealData, C: Colliders, lowSpec: boolean): Ki
   // ---------- solid: the lobby glass up to the first step, the steps and the slab above it (kept inside the lobby
   // line so the arcade stays open to walk through)
   C.addPoly(flat(lobby), H0);
-  C.addPoly(flat(clip(lobby, (x, z) => SHAFT - sOf(x, z), 'shaft')), HP);
+  // the slab up to its roof (you can stand on it, Jack 6 Dec 2026), the crown's octagon on up to the pyramid's top
+  // (no roof up there: it's a point)
+  C.addPoly(flat(clip(lobby, (x, z) => SHAFT - sOf(x, z), 'shaft')), HR + 0.3);
+  if (crownOct) C.addPoly(crownOct.flat(), HP, false);
   const lowS = clip(lobby, (x, z) => sOf(x, z) - SHAFT, 'shaft');
   tiers.forEach((t, k) => { const q = clip(lowS, (x, z) => dDiag(x, z) - (k + 1) * TIER_D, 't'); if (q.length >= 3) C.addPoly(flat(q), t.y1); });
 
