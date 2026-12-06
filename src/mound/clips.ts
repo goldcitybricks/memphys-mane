@@ -136,19 +136,7 @@ export function drawMark(g: CanvasRenderingContext2D, w: number, h: number) {
     const lw = 210 * s, lh = lw * (logo.naturalHeight / logo.naturalWidth);
     g.globalAlpha = 0.92; g.drawImage(logo, 22 * s, 18 * s, lw, lh); g.globalAlpha = 1;
   }
-  // top right: a MEMPHYS WATER pill with a drop (Jack's mockup, 6 Dec 2026)
-  const pad = 22 * s, ph = 46 * s;
-  g.font = `900 ${26 * s}px "Arial Black", Impact, ui-sans-serif, sans-serif`;
-  const word = 'MEMPHYS WATER', tw = g.measureText(word).width;
-  const pw = tw + 70 * s, px = w - pad - pw, py = 22 * s;
-  g.fillStyle = 'rgba(7,10,28,0.78)'; g.strokeStyle = '#f5c542'; g.lineWidth = 3 * s;
-  g.beginPath(); g.roundRect(px, py, pw, ph, ph / 2); g.fill(); g.stroke();
-  // the drop
-  const dx = px + 28 * s, dy = py + ph / 2 + 4 * s, dr = 10 * s;
-  g.fillStyle = '#5ce1ff';
-  g.beginPath(); g.moveTo(dx, dy - dr * 2.1); g.bezierCurveTo(dx + dr * 0.4, dy - dr * 1.2, dx + dr, dy - dr * 0.5, dx + dr, dy); g.arc(dx, dy, dr, 0, Math.PI); g.bezierCurveTo(dx - dr, dy - dr * 0.5, dx - dr * 0.4, dy - dr * 1.2, dx, dy - dr * 2.1); g.fill();
-  g.fillStyle = '#fff1a8'; g.textBaseline = 'middle'; g.textAlign = 'left';
-  g.fillText(word, px + 48 * s, py + ph / 2 + 2 * s);
+  const pad = 22 * s;
   // bottom right: where to play it, so a clip brings people to the game
   g.textAlign = 'right'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round';
   const rx = w - pad - 6 * s, line = (t: string, size: number, y: number) => {
