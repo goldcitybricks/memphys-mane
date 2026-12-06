@@ -12,6 +12,7 @@ import { makeBeam, makeTag, type CarModel, type Rig } from './models';
 import type { Pose } from './people';
 import type { MapIcon } from './bigmap';
 import type { WetHit } from './blasters';
+import { track } from './analytics';
 
 export type JobKind = 'medic' | 'fire' | 'vigil' | 'deliver' | 'race';
 export interface JobSave { medic: number; fire: number; vigil: number; runs: number; races: Record<string, number>; wins: string[]; done: string[] }
@@ -228,10 +229,10 @@ export class Jobs {
   }
   private levelDone() {
     const L = this.level, k = this.kind as 'medic' | 'fire' | 'vigil', bonus = L * L * 10 + 50;
-    this.payOut(bonus);
+    this.payOut(bonus); track('job_level', { job: k, level: L });
     if (L > this.h.save[k]) { this.h.save[k] = L; }
     if (L >= LAST && !this.h.save.done.includes(k)) {
-      this.h.save.done.push(k); this.payOut(2500); this.h.write();
+      this.h.save.done.push(k); this.payOut(2500); this.h.write(); track('job_complete', { job: k });
       this.h.toast(`${NAMES[k]} COMPLETE`, `ALL ${LAST} LEVELS · +$2,500 BONUS · THE CITY OWES YOU ONE, MANE`, 4200); this.h.sfx('ding', 0.8, 1.2);
       this.end('', ''); return;
     }

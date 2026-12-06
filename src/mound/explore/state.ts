@@ -6,6 +6,9 @@
 
 export const EX_VERSION = 1;
 
+import { track } from '../analytics';
+// readable names for the analytics `found` event
+const CAT_NAME: Record<string, string> = { V: 'vinyl', C: 'card', H: 'marker', MU: 'mural', G: 'splashgate', J: 'stunt_jump', MY: 'mayhem' };
 export type Cat = 'V' | 'C' | 'H' | 'MU' | 'G' | 'J' | 'MY';
 export interface ExSave {
   v: number;
@@ -56,7 +59,7 @@ export function exOf(save: HostSave, vinylCount: number): ExSave {
 // a unique find: true the first time (and records when)
 export function mark(ex: ExSave, cat: Cat, id: string) {
   if (ex.found[cat].includes(id)) return false;
-  ex.found[cat].push(id); ex.at[id] = Date.now();
+  ex.found[cat].push(id); ex.at[id] = Date.now(); track('found', { cat: CAT_NAME[cat] ?? cat, id, total: ex.found[cat].length });
   return true;
 }
 // a one-time reward: true only the first time this key is claimed

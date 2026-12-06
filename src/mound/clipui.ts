@@ -1,6 +1,7 @@
 // The CLIP IT screens (mound.html #bClip, #clipNote, #clipBox): the "CLIP SAVED · REVIEW" note, and the review screen
 // with the preview, the trim bar, SHARE / SAVE / DISCARD and the clip settings. The recording itself is clips.ts.
 import { asFile, Baker, clipName, download, shareFile, TAG, type Clip, type ClipPrefs } from './clips';
+import { track } from './analytics';
 
 const $ = (id: string) => document.getElementById(id)!;
 const MIN = 2000; // the shortest trim, ms
@@ -176,6 +177,7 @@ export class ClipUI {
     this.pending = ''; this.buttons();
     const name = clipName(blob.type, this.clip?.at);
     const r = await shareFile(asFile(blob, name));
+    track('clip_shared', { how: r === 'no' ? 'download' : r });
     if (r === 'no') { download(blob, name); this.h.toast('CLIP DOWNLOADED', `POST IT WITH ${TAG}`, 2600); }
   }
   private save() {
@@ -184,8 +186,8 @@ export class ClipUI {
     this.pending = ''; this.buttons();
     const name = clipName(blob.type, this.clip?.at);
     // on an iPhone the share sheet is how a video gets into Photos ("Save Video")
-    if (isIOS) { void shareFile(asFile(blob, name)).then((r) => { if (r === 'no') download(blob, name); }); return; }
-    download(blob, name);
+    if (isIOS) { track('clip_saved'); void shareFile(asFile(blob, name)).then((r) => { if (r === 'no') download(blob, name); }); return; }
+    download(blob, name); track('clip_saved');
     this.h.toast('CLIP SAVED', 'IT\'S IN YOUR DOWNLOADS', 1800);
   }
 
