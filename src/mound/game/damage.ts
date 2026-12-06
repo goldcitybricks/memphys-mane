@@ -1,8 +1,8 @@
 // Moved out of main.ts boot() unchanged (tools/mound/split-main.cjs); shared names go through wld (game/ctx.ts).
 import * as THREE from 'three';
-import { surfaceY } from '../terrain';
 import { footprint } from '../realtraffic';
 import { bridgeOpen, onDeck } from '../bridge';
+import { surfaceY } from '../terrain';
 import { Sound } from '../sound';
 import { type Car } from '../traffic';
 import { type CarModel } from '../models';
@@ -387,15 +387,9 @@ export function installDamage(wld: World) {
       wld.stumbleT = Math.min(0.6, 0.28 + (impact - 11.5) * 0.04); wld.P.vx *= 0.4; wld.P.vz *= 0.4;
       camKick.y -= Math.min(0.35, 0.1 + (impact - 11.5) * 0.03); wld.shake = Math.max(wld.shake, 0.12);
     } else if (impact > 7) camKick.y -= 0.05;
+    // off a roof: a drop of more than two floors costs water (no harm in a hop off a ledge or a car)
+    if (impact > 17) { wld.hurt(Math.min(55, (impact - 17) * 2.6)); Sound.sfx('crash', Math.min(0.6, 0.2 + (impact - 17) * 0.03), 1.3); wld.shake = Math.max(wld.shake, 0.35); }
   }
-  // a long fall (off a roof): a story is a hard landing; past that it hurts, and from way up it's DEHYDRATED. Jumps and curbs (under ~13 m/s, a 3.5 m drop) cost nothing
-  function fallHurt(impact: number) {
-    if (impact < 13 || wld.swimming) return;
-    const n = Math.min(100, (impact - 13) * 4); // 6 m: a quarter of his water, 16 m: most of it, 25 m and up: out cold
-    wld.hurt(n); wld.shake = Math.max(wld.shake, Math.min(0.8, 0.2 + n / 60));
-    if (impact > 22 && wld.hyd > 0) wld.toast('OOF!', 'THAT WAS A LONG WAY DOWN, MANE', 1400);
-  }
-  wld.fallHurt = fallHurt;
   const BUMPED = ['WATCH IT!', 'EXCUSE YOU!', 'HEY! SIDEWALK\'S BIG ENOUGH!', 'MANE! SLOW DOWN!', 'WHOA THERE!', 'WHERE\'S THE FIRE?']; wld.BUMPED = BUMPED;
   wld.bumpSaid = 0;
   function tireSmoke(v: Veh, k: number, dt: number) {
@@ -485,19 +479,17 @@ export function installDamage(wld: World) {
       d = out;
     }
     else d = exitSpot(v, d);
-    const vLift = wld.liftOf(v.model.root, v.x, v.z);
-    wld.mode = 'foot'; wld.mane.root.visible = true; wld.P.x = d.x; wld.P.z = d.z; wld.P.yaw = v.yaw - Math.PI / 2; wld.P.y = wld.groundAt(d.x, d.z);
-    // he steps out onto whatever the car was on: up on a bridge deck he's on the deck, not the river under it
+    const vLift = wld.liftOf(v.model.root, v.x, v.z), onRoof = roofUnder(v);
+    wld.mode = 'foot'; wld.mane.root.visible = true; wld.P.x = d.x; wld.P.z = d.z; wld.P.yaw = v.yaw - Math.PI / 2; wld.P.y = wld.groundAt(d.x, d.z, onRoof ? onRoof + 0.6 : undefined);
+    // he steps out onto whatever the car was on: up on a bridge deck he's on the deck, not the river under it; on a
+    // roof (the Skymane set down up there) he's on the roof, which is his own height over the ground, not a deck
     const vy = v.model.root.userData.standY as number | undefined;
-    if (vy !== undefined) wld.mane.root.userData.standY = vy;
-    // up on a roof (the Skymane set down on a building): he's on the roof, his feet that high over the ground, the
-    // ground itself still what he stands over (so stepping off the edge is a fall, not a lift that vanishes)
-    const roof = onRoof(v);
-    if (roof > 0) { const r = wld.roofAt(d.x, d.z, roof + 0.6); wld.P.y = r > -Infinity ? r : roof; wld.P.vy = 0; wld.P.grounded = r > -Infinity; if (wld.REAL) wld.mane.root.userData.standY = surfaceY(d.x, d.z); }
+    if (onRoof) wld.mane.root.userData.standY = surfaceY(d.x, d.z);
+    else if (vy !== undefined) wld.mane.root.userData.standY = vy;
     // and his body is there now too. Hidden in the car it stayed where he got in (down on the street), and the next
     // draw stood him on whatever was under THAT spot: the ground, so his first step out on the bridge was down
     // under the deck, often into the river
-    wld.mane.root.position.set(wld.P.x, wld.P.y + (roof > 0 && wld.REAL ? surfaceY(d.x, d.z) : 0), wld.P.z);
+    wld.mane.root.position.set(wld.P.x, wld.P.y, wld.P.z);
     // at the car's height: up on a deck, what stands on the ground underneath (the ramp's walls, a building under the
     // bridge) is no wall to step away from (pushing him off it sent him over the side, down under the deck)
     wld.C.resolve(wld.P, 0.42, vLift);
@@ -512,25 +504,26 @@ export function installDamage(wld: World) {
   }
   // where Mane steps out: the driver's door if it's clear, else the other side, else out the back; never into a
   // wall, another car or somebody on the sidewalk
-  // how high the roof a ride sits on is over the ground under it (0: not on a roof). Only the Skymane gets up there
-  function onRoof(v: Veh) {
-    if (v !== wld.heli.v) return 0;
-    const lift = wld.liftOf(v.model.root, v.x, v.z) + v.y;
-    if (lift < 2) return 0;
-    const r = wld.roofAt(v.x, v.z, lift + 0.6);
-    return r > 2 && Math.abs(r - lift) < 0.8 ? r : 0;
+  // the roof a ride is sitting on (its height over the ground there), or 0: the Skymane set down on a building
+  function roofUnder(v: Veh) {
+    if (!wld.REAL) return 0;
+    const alt = wld.liftOf(v.model.root, v.x, v.z) + Math.max(0, v.y);
+    if (alt < 1.5) return 0;
+    const r = wld.C.roofAt(v.x, v.z, alt + 0.6);
+    return r > 1.5 && Math.abs(r - alt) < 1.2 ? r : 0;
   }
   function exitSpot(v: Veh, d: { x: number; z: number }) {
     const fx = Math.sin(v.yaw), fz = Math.cos(v.yaw), [hl, hw] = footprint(v.model), o = hw + 0.6, f = (v.model.root.userData.doorZ as number | undefined) ?? 0.3;
     const vLift = wld.liftOf(v.model.root, v.x, v.z), vY = ((v.model.root.userData.standY as number | undefined) ?? 0) + v.y;
     // up on the I-40 bridge: only a spot between the parapets will do (a step out over the side is a long way down)
-    const deck = wld.REAL && vLift > 1.5 && bridgeOpen(v.x, v.z), roof = onRoof(v);
+    const deck = wld.REAL && vLift > 1.5 && bridgeOpen(v.x, v.z);
     const level = (o2: THREE.Object3D, y = 0) => Math.abs(((o2.userData.standY as number | undefined) ?? 0) + y - vY) < 2.5;
     const tries = [{ x: v.x + fz * o + fx * f, z: v.z - fx * o + fz * f }, { x: v.x - fz * o + fx * f, z: v.z + fx * o + fz * f }, { x: v.x - fx * (hl + 0.7), z: v.z - fz * (hl + 0.7) }, { x: v.x + fx * (hl + 0.7), z: v.z + fz * (hl + 0.7) }];
+    const roof = roofUnder(v);
     const clear = (p: { x: number; z: number }) => {
       if (wld.C.resolve({ x: p.x, z: p.z }, 0.42, vLift, true).hit) return false;
+      if (roof && wld.C.roofAt(p.x, p.z, roof + 0.6) < roof - 0.6) return false; // on a roof: a step out stays on it
       if (deck && !onDeck(p.x, p.z)) return false;
-      if (roof > 0 && Math.abs(wld.roofAt(p.x, p.z, roof + 0.6) - roof) > 0.7) return false; // off the edge of the roof
       const near = (x: number, z: number, yaw: number, m: CarModel) => { const [a, b] = footprint(m), dx = p.x - x, dz = p.z - z, f = Math.sin(yaw), g = Math.cos(yaw); return Math.abs(dx * f + dz * g) < a + 0.42 && Math.abs(dx * g - dz * f) < b + 0.42; };
       if (wld.vehicles.some((w) => w !== v && w.model.root.visible && level(w.model.root, w.y) && near(w.x, w.z, w.yaw, w.model))) return false;
       if (wld.traffic.cars.some((c) => level(c.model.root) && near(c.x, c.z, c.yaw, c.model))) return false;
@@ -538,7 +531,7 @@ export function installDamage(wld: World) {
       return true;
     };
     // nothing clear: on the bridge, whichever side is still on the deck (traffic or no); anywhere else, the door
-    const ok = tries.find(clear) ?? (deck ? tries.find((p) => onDeck(p.x, p.z)) : undefined) ?? (roof > 0 ? { x: v.x, z: v.z } : d); // (a roof too small for the door: out right where it sits)
+    const ok = tries.find(clear) ?? (deck ? tries.find((p) => onDeck(p.x, p.z)) : undefined) ?? (roof ? { x: v.x, z: v.z } : d);
     // shoo anybody standing right there
     for (const q of wld.traffic.peds) { const dx = q.x - ok.x, dz = q.z - ok.z, dd = Math.hypot(dx, dz); if (dd < 0.8 && q.hop <= 0 && q.down <= 0) { const k = (0.8 - dd) / (dd || 1); q.x += (dd ? dx : 1) * k; q.z += (dd ? dz : 0) * k; } }
     return ok;

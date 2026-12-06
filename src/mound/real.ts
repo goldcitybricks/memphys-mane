@@ -21,6 +21,7 @@ import { buildHundredMain, hundredMainIds } from './hundredmain';
 import { buildKingCotton, kingCottonIds } from './kingcotton';
 import { buildLincolnAmerican, lincolnIds } from './lincolnamerican';
 import { buildFirstHorizon, horizonIds } from './firsthorizon';
+import { buildMlgw, mlgwIds } from './mlgw';
 import { buildPeabody, peabodyIds, peabodyNoCollide } from './peabody';
 import { buildHandyPark, handyParkIds } from './handypark';
 import { buildOvertonShell, overtonShellIds } from './overtonshell';
@@ -618,7 +619,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // (not the skywalk the map drew as a building standing in B.B. King)
   // nor the Forum's and Handy Park's own map outlines: those places are rebuilt by hand with colliders that match
   // what you see (the real arena outline left an invisible wall around the drum; the stage's kept you off the deck)
-  const noCollide = new Set([...hundredMainIds(D), ...peabodyNoCollide(D), ...forumIds(D), ...handyParkIds(D), ...zooIds(D), ...overtonShellIds(D), ...overtonParkIds(D), ...cooperYoungNoCollide(D), ...kingCottonIds(D)]);
+  const noCollide = new Set([...mlgwIds(D), ...hundredMainIds(D), ...peabodyNoCollide(D), ...forumIds(D), ...handyParkIds(D), ...zooIds(D), ...overtonShellIds(D), ...overtonParkIds(D), ...cooperYoungNoCollide(D), ...kingCottonIds(D)]);
   const footPolys = new Map<number, Poly>();
   // (a pyramid or a stepped crown's point is no roof to stand on: r 4 and 5)
   D.buildings.forEach((b, i) => { if (!noCollide.has(i)) footPolys.set(i, C.addPoly(b.p, b.h, b.r !== 4 && b.r !== 5)); });
@@ -640,7 +641,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   }
   // Beale, the Main Street Mall and South Main dressed as they really look (storefronts, signs, arches, lamp posts)
   let control!: Control;
-  const downtown = buildDowntown(D, C, lowSpec, new Set([...courtSquareIds(D), ...ballparkIds(D), ...sterickIds(D), ...commerceIds(D), ...kingCottonIds(D), ...lincolnIds(D), ...horizonIds(D), ...hundredMainIds(D), ...peabodyIds(D), ...handyParkIds(D), ...forumIds(D), ...pyramidIds(D), ...civilRightsIds(D)]));
+  const downtown = buildDowntown(D, C, lowSpec, new Set([...courtSquareIds(D), ...ballparkIds(D), ...sterickIds(D), ...commerceIds(D), ...kingCottonIds(D), ...lincolnIds(D), ...horizonIds(D), ...mlgwIds(D), ...hundredMainIds(D), ...peabodyIds(D), ...handyParkIds(D), ...forumIds(D), ...pyramidIds(D), ...civilRightsIds(D)]));
   root.add(downtown.root);
   // Tiger Lane and the stadium at the Fairgrounds (Liberty Park): the lawn mall, flags, lamps, parking rows, the monument
   const fairgrounds = buildFairgrounds(D, C, lowSpec);
@@ -690,6 +691,10 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   // box, the banking pavilion behind it
   const horizon = buildFirstHorizon(D, C, lowSpec);
   root.add(horizon.root);
+  // the utility headquarters on Main between Beale and Linden: the white-pier box, its lawns, the MLK Reflection Park
+  // with the Mountaintop sculpture, the Elvis statue on Beale (mlgw.ts)
+  const mlgw = buildMlgw(D, C, lowSpec, M.grass);
+  root.add(mlgw.root);
   // the grand hotel (THE MALLARD), the office block with the rotunda and its skywalks, from Jack's shots
   const peabody = buildPeabody(D, C, lowSpec);
   root.add(peabody.root);
@@ -736,11 +741,11 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   root.add(southUptown.root);
   // the surveyed ordinary blocks, rebuilt from the exterior kit (kit.ts, kitblocks.ts) on their real footprints: Dallas
   // St in Orange Mound, Cooper & Young, South Main at G.E. Patterson. Hero landmarks and dressed facades are left alone.
-  const kitBlocks = buildKitBlocks(D, C, lowSpec, A, new Set([...moon.replaced, ...mingle.replaced, ...mound.skip, ...amph.skip, ...(alTown?.skip ?? []), ...court.skip, ...ballpark.skip, ...sterick.skip, ...commerce.skip, ...kingCotton.skip, ...lincoln.skip, ...horizon.skip, ...hundred.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...overton.skip, ...zoo.skip, ...oPark.skip, ...cy.skip, ...downtown.dressed, ...noCollide]));
+  const kitBlocks = buildKitBlocks(D, C, lowSpec, A, new Set([...moon.replaced, ...mingle.replaced, ...mound.skip, ...amph.skip, ...(alTown?.skip ?? []), ...court.skip, ...ballpark.skip, ...sterick.skip, ...commerce.skip, ...kingCotton.skip, ...lincoln.skip, ...horizon.skip, ...mlgw.skip, ...hundred.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...overton.skip, ...zoo.skip, ...oPark.skip, ...cy.skip, ...downtown.dressed, ...noCollide]));
   root.add(kitBlocks.root);
   // the rest of the city's ordinary houses and shops from the same kit, by district and area (kitcity.ts); only the
   // chunks around the player get them, the rest keep the plain boxes
-  const kitTaken = new Set([...moon.replaced, ...mingle.replaced, ...mound.skip, ...amph.skip, ...(alTown?.skip ?? []), ...court.skip, ...ballpark.skip, ...sterick.skip, ...commerce.skip, ...kingCotton.skip, ...lincoln.skip, ...horizon.skip, ...hundred.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...overton.skip, ...zoo.skip, ...oPark.skip, ...cy.skip, ...noCollide, ...kitBlocks.skip]);
+  const kitTaken = new Set([...moon.replaced, ...mingle.replaced, ...mound.skip, ...amph.skip, ...(alTown?.skip ?? []), ...court.skip, ...ballpark.skip, ...sterick.skip, ...commerce.skip, ...kingCotton.skip, ...lincoln.skip, ...horizon.skip, ...mlgw.skip, ...hundred.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...overton.skip, ...zoo.skip, ...oPark.skip, ...cy.skip, ...noCollide, ...kitBlocks.skip]);
   const kitCity = makeKitCity(D, lowSpec, A, REAL_ZONES, (bi) => kitTaken.has(bi), downtown.dressed, (x, z, r) => C.free(x - r, z - r, x + r, z + r));
   root.userData.kitCity = kitCity.stats;
   // the second layer: what each building is for (the OSM registry) picks a site kit that dresses its lot (sitekits.ts)
@@ -763,7 +768,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   C.polys = C.polys.filter((p) => !(p as Poly & { dead?: boolean }).dead);
   // the view off the bridge: the skyline and the ground past the streamed city, and the Arkansas side
   const kit = makeTreeKit(lowSpec); // one leaf atlas for the whole map: the city's trees and the far bank's woods
-  const vista = buildVista(D.buildings, new Set([...mound.skip, ...amph.skip, ...(alTown?.skip ?? []), ...court.skip, ...ballpark.skip, ...sterick.skip, ...commerce.skip, ...kingCotton.skip, ...lincoln.skip, ...horizon.skip, ...hundred.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...overton.skip, ...zoo.skip, ...oPark.skip, ...cy.skip]), lowSpec, kit);
+  const vista = buildVista(D.buildings, new Set([...mound.skip, ...amph.skip, ...(alTown?.skip ?? []), ...court.skip, ...ballpark.skip, ...sterick.skip, ...commerce.skip, ...kingCotton.skip, ...lincoln.skip, ...horizon.skip, ...mlgw.skip, ...hundred.skip, ...peabody.skip, ...handy.skip, ...forum.skip, ...pyramid.skip, ...civil.skip, ...overton.skip, ...zoo.skip, ...oPark.skip, ...cy.skip]), lowSpec, kit);
   root.add(vista.root);
   // the buildings a builder redrew with colliders of its own (shaped like what it drew): drop the map outline's, which
   // didn't match (an Orange Mound house is a box with an open porch, not its whole lot-shaped outline)
@@ -771,12 +776,12 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   for (const bi of [...lincoln.solid, ...sterick.solid]) { const q = footPolys.get(bi); if (q) C.removePoly(q); }
   for (const bi of lincoln.skip) { const q = footPolys.get(bi); if (q && !lincoln.solid.has(bi)) q.h = D.buildings[bi].h; } // the CA2 building's height, set by its builder after the outlines went in
   for (const bi of amph.skip) { const q = footPolys.get(bi); if (q) C.removePoly(q); } // the little outlines under the seats
-  const placed = [downtown.root, fairgrounds.root, moon.root, mingle.root, mound.root, southUptown.root, kitBlocks.root, ballpark.root, sterick.root, commerce.root, kingCotton.root, lincoln.root, horizon.root, peabody.root, handy.root, forum.root, pyramid.root, civil.root, amph.root, zoo.root, overton.root, oPark.root, cy.root];
+  const placed = [downtown.root, fairgrounds.root, moon.root, mingle.root, mound.root, southUptown.root, kitBlocks.root, ballpark.root, sterick.root, commerce.root, kingCotton.root, lincoln.root, horizon.root, mlgw.root, peabody.root, handy.root, forum.root, pyramid.root, civil.root, amph.root, zoo.root, overton.root, oPark.root, cy.root];
   for (const r of placed) settle(r);
   // the hand-built places, baked to one draw per look per patch of ground (geo.ts mergeStatic); Orange Mound
   // (update() moves things) and the Pyramid (its own fog distance) stay as built
   const draws: Record<string, [number, number]> = {};
-  for (const [nm, r] of [['downtown', downtown.root], ['fairgrounds', fairgrounds.root], ['moon', moon.root], ['mingle', mingle.root], ['southUptown', southUptown.root], ['ballpark', ballpark.root], ['sterick', sterick.root], ['commerce', commerce.root], ['lincoln', lincoln.root], ['horizon', horizon.root], ['peabody', peabody.root], ['handy', handy.root], ['forum', forum.root], ['civil', civil.root], ['zoo', zoo.root], ['overton', overton.root], ['cy', cy.root]] as const) { const q = mergeStatic(r, 160, nm === 'downtown' ? downtown.glows : nm === 'moon' ? moon.glows : nm === 'mingle' ? mingle.glows : nm === 'cy' ? cy.glows : undefined); draws[nm] = [q.before, q.after]; }
+  for (const [nm, r] of [['downtown', downtown.root], ['fairgrounds', fairgrounds.root], ['moon', moon.root], ['mingle', mingle.root], ['southUptown', southUptown.root], ['ballpark', ballpark.root], ['sterick', sterick.root], ['commerce', commerce.root], ['lincoln', lincoln.root], ['horizon', horizon.root], ['mlgw', mlgw.root], ['peabody', peabody.root], ['handy', handy.root], ['forum', forum.root], ['civil', civil.root], ['zoo', zoo.root], ['overton', overton.root], ['cy', cy.root]] as const) { const q = mergeStatic(r, 160, nm === 'downtown' ? downtown.glows : nm === 'moon' ? moon.glows : nm === 'mingle' ? mingle.glows : nm === 'cy' ? cy.glows : undefined); draws[nm] = [q.before, q.after]; }
   root.userData.mergedDraws = draws;
   // One Commerce Square is on the skyline from the river and the bridge: the long view like the Pyramid (after the merge,
   // so the merged materials carry it)
@@ -1163,7 +1168,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       // buildings
       for (const bi of b.bld) {
         if (moon.replaced.has(bi) || mingle.replaced.has(bi)) continue;
-        if (mound.skip.has(bi) || amph.skip.has(bi) || alTown?.skip.has(bi) || court.skip.has(bi) || ballpark.skip.has(bi) || sterick.skip.has(bi) || commerce.skip.has(bi) || kingCotton.skip.has(bi) || lincoln.skip.has(bi) || horizon.skip.has(bi) || hundred.skip.has(bi) || peabody.skip.has(bi) || handy.skip.has(bi) || forum.skip.has(bi) || pyramid.skip.has(bi) || civil.skip.has(bi) || overton.skip.has(bi) || zoo.skip.has(bi) || oPark.skip.has(bi) || cy.skip.has(bi) || kitBlocks.skip.has(bi)) continue; // remodeled by orangemound.ts / courtsquare.ts
+        if (mound.skip.has(bi) || amph.skip.has(bi) || alTown?.skip.has(bi) || court.skip.has(bi) || ballpark.skip.has(bi) || sterick.skip.has(bi) || commerce.skip.has(bi) || kingCotton.skip.has(bi) || lincoln.skip.has(bi) || horizon.skip.has(bi) || mlgw.skip.has(bi) || hundred.skip.has(bi) || peabody.skip.has(bi) || handy.skip.has(bi) || forum.skip.has(bi) || pyramid.skip.has(bi) || civil.skip.has(bi) || overton.skip.has(bi) || zoo.skip.has(bi) || oPark.skip.has(bi) || cy.skip.has(bi) || kitBlocks.skip.has(bi)) continue; // remodeled by orangemound.ts / courtsquare.ts
         if (sites.canopies.has(bi)) { if (KT) sites.drawCanopy(KT, bi); else sites.farCanopy((x, y, z, w, h, d, yaw, k) => G.clutter.box(x, y, z, w, h, d, yaw, k, true), bi); continue; }
         if (KT) sites.dress(KT, bi); // the site kit's pieces around it (sitekits.ts)
         if (KT && kitCity.take(KT, bi)) continue; // a kit house or shop (kitcity.ts)
@@ -1607,11 +1612,11 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
   stream(playerSpawn.x, playerSpawn.z);
 
   // for the developer inspector (?inspect): why a building has no site kit
-  const heroWhy = (bi: number) => moon.replaced.has(bi) || mingle.replaced.has(bi) || mound.skip.has(bi) || amph.skip.has(bi) || court.skip.has(bi) || ballpark.skip.has(bi) || sterick.skip.has(bi) || commerce.skip.has(bi) || kingCotton.skip.has(bi) || lincoln.skip.has(bi) || horizon.skip.has(bi) || hundred.skip.has(bi) || peabody.skip.has(bi) || handy.skip.has(bi) || forum.skip.has(bi) || pyramid.skip.has(bi) || civil.skip.has(bi) || overton.skip.has(bi) || zoo.skip.has(bi) || oPark.skip.has(bi) || cy.skip.has(bi) ? 'hero landmark or handcrafted block'
+  const heroWhy = (bi: number) => moon.replaced.has(bi) || mingle.replaced.has(bi) || mound.skip.has(bi) || amph.skip.has(bi) || court.skip.has(bi) || ballpark.skip.has(bi) || sterick.skip.has(bi) || commerce.skip.has(bi) || kingCotton.skip.has(bi) || lincoln.skip.has(bi) || horizon.skip.has(bi) || mlgw.skip.has(bi) || hundred.skip.has(bi) || peabody.skip.has(bi) || handy.skip.has(bi) || forum.skip.has(bi) || pyramid.skip.has(bi) || civil.skip.has(bi) || overton.skip.has(bi) || zoo.skip.has(bi) || oPark.skip.has(bi) || cy.skip.has(bi) ? 'hero landmark or handcrafted block'
     : kitBlocks.skip.has(bi) ? 'hand-surveyed kit block' : downtown.dressed.has(bi) ? 'dressed Downtown facade' : noCollide.has(bi) ? 'drawn by a landmark builder' : null;
   return {
     inspect: { D, sites, taken: heroWhy, areaAt: kitCity.areaAt },
-    waterAt, bridgeTraffic, setVista: vista.set, floors: [...handy.floors, ...overton.floors],
+    waterAt, bridgeTraffic, setVista: vista.set, floors: [...handy.floors, ...overton.floors, ...mlgw.floors],
     root, colliders: C, deliveries, canSpots: canSpots.slice(0, 100), shops: [],
     playerSpawn, carSpawn,
     runStart: { x: playerSpawn.x + 6, z: playerSpawn.z },
@@ -1639,6 +1644,7 @@ export function buildRealWorld(lowSpec: boolean, A: Assets, D: RealData): World 
       kingCotton.setNight(night);
       lincoln.setNight(night);
       horizon.setNight(night);
+      mlgw.setNight(night);
       peabody.setNight(night);
       handy.setNight(night);
       forum.setNight(night);

@@ -2,7 +2,7 @@
 import { parkGolfCarts } from '../golfcarts';
 import * as THREE from 'three';
 import { MAP_SCALE } from '../world';
-import { dropFrame, liftFrame, footingAt, surfaceY, groundY, roadDeck, nodeDeck, railDeck, surveyY, dipWalls } from '../terrain';
+import { dropFrame, liftFrame, surfaceY, groundY, roadDeck, nodeDeck, railDeck, surveyY, dipWalls } from '../terrain';
 import { bridgeOpen, toSU, PW, deckY, DX, DZ, STOP } from '../bridge';
 import { inLanes } from '../lanes';
 import { REAL_ZONES } from '../real';
@@ -47,17 +47,12 @@ export function installPit(wld: World) {
     }
     return h;
   };
-  const groundAt = (x: number, z: number) => Math.max(wld.REAL ? 0 : heightAt(x, z), rampY(x, z), floorAt(x, z), wld.REAL ? skateGroundAt(x, z) : 0); wld.groundAt = groundAt; // + the skateparks' bowls and ledges (Tobey)
-  // a roof to stand on at (x, z), at or under `maxY` (meters over the ground there, like groundAt): the building's
-  // collider top, raised by how far its footing (the high side of its lot, terrain.ts) sits over the ground at this
-  // spot, so on a slope he stands on the roof that's drawn, not inside it. -Infinity: no roof here (Jack, 6 Dec 2026:
-  // land the Skymane on a roof, get out, walk around up there)
-  const roofAt = (x: number, z: number, maxY: number) => {
-    const sY = wld.REAL ? surfaceY(x, z) : 0, f = wld.REAL ? footingAt(x, z) : undefined, k = f === undefined ? 0 : Math.max(0, f - sY);
-    const t = wld.C.topAt(x, z, maxY - k);
-    return t === -Infinity ? t : t + k;
-  }; wld.roofAt = roofAt;
-  setSkateGround(groundAt); // the board rides the same ground: up the stunt ramps, onto the raised floors
+  // + roofs (and anything solid with a flat top) once whoever asks is up at them: `reach` is how high they can step
+  // or land (Jack, 6 Dec 2026: walk around on roofs, land the Skymane on one). Without it, only the ground
+  if (wld.REAL) { wld.C.footY = groundY; wld.C.hereY = surfaceY; }
+  const groundAt = (x: number, z: number, reach?: number) => Math.max(wld.REAL ? 0 : heightAt(x, z), rampY(x, z), floorAt(x, z), wld.REAL ? skateGroundAt(x, z) : 0, wld.REAL && reach !== undefined && reach > 0.3 ? wld.C.roofAt(x, z, reach) : 0); wld.groundAt = groundAt; // + the skateparks' bowls and ledges (Tobey)
+  // the board rides the same ground: up the stunt ramps, onto the raised floors, and along a roof it was put down on
+  setSkateGround((x, z) => groundAt(x, z, (wld.sk?.y ?? 0) + 0.3));
   wld.maneMode = 0; // seconds of the gold glow (faster on foot and in the car)
 
   // car washes: drive through with the patrol on you to shake them (and get a fresh coat of paint)
@@ -254,7 +249,7 @@ export function installPit(wld: World) {
     stars: () => wld.heat.level,
     crewsN: () => wld.crews.count,
     crews: wld.crews,
-    tp: (x: number, z: number) => { P.x = x; P.z = z; P.y = groundAt(x, z); },
+    tp: (x: number, z: number, y?: number) => { P.x = x; P.z = z; P.y = groundAt(x, z, y); P.vy = 0; },
     wet: (x: number, z: number) => inWater(x, z),
     swim: () => wld.swimming,
     swimAt: (ph: number, mv = 1) => { wld.swimPh = ph; wld.swimMove = mv; },

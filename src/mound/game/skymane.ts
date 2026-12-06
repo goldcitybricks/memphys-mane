@@ -58,13 +58,11 @@ export function installSkymane(wld: World) {
       if (heli.v) { const ud = heli.v.model.root.userData; delete ud.tilt; ud.abs = true; heli.base = surfaceY(spot.x, spot.z); }
     }
   }
-  // what it's over: the ground (with its raised floors and stunt ramps), a bridge deck or a roof under it
+  // what it's over: the ground (with its raised floors and stunt ramps), a roof it's coming down on, or a bridge deck
   function heliFloor(x: number, z: number, A: number) {
     const sY = surfaceY(x, z);
-    let f = sY + wld.groundAt(x, z);
+    let f = sY + wld.groundAt(x, z, A - sY + 0.6);
     for (const d of decksAt(x, z)) if (d <= A + 0.6 && d > f) f = d;
-    // or a roof: set it down on any building it's over (Jack, 6 Dec 2026), get out and walk around up there
-    const r = wld.roofAt(x, z, A - sY + 0.6); if (sY + r > f) f = sY + r;
     return { sY, f };
   }
   function heliStep(car: Veh, dt: number) {
